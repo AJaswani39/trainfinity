@@ -1,75 +1,26 @@
-# React + TypeScript + Vite
+# trainFinity v0.1 — Mapfinity
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Mapfinity displays MARTA rail coordinates on an interactive map of Atlanta. Select a marker to see the train ID, direction, and destination.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Keep the MARTA API key in the root .env as MARTA_API_KEY. See .env.example for the available settings.
 
-## React Compiler
+Set CARTO_KEY in .env for the Dark Matter basemap. Vite includes this basemap key in browser tile requests to CARTO. Restart Vite or rebuild after changing it.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- npm run dev starts Vite and the Express proxy together. Open the URL printed by Vite.
+- npm run dev:client and npm run dev:server start each process separately.
+- npm run build checks TypeScript and builds the client. npm start serves the built client and API together on port 3001 by default.
+- npm run lint runs ESLint.
 
-## Expanding the ESLint configuration
+Vite forwards /api to Express. Set API_PORT in the root .env to change the Express port and the Vite proxy target. Keep the key under MARTA_API_KEY so that Vite does not expose it as a client environment variable.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Rail data
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+The browser checks /api/rail every 30 seconds and also supports manual refresh. MARTA_CACHE_TTL_SECONDS defaults to 30 and controls the in-memory cache and failure retry interval for each server process. Concurrent requests share a single upstream fetch. An outage preserves the last successful response and its timestamp for as long as the server keeps running. The timestamp shows when the proxy last received a valid snapshot, which may differ from when MARTA measured a position.
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+The source is MARTA's station-arrival feed. Mapfinity uses the real-time flag and plots valid coordinates provided by MARTA without interpolation. MARTA's public schema does not specify GPS precision, coordinate semantics, or update frequency. When multiple valid rows share a train ID, the app uses the row with the smallest absolute waiting time and keeps the first row on ties. Scheduled arrivals and rows without usable coordinates are omitted.
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+The documented endpoint timed out from the development environment. The parser follows MARTA's published response example, and success paths were exercised with isolated fixtures. The running app requires a reachable MARTA feed and a valid key to show trains.
 
-```
-
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
+[MARTA developer resources](https://dev.itsmarta.com/app-developer-resources.aspx)

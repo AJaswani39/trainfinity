@@ -1,13 +1,16 @@
 {
   "name": "trainfinity",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "concurrently --kill-others --names api,web \"npm:dev:server\" \"npm:dev:client\"",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "dev:server": "tsx watch server/index.ts",
+    "dev:client": "vite",
+    "start": "tsx server/index.ts"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.16.0",

@@ -1,122 +1,125 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useEffect } from 'react'
+import { divIcon } from 'leaflet'
+import { MapContainer, Marker, Popup, TileLayer, useMap, ZoomControl } from 'react-leaflet'
+import { Crosshair, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-react'
+import { refreshRail, useAppDispatch, useRail } from './store.ts'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+const atlanta: [number, number] = [33.749, -84.388]
+const initialZoom = 11
+declare const __CARTO_KEY__: string
+const cartoTiles = 'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png'
+const lines = [
+  { name: 'Red', code: 'RED', color: '#fa6675' },
+  { name: 'Gold', code: 'GOLD', color: '#f6c25c' },
+  { name: 'Blue', code: 'BLUE', color: '#63adff' },
+  { name: 'Green', code: 'GREEN', color: '#48d8a1' },
+]
+const icons = new Map([...lines, { name: 'Other', code: '', color: '#c3cbd9' }].map(line => [
+  line.code,
+  divIcon({
+    className: 'train-marker',
+    html: '<span style="--line-color:' + line.color + '"></span>',
+    iconSize: [26, 26],
+    popupAnchor: [0, -12],
+  }),
+]))
+const directions: Record<string, string> = { N: 'Northbound', S: 'Southbound', E: 'Eastbound', W: 'Westbound' }
+const atlantaTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
+})
+
+function RecenterControl() {
+  const map = useMap()
+  return <div className="leaflet-top leaflet-right">
+    <button className="leaflet-control recenter" title="Center on Atlanta" aria-label="Center on Atlanta"
+      onClick={() => map.setView(atlanta, initialZoom)}><Crosshair size={19} /></button>
+  </div>
+}
+
+export default function App() {
+  const dispatch = useAppDispatch()
+  const { snapshot, pending, failed } = useRail()
+  useEffect(() => {
+    void dispatch(refreshRail())
+    const timer = window.setInterval(() => void dispatch(refreshRail()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [dispatch])
+
+  const trains = snapshot?.trains ?? []
+  const stale = !!snapshot && (failed || snapshot.status === 'stale')
+  const status = stale ? 'stale' : failed ? 'offline' : snapshot ? 'connected' : 'loading'
+  const statusLabel = { stale: 'Showing cached data', offline: 'Feed unavailable', connected: 'Connected', loading: 'Connecting' }[status]
 
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+      <header className="topbar">
+        <div className="brand"><div className="brand-icon"><TrainFront size={23} /></div>train<span>Finity</span></div>
+        <div className="location"><MapPin size={15} /> Atlanta, GA</div>
+      </header>
+      <main>
+        <div className="intro">
+          <div>
+            <h1>Mapfinity</h1>
+            <p>Track MARTA rail across Atlanta.</p>
+          </div>
+          <button className="refresh" disabled={pending} onClick={() => void dispatch(refreshRail())}>
+            <RefreshCw size={16} className={pending ? 'spinning' : ''} /> {pending ? 'Refreshing' : 'Refresh'}
+          </button>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
+        <div className="dashboard">
+          <section className="map-panel" aria-label="Atlanta rail map">
+            <MapContainer center={atlanta} zoom={initialZoom} minZoom={3} maxZoom={20} zoomControl={false}>
+              {__CARTO_KEY__ && <TileLayer
+                url={cartoTiles + '?key=' + encodeURIComponent(__CARTO_KEY__)}
+                maxNativeZoom={19}
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, &copy; <a href="https://carto.com/attribution/">CARTO</a>'
+              />}
+              <ZoomControl position="bottomright" />
+              <RecenterControl />
+              {trains.map(train => (
+                <Marker key={train.id} position={[train.latitude, train.longitude]}
+                  icon={icons.get(train.line) ?? icons.get('')!}
+                  title={'Train ' + train.id + (train.line ? ' · ' + train.line + ' line' : '')}>
+                  <Popup>
+                    <strong>Train {train.id}</strong>
+                    <br />{(directions[train.direction] ?? train.direction) || 'Direction unavailable'}
+                    <br />{train.destination || 'Destination unavailable'}
+                  </Popup>
+                </Marker>
+              ))}
+            </MapContainer>
+            {!__CARTO_KEY__ && <p className="basemap-message" role="status">Basemap unavailable. Set CARTO_KEY to load map tiles.</p>}
+          </section>
+          <aside aria-label="Rail feed details">
+            <section className="panel">
+              <h2><Radio size={17} /> MARTA rail feed</h2>
+              <div className="feed-state" role="status">
+                <span className={'status ' + status}><span />{statusLabel}</span>
+                <p>{{
+                  stale: 'The latest request failed. Positions may be out of date.',
+                  offline: 'Train positions are unavailable. The app will retry automatically.',
+                  connected: trains.length ? 'Select a marker for train details.' : 'MARTA returned no mappable real-time trains.',
+                  loading: 'Waiting for train positions.',
+                }[status]}</p>
+              </div>
+              <dl><dt>Last successful refresh</dt><dd>{snapshot
+                ? <time dateTime={snapshot.lastSuccessfulRefresh}>{atlantaTime.format(new Date(snapshot.lastSuccessfulRefresh))}</time>
+                : 'Awaiting data'}</dd></dl>
+            </section>
+            <section className="panel legend">
+              <h2>Rail lines</h2>
+              <p className="train-count">{snapshot ? trains.length + (trains.length === 1 ? ' train on map' : ' trains on map') : 'Awaiting train data'}</p>
+              <ul>{lines.map(line => (
+                <li key={line.code}>
+                  <span className="line-dot" style={{ background: line.color }} /><span>{line.name} Line</span>
+                  <span className="line-count">{snapshot ? trains.filter(train => train.line === line.code).length : '—'}</span>
+                </li>
+              ))}</ul>
+            </section>
+          </aside>
         </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+      </main>
     </>
   )
 }
-
-export default App
