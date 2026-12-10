@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
-import { divIcon } from 'leaflet'
-import { MapContainer, Marker, Popup, TileLayer, useMap, ZoomControl } from 'react-leaflet'
+import { useEffect, useState } from 'react'
+import { MapContainer, TileLayer, useMap, ZoomControl } from 'react-leaflet'
 import { Crosshair, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-react'
 import { refreshRail, useAppDispatch, useRail } from './store.ts'
+import { TrainMarker } from './TrainMarker.tsx'
+import { TrainMotion } from './trainMotion.ts'
 import './App.css'
 
 const atlanta: [number, number] = [33.749, -84.388]
@@ -15,16 +16,7 @@ const lines = [
   { name: 'Blue', code: 'BLUE', color: '#63adff' },
   { name: 'Green', code: 'GREEN', color: '#48d8a1' },
 ]
-const icons = new Map([...lines, { name: 'Other', code: '', color: '#c3cbd9' }].map(line => [
-  line.code,
-  divIcon({
-    className: 'train-marker',
-    html: '<span style="--line-color:' + line.color + '"></span>',
-    iconSize: [26, 26],
-    popupAnchor: [0, -12],
-  }),
-]))
-const directions: Record<string, string> = { N: 'Northbound', S: 'Southbound', E: 'Eastbound', W: 'Westbound' }
+const lineColors = new Map(lines.map(line => [line.code, line.color]))
 const atlantaTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
 })
@@ -40,6 +32,8 @@ function RecenterControl() {
 export default function App() {
   const dispatch = useAppDispatch()
   const { snapshot, pending, failed, pollSeconds } = useRail()
+  const [motion] = useState(() => new TrainMotion())
+  const [smooth, setSmooth] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   useEffect(() => {
     void dispatch(refreshRail())
   }, [dispatch])
@@ -80,15 +74,8 @@ export default function App() {
               <ZoomControl position="bottomright" />
               <RecenterControl />
               {trains.map(train => (
-                <Marker key={train.id} position={[train.latitude, train.longitude]}
-                  icon={icons.get(train.line) ?? icons.get('')!}
-                  title={'Train ' + train.id + (train.line ? ' · ' + train.line + ' line' : '')}>
-                  <Popup>
-                    <strong>Train {train.id}</strong>
-                    <br />{(directions[train.direction] ?? train.direction) || 'Direction unavailable'}
-                    <br />{train.destination || 'Destination unavailable'}
-                  </Popup>
-                </Marker>
+                <TrainMarker key={train.id} train={train} motion={motion}
+                  smoothing={smooth && status === 'connected'} color={lineColors.get(train.line) ?? '#c3cbd9'} />
               ))}
             </MapContainer>
             {!__CARTO_KEY__ && <p className="basemap-message" role="status">Basemap unavailable. Set CARTO_KEY to load map tiles.</p>}
@@ -108,6 +95,14 @@ export default function App() {
               <dl><dt>Last successful refresh</dt><dd>{snapshot
                 ? <time dateTime={snapshot.lastSuccessfulRefresh}>{atlantaTime.format(new Date(snapshot.lastSuccessfulRefresh))}</time>
                 : 'Awaiting data'}</dd></dl>
+            </section>
+            <section className="panel">
+              <fieldset className="motion-settings">
+                <legend>Motionfinity</legend>
+                <label><input type="radio" name="motion" checked={smooth} onChange={() => setSmooth(true)} /> Smooth movement</label>
+                <label><input type="radio" name="motion" checked={!smooth} onChange={() => setSmooth(false)} /> Raw reported positions</label>
+              </fieldset>
+              {smooth && <p className="motion-key">Hollow markers show movement between reports.</p>}
             </section>
             <section className="panel legend">
               <h2>Rail lines</h2>

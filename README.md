@@ -1,4 +1,4 @@
-# trainFinity v0.2 — Live Trainfinity
+# trainFinity v0.3 — Motionfinity
 
 Mapfinity displays MARTA rail coordinates on an interactive map of Atlanta. Select a marker to see the train ID, direction, and destination.
 
@@ -19,7 +19,9 @@ Vite forwards /api to Express on 127.0.0.1. Set API_PORT in the root .env to cha
 
 RAIL_POLL_SECONDS controls how often the browser checks /api/rail and defaults to 30 seconds. Manual refresh checks the same endpoint. MARTA_CACHE_TTL_SECONDS defaults to 30 and controls the in-memory cache and failure retry interval for each server process. Concurrent requests share one upstream fetch. An outage preserves the last successful response and its timestamp. The timestamp shows when the proxy last received a valid snapshot, which may differ from when MARTA measured a position.
 
-The source is MARTA's station-arrival feed. Mapfinity uses the real-time flag and plots valid coordinates provided by MARTA without interpolation. MARTA's public schema does not specify GPS precision, coordinate semantics, or update frequency. When multiple valid rows share a train ID, the app uses the row with the smallest absolute waiting time and keeps the first row on ties. Scheduled arrivals and rows without usable coordinates are omitted.
+The source is MARTA's station-arrival feed. Mapfinity uses the real-time flag and plots valid coordinates provided by MARTA. MARTA's public schema does not specify GPS precision, coordinate semantics, or update frequency. When multiple valid rows share a train ID, the app uses the row with the smallest absolute waiting time and keeps the first row on ties. Scheduled arrivals and rows without usable coordinates are omitted.
+
+Motionfinity animates a train for up to 1.2 seconds after a new coordinate arrives. Hollow markers show interpolation between two reported coordinates. Filled markers show the last reported position. Arrows show the approximate bearing from recent coordinate changes, with MARTA's cardinal direction used when no bearing is available. The app snaps to the latest report on a jump over 2 km, when the feed becomes stale, or when raw mode is selected. Raw mode is the initial setting for users who prefer reduced motion.
 
 The proxy uses the `/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata` path on standard HTTPS (port 443). An older URL on port 18096 timed out during testing. Express returns a JSON 503 when a refresh fails and there is no cached snapshot, and Vite forwards it. Express logs the failure stage and elapsed time without printing the upstream URL, key, or response body.
 
