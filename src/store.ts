@@ -4,8 +4,10 @@ import type { RailSnapshot } from '../shared/rail.ts'
 
 export const refreshRail = createAsyncThunk('rail/refresh', async () => {
   const response = await fetch('/api/rail', { signal: AbortSignal.timeout(12_000) })
-  if (!response.ok) throw new Error('Rail feed unavailable')
-  return await response.json() as RailSnapshot
+  const seconds = Number(response.headers.get('X-Rail-Poll-Seconds'))
+  const pollSeconds = Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86_400 ? seconds : null
+  const snapshot = response.ok ? await response.json() as RailSnapshot : null
+  return { snapshot, pollSeconds }
 }, {
   condition: (_, { getState }) => !(getState() as RootState).rail.pending,
 })
@@ -14,9 +16,10 @@ interface RailState {
   snapshot: RailSnapshot | null
   pending: boolean
   failed: boolean
+  pollSeconds: number
 }
 
-const initialState: RailState = { snapshot: null, pending: false, failed: false }
+const initialState: RailState = { snapshot: null, pending: false, failed: false, pollSeconds: 30 }
 const rail = createSlice({
   name: 'rail',
   initialState,
@@ -25,9 +28,11 @@ const rail = createSlice({
     builder
       .addCase(refreshRail.pending, state => { state.pending = true })
       .addCase(refreshRail.fulfilled, (state, action) => {
-        state.snapshot = action.payload
+        const { snapshot, pollSeconds } = action.payload
+        if (snapshot) state.snapshot = snapshot
+        if (pollSeconds !== null) state.pollSeconds = pollSeconds
         state.pending = false
-        state.failed = false
+        state.failed = !snapshot
       })
       .addCase(refreshRail.rejected, state => {
         state.pending = false

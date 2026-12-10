@@ -39,17 +39,19 @@ function RecenterControl() {
 
 export default function App() {
   const dispatch = useAppDispatch()
-  const { snapshot, pending, failed } = useRail()
+  const { snapshot, pending, failed, pollSeconds } = useRail()
   useEffect(() => {
     void dispatch(refreshRail())
-    const timer = window.setInterval(() => void dispatch(refreshRail()), 30_000)
-    return () => window.clearInterval(timer)
   }, [dispatch])
+  useEffect(() => {
+    const timer = window.setInterval(() => void dispatch(refreshRail()), pollSeconds * 1_000)
+    return () => window.clearInterval(timer)
+  }, [dispatch, pollSeconds])
 
   const trains = snapshot?.trains ?? []
   const stale = !!snapshot && (failed || snapshot.status === 'stale')
   const status = stale ? 'stale' : failed ? 'offline' : snapshot ? 'connected' : 'loading'
-  const statusLabel = { stale: 'Showing cached data', offline: 'Feed unavailable', connected: 'Connected', loading: 'Connecting' }[status]
+  const statusLabel = { stale: 'Showing stale data', offline: 'Feed unavailable', connected: 'Live feed', loading: 'Connecting' }[status]
 
   return (
     <>

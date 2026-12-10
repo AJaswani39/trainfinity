@@ -1,7 +1,7 @@
 import express from 'express'
 import type { RailSnapshot, Train } from '../shared/rail.ts'
 
-export function createApp(loadTrains: () => Promise<Train[]>, ttlMs: number) {
+export function createApp(loadTrains: () => Promise<Train[]>, ttlMs: number, pollSeconds: number) {
   const app = express()
   app.disable('x-powered-by')
   let snapshot: RailSnapshot | undefined
@@ -11,6 +11,7 @@ export function createApp(loadTrains: () => Promise<Train[]>, ttlMs: number) {
 
   app.get('/api/rail', async (_request, response) => {
     response.set('Cache-Control', 'no-store')
+    response.set('X-Rail-Poll-Seconds', String(pollSeconds))
     if (!refresh && Date.now() >= refreshAfter) {
       refresh = (async () => {
         try {

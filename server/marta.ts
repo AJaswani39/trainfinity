@@ -1,6 +1,7 @@
 import type { Train } from '../shared/rail.ts'
 
-const endpoint = 'https://developerservices.itsmarta.com:18096/itsmarta/railrealtimearrivals/developerservices/traindata'
+const endpoint = 'https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata'
+const timeoutMs = 8_000
 
 interface MartaArrival {
   TRAIN_ID: string
@@ -8,38 +9,33 @@ interface MartaArrival {
   DIRECTION: string
   DESTINATION: string
   IS_REALTIME: string
-  LATITUDE?: string | null
-  LONGITUDE?: string | null
-  WAITING_SECONDS?: string | null
-  EVENT_TIME?: string | null
-  NEXT_ARR?: string | null
-  STATION?: string | null
-  WAITING_TIME?: string | null
-  DELAY?: string | null
+  LATITUDE?: unknown
+  LONGITUDE?: unknown
+  WAITING_SECONDS?: unknown
 }
 
 function isArrival(value: unknown): value is MartaArrival {
   if (!value || typeof value !== 'object') return false
   const row = value as Record<string, unknown>
-  return ['TRAIN_ID', 'LINE', 'DIRECTION', 'DESTINATION', 'IS_REALTIME'].every(key => typeof row[key] === 'string')
-    && ['LATITUDE', 'LONGITUDE', 'WAITING_SECONDS', 'EVENT_TIME', 'NEXT_ARR', 'STATION', 'WAITING_TIME', 'DELAY']
-      .every(key => row[key] == null || typeof row[key] === 'string')
+  return typeof row.TRAIN_ID === 'string' && typeof row.IS_REALTIME === 'string'
+    && ['LINE', 'DIRECTION', 'DESTINATION'].every(key => typeof row[key] === 'string')
 }
 
 export function normalizeArrivals(payload: unknown): Train[] {
   if (!Array.isArray(payload)) throw new Error('Unexpected MARTA response')
   const rows = payload.filter(isArrival)
   if (payload.length && !rows.length) throw new Error('Unrecognized MARTA records')
+  const realTimeRows = rows.filter(row => row.IS_REALTIME.trim().toLowerCase() === 'true')
 
   const positions = new Map<string, { train: Train; wait: number }>()
-  for (const row of rows) {
+  for (const row of realTimeRows) {
     const id = row.TRAIN_ID.trim()
-    if (!id || row.IS_REALTIME.trim().toLowerCase() !== 'true' || !row.LATITUDE?.trim() || !row.LONGITUDE?.trim()) continue
-    const latitude = Number(row.LATITUDE)
-    const longitude = Number(row.LONGITUDE)
+    if (!id) continue
+    const latitude = readNumber(row.LATITUDE)
+    const longitude = readNumber(row.LONGITUDE)
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue
     if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || (latitude === 0 && longitude === 0)) continue
-    const seconds = row.WAITING_SECONDS?.trim() ? Number(row.WAITING_SECONDS) : NaN
+    const seconds = readNumber(row.WAITING_SECONDS)
     const wait = Number.isFinite(seconds) ? Math.abs(seconds) : Infinity
     const existing = positions.get(id)
     if (existing && existing.wait <= wait) continue
@@ -50,19 +46,55 @@ export function normalizeArrivals(payload: unknown): Train[] {
       destination: row.DESTINATION.trim(),
     } })
   }
+  if (realTimeRows.length && !positions.size) throw new Error('MARTA supplied no usable train coordinates')
   return Array.from(positions.values(), ({ train }) => train)
+}
+
+function readNumber(value: unknown): number {
+  if (typeof value !== 'string' || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim())) return NaN
+  return Number(value)
 }
 
 export async function fetchMartaTrains(): Promise<Train[]> {
   const key = process.env.MARTA_API_KEY?.trim()
-  if (!key) throw new Error('MARTA key is missing')
+  if (!key) {
+    console.warn('MARTA rail refresh failed: MARTA_API_KEY is missing')
+    throw new Error('MARTA key is missing')
+  }
   const url = new URL(endpoint)
   url.searchParams.set('apiKey', key)
+  const signal = AbortSignal.timeout(timeoutMs)
+  const started = Date.now()
+  const logFailure = (reason: string) => {
+    console.warn('MARTA rail refresh failed: %s (port %s, %d ms)', reason, url.port || '443', Date.now() - started)
+  }
   const response = await fetch(url, {
     headers: { Accept: 'application/json' },
-    redirect: 'error',
-    signal: AbortSignal.timeout(8_000),
+    redirect: 'manual',
+    signal,
+  }).catch((error: unknown) => {
+    const cause = error instanceof Error ? error.cause : undefined
+    const connectTimeout = typeof cause === 'object' && cause !== null
+      && 'code' in cause && cause.code === 'UND_ERR_CONNECT_TIMEOUT'
+    logFailure(connectTimeout || signal.aborted ? 'timed out before HTTP response' : 'network failure before HTTP response')
+    throw new Error('MARTA connection failed')
   })
-  if (!response.ok) throw new Error('MARTA returned an HTTP error')
-  return normalizeArrivals(await response.json())
+  if (!response.ok) {
+    const mediaType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+    const bodyType = mediaType === 'text/html' ? 'HTML' : mediaType === 'application/json' ? 'JSON' : 'other body type'
+    logFailure('upstream HTTP ' + response.status + ' (' + bodyType + ')')
+    await response.body?.cancel().catch(() => undefined)
+    throw new Error('MARTA returned an HTTP error')
+  }
+  const payload: unknown = await response.json().catch((error: unknown) => {
+    logFailure(signal.aborted ? 'response body timed out'
+      : error instanceof SyntaxError ? 'response was not valid JSON' : 'response body could not be read')
+    throw new Error('Invalid MARTA response body')
+  })
+  try {
+    return normalizeArrivals(payload)
+  } catch {
+    logFailure('JSON contained no usable rail data')
+    throw new Error('Invalid MARTA payload')
+  }
 }

@@ -1,14 +1,14 @@
 {
   "name": "trainfinity",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently --kill-others --names api,web \"npm:dev:server\" \"npm:dev:client\"",
+    "dev": "concurrently --kill-others --names api,web \"node --watch --import tsx server/index.ts --loopback\" \"vite --bypass-lock\"",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "dev:server": "tsx watch server/index.ts",
+    "dev:server": "node --watch --import tsx server/index.ts --loopback",
     "dev:client": "vite",
     "start": "tsx server/index.ts"
   },
