@@ -1,0 +1,112 @@
+import { Readable } from 'node:stream'
+import type { Express, Request } from 'express'
+import type { HistoryEvent, HistoryPage, HistoryStats, TrainPath } from '../../shared/history.ts'
+import { stationKey } from '../../shared/stationNames.ts'
+import type { HistoryFilter } from './database.ts'
+import type { HistoryService } from './service.ts'
+
+function text(query: Request['query'], key: string, max = 120) {
+  const value = query[key]
+  return typeof value === 'string' ? value.trim().slice(0, max) : undefined
+}
+
+function integer(query: Request['query'], key: string) {
+  const value = Number(text(query, key))
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined
+}
+
+function filter(query: Request['query']): HistoryFilter {
+  const station = text(query, 'station')
+  const date = text(query, 'date', 10)
+  return {
+    station: station && stationKey(station),
+    date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined,
+    line: text(query, 'line', 12)?.toUpperCase(),
+    destination: text(query, 'destination'),
+    before: integer(query, 'before'),
+    departure: integer(query, 'departure'),
+  }
+}
+
+const exportFields: (keyof HistoryEvent)[] = ['id', 'departureId', 'runId', 'kind', 'certainty', 'source', 'at', 'targetAt',
+  'previousAt', 'delay', 'previousDelay', 'station', 'trainId', 'serviceDate', 'line', 'direction', 'destination', 'firstSeen', 'lastSeen']
+
+function csvField(value: string | number | null) {
+  if (value === null) return ''
+  const safe = typeof value === 'string' && /^[=+\-@\t\r]/.test(value) ? "'" + value : String(value)
+  return '"' + safe.replaceAll('"', '""') + '"'
+}
+
+async function* exportEvents(history: HistoryService, query: HistoryFilter, through: number, csv: boolean) {
+  yield csv ? exportFields.join(',') + '\r\n' : '[\n'
+  let cursor: number | undefined
+  let first = true
+  if (through) {
+    for (;;) {
+      const page = await history.request<HistoryPage>({
+        kind: 'history', filter: { ...query, before: cursor, through }, limit: 250, ascending: true,
+      })
+      for (const event of page.events) {
+        if (csv) yield exportFields.map(key => csvField(event[key])).join(',') + '\r\n'
+        else yield (first ? '' : ',\n') + JSON.stringify(event)
+        first = false
+      }
+      if (!page.next) break
+      cursor = page.next
+    }
+  }
+  if (!csv) yield '\n]\n'
+}
+
+export function installHistoryRoutes(app: Express, history: HistoryService) {
+  app.get('/api/history', async (request, response) => {
+    try {
+      const query = filter(request.query)
+      const limit = Math.min(integer(request.query, 'limit') ?? 30, 100)
+      response.json(await history.request<HistoryPage>({ kind: 'history', filter: query, limit }))
+    } catch {
+      response.status(503).json({ message: 'History is unavailable.' })
+    }
+  })
+
+  app.get('/api/history/stats', async (_request, response) => {
+    try {
+      response.json(await history.request<HistoryStats>({ kind: 'stats' }))
+    } catch {
+      response.status(503).json({ message: 'History is unavailable.' })
+    }
+  })
+
+  app.get('/api/history/path', async (request, response) => {
+    const trainId = text(request.query, 'trainId') ?? ''
+    const runId = integer(request.query, 'runId')
+    if (!trainId && !runId) {
+      response.status(400).json({ message: 'A train ID or recorded run is required.' })
+      return
+    }
+    try {
+      const path = await history.request<TrainPath | undefined>({
+        kind: 'path', trainId, runId, before: integer(request.query, 'before'),
+      })
+      if (!path) response.status(404).json({ message: 'No recorded path for this train run yet.' })
+      else response.json(path)
+    } catch {
+      response.status(503).json({ message: 'History is unavailable.' })
+    }
+  })
+
+  app.get('/api/history/export', async (request, response) => {
+    const csv = request.query.format === 'csv'
+    const query = { ...filter(request.query), before: undefined }
+    try {
+      const latest = await history.request<HistoryPage>({ kind: 'history', filter: query, limit: 1 })
+      response.attachment(csv ? 'trainfinity-history.csv' : 'trainfinity-history.json')
+      const stream = Readable.from(exportEvents(history, query, latest.events[0]?.id ?? 0, csv))
+      response.on('close', () => stream.destroy())
+      stream.on('error', () => response.destroy())
+      stream.pipe(response)
+    } catch {
+      response.status(503).json({ message: 'History export is unavailable.' })
+    }
+  })
+}

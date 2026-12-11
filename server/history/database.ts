@@ -1,0 +1,425 @@
+import { mkdirSync, statSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import type { SQLInputValue } from 'node:sqlite'
+import { dayMs } from '../../shared/atlantaTime.ts'
+import { historyServiceDate } from '../../shared/historyDate.ts'
+import { stationKey } from '../../shared/stationNames.ts'
+import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, TrainPath, TrainRun } from '../../shared/history.ts'
+import type { RailArrival, RailData, Train } from '../../shared/rail.ts'
+import { railStations } from '../../src/railNetwork.ts'
+import { migrate } from './migrations.ts'
+import { HistorySchedule } from './schedule.ts'
+import type { PublishedSchedule } from './schedule.ts'
+
+interface Context {
+  id: number
+  service_date: string
+  line: string
+  direction: string
+  destination: string
+  train_id: string | null
+  last_seen: number
+}
+
+interface Run extends Context {
+  misses: number
+}
+
+interface DepartureRecord extends Context {
+  station: string
+  run_id: number | null
+  source_at: number
+  target_at: number
+  delay: number | null
+  state: string
+  inferred: number
+  misses: number
+  schedule_key: string | null
+}
+
+interface Monitor {
+  last_attempt: number
+  last_success: number | null
+  healthy: number
+  owner_pid: number | null
+  lease_until: number | null
+}
+
+interface Position {
+  at: number
+  latitude: number
+  longitude: number
+}
+
+export interface HistoryFilter {
+  station?: string
+  line?: string
+  destination?: string
+  date?: string
+  before?: number
+  through?: number
+  departure?: number
+}
+
+interface Settings {
+  path: string
+  retentionDays: number
+  gapAfter: number
+}
+
+const stations = new Map(railStations.map(station => [stationKey(station.name), station.position]))
+const sameTrain = (run: Context, data: Pick<Train, 'line' | 'direction' | 'destination'>) =>
+  run.line === data.line && run.direction === data.direction && stationKey(run.destination) === stationKey(data.destination)
+
+const eventSelect = `SELECT e.id, e.departure_id departureId, e.run_id runId, e.kind, e.certainty, e.source,
+  e.at, e.target_at targetAt, e.previous_at previousAt, e.delay, e.previous_delay previousDelay,
+  e.station, e.train_id trainId, e.service_date serviceDate, e.line, e.direction, e.destination,
+  COALESCE(d.first_seen, r.first_seen, e.at) firstSeen, COALESCE(d.last_seen, r.last_seen, e.at) lastSeen
+  FROM events e LEFT JOIN departures d ON d.id = e.departure_id LEFT JOIN train_runs r ON r.id = e.run_id`
+
+export class HistoryDatabase {
+  private db: DatabaseSync
+  private statements = new Map<string, ReturnType<DatabaseSync['prepare']>>()
+  private timetable = new HistorySchedule()
+  private nextPrune = 0
+  private settings: Settings
+
+  constructor(settings: Settings) {
+    this.settings = settings
+    if (this.settings.path !== ':memory:') mkdirSync(dirname(this.settings.path), { recursive: true })
+    this.db = new DatabaseSync(this.settings.path)
+    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=2000; PRAGMA foreign_keys=ON')
+    migrate(this.db)
+  }
+
+  private statement(sql: string) {
+    let stmt = this.statements.get(sql)
+    if (!stmt) {
+      if (this.statements.size >= 128) this.statements.clear()
+      stmt = this.db.prepare(sql)
+      this.statements.set(sql, stmt)
+    }
+    return stmt
+  }
+
+  private one<T>(sql: string, ...params: SQLInputValue[]) {
+    return this.statement(sql).get(...params) as T | undefined
+  }
+
+  private all<T>(sql: string, ...params: SQLInputValue[]) {
+    return this.statement(sql).all(...params) as T[]
+  }
+
+  private run(sql: string, ...params: SQLInputValue[]) {
+    return this.statement(sql).run(...params)
+  }
+
+  private batch(work: () => void) {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      work()
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  private monitor() {
+    return this.one<Monitor>('SELECT last_attempt,last_success,healthy,owner_pid,lease_until FROM monitor_state WHERE id=1')
+  }
+
+  private anotherMonitorOwnsLease(previous: Monitor | undefined, at: number) {
+    if (!previous?.owner_pid || previous.owner_pid === process.pid || (previous.lease_until ?? 0) <= at) return false
+    try {
+      process.kill(previous.owner_pid, 0)
+      return true
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code !== 'ESRCH'
+    }
+  }
+
+  private openGap(start: number, reason: string, scope = 'feed') {
+    this.run('INSERT OR IGNORE INTO gaps(start,reason,scope) VALUES(?,?,?)', start, reason, scope)
+  }
+
+  private setMonitor(at: number, success: number | null, healthy: number) {
+    this.run(`INSERT INTO monitor_state(id,last_attempt,last_success,healthy,owner_pid,lease_until)
+      VALUES (1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET last_attempt=excluded.last_attempt,
+      last_success=excluded.last_success,healthy=excluded.healthy,owner_pid=excluded.owner_pid,lease_until=excluded.lease_until`,
+    at, success, healthy, process.pid, at + this.settings.gapAfter)
+  }
+
+  start(at: number) {
+    this.batch(() => {
+      const monitor = this.monitor()
+      if (this.anotherMonitorOwnsLease(monitor, at)) return
+      if (monitor && monitor.last_attempt < at) {
+        this.openGap(monitor.last_success ?? monitor.last_attempt, 'Monitoring restarted')
+        this.run('UPDATE monitor_state SET healthy=0,owner_pid=?,lease_until=? WHERE id=1',
+          process.pid, at + this.settings.gapAfter)
+      }
+      this.prune(at)
+    })
+  }
+
+  failure(at: number) {
+    this.batch(() => {
+      const previous = this.monitor()
+      if (this.anotherMonitorOwnsLease(previous, at) || (previous && previous.last_attempt >= at)) return
+      this.openGap(previous?.last_success ?? previous?.last_attempt ?? at, 'MARTA refresh unavailable')
+      this.setMonitor(at, previous?.last_success ?? null, 0)
+      this.prune(at)
+    })
+  }
+
+  success(at: number, data: RailData) {
+    const published = this.timetable.at(at, data.arrivals)
+    this.batch(() => {
+      const previous = this.monitor()
+      if (this.anotherMonitorOwnsLease(previous, at) || (previous && previous.last_attempt >= at)) return
+      const continuous = !!previous?.healthy && previous.owner_pid === process.pid && at - previous.last_attempt <= this.settings.gapAfter
+      if (previous?.healthy && !continuous) this.openGap(previous.last_success ?? previous.last_attempt, 'No successful monitoring samples')
+      this.run("UPDATE gaps SET end=? WHERE end IS NULL AND scope='feed'", at)
+
+      // Runs and predictions left unobserved across a gap close without outcome events.
+      if (!continuous) {
+        this.run('UPDATE train_runs SET active=0 WHERE active=1')
+        this.run("UPDATE departures SET state='closed' WHERE state='active'")
+      }
+
+      if (data.trains === null) {
+        this.openGap(previous?.last_success ?? at, 'Train positions unavailable', 'positions')
+        this.run('UPDATE train_runs SET active=0 WHERE active=1')
+      } else {
+        this.run("UPDATE gaps SET end=? WHERE end IS NULL AND scope='positions'", at)
+      }
+      const runs = data.trains === null ? new Map<string, Run>() : this.recordTrains(at, data.trains)
+      this.recordPredictions(at, data.arrivals, runs, data.trains ?? [], published.matches, continuous)
+      for (const schedule of published.scheduled) this.recordScheduled(at, schedule)
+      this.setMonitor(at, at, 1)
+      this.prune(at)
+    })
+  }
+
+  private event(kind: HistoryKind, at: number, context: Context, details: {
+    departure?: number; run?: number | null; station?: string; target?: number; previous?: number;
+    delay?: number | null; previousDelay?: number | null;
+    source?: HistoryEvent['source']; certainty?: HistoryEvent['certainty']
+  } = {}) {
+    this.run(`INSERT INTO events(departure_id,run_id,kind,certainty,source,at,target_at,previous_at,delay,
+      previous_delay,station,train_id,service_date,line,direction,destination) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    details.departure ?? null, details.run ?? null, kind, details.certainty ?? 'observed', details.source ?? 'MARTA',
+    at, details.target ?? null, details.previous ?? null, details.delay ?? null, details.previousDelay ?? null,
+    details.station ?? null, context.train_id, context.service_date, context.line, context.direction, context.destination)
+  }
+
+  private recordTrains(at: number, trains: Train[]) {
+    const active = new Map(this.all<Run>('SELECT * FROM train_runs WHERE active=1').map(run => [run.train_id, run]))
+    const current = new Map<string, Run>()
+    for (const train of trains) {
+      let run = active.get(train.id)
+      let last = run && this.one<Position>(
+        'SELECT at,latitude,longitude FROM positions WHERE run_id=? ORDER BY at DESC, id DESC LIMIT 1', run.id)
+      active.delete(train.id)
+      const reported = train.observedAt ?? at
+      const serviceDate = historyServiceDate(reported)
+      const distance = last ? Math.hypot((train.latitude - last.latitude) * 111320, (train.longitude - last.longitude) * 92300) : 0
+      const discontinuity = run && last && reported >= last.at && distance > Math.max(2000, (at - run.last_seen) * 0.05 + 500)
+      if (run && (run.service_date !== serviceDate || !sameTrain(run, train) || at - run.last_seen > 10 * 60_000 || discontinuity)) {
+        this.endRun(at, run)
+        run = undefined
+        last = undefined
+      }
+      if (!run) {
+        if (train.observedAt !== undefined && this.one(`SELECT 1 FROM positions p JOIN train_runs r ON r.id=p.run_id
+          WHERE r.train_id=? AND p.at=? AND p.latitude=? AND p.longitude=? LIMIT 1`,
+        train.id, reported, train.latitude, train.longitude)) continue
+        run = this.one<Run>(`INSERT INTO train_runs(train_id,service_date,line,direction,destination,first_seen,last_seen)
+          VALUES(?,?,?,?,?,?,?) RETURNING *`, train.id, serviceDate, train.line, train.direction, train.destination, at, at)!
+      }
+      this.run('UPDATE train_runs SET last_seen=?,misses=0 WHERE id=?', at, run.id)
+      if (!last || (reported >= last.at && (train.latitude !== last.latitude || train.longitude !== last.longitude))) {
+        this.run('INSERT OR IGNORE INTO positions(run_id,at,latitude,longitude) VALUES(?,?,?,?)',
+          run.id, reported, train.latitude, train.longitude)
+      }
+      current.set(train.id, run)
+    }
+    for (const run of active.values()) {
+      if (run.misses >= 1) this.endRun(at, run)
+      else this.run('UPDATE train_runs SET misses=misses+1 WHERE id=?', run.id)
+    }
+    return current
+  }
+
+  private endRun(at: number, run: Run) {
+    this.run('UPDATE train_runs SET active=0 WHERE id=?', run.id)
+    this.event('Train last observed', at, run, { run: run.id, target: run.last_seen, source: 'Monitor' })
+  }
+
+  private recordScheduled(at: number, schedule: PublishedSchedule) {
+    const found = this.one<DepartureRecord>('SELECT * FROM departures WHERE schedule_key=?', schedule.key)
+    if (found) {
+      if (found.state === 'scheduled') this.run('UPDATE departures SET last_seen=? WHERE id=?', at, found.id)
+      return found
+    }
+    const row = this.one<DepartureRecord>(`INSERT INTO departures(source_key,schedule_key,service_date,station,line,direction,
+      destination,first_seen,last_seen,source_at,target_at,state) VALUES(?,?,?,?,?,?,?,?,?,?,?, 'scheduled') RETURNING *`,
+    schedule.key, schedule.key, schedule.serviceDate ?? historyServiceDate(schedule.target),
+    schedule.station, schedule.line, schedule.direction, schedule.destination, at, at, at, schedule.target)!
+    this.event('Scheduled', at, row, { departure: row.id, station: row.station, target: schedule.target, source: schedule.source })
+    return row
+  }
+
+  private recordPredictions(at: number, arrivals: RailArrival[], runs: Map<string, Run>, trains: Train[],
+    matches: Map<string, PublishedSchedule>, continuous: boolean) {
+    const active = new Map(this.all<DepartureRecord>("SELECT * FROM departures WHERE state='active'").map(row => [row.id, row]))
+    const positions = new Map(trains.map(train => [train.id, train]))
+    for (const arrival of arrivals) {
+      if (!arrival.realtime) continue
+      const candidate = arrival.trainId ? runs.get(arrival.trainId) : undefined
+      const run = candidate && sameTrain(candidate, arrival) ? candidate : undefined
+      const schedule = matches.get(arrival.id)
+      const serviceDate = run?.service_date ?? schedule?.serviceDate ?? historyServiceDate(arrival.arrivalAt)
+      let row = this.one<DepartureRecord>(
+        'SELECT * FROM departures WHERE source_key=? AND service_date=? ORDER BY id DESC LIMIT 1', arrival.id, serviceDate)
+      if (row && row.state !== 'active') {
+        if (arrival.observedAt <= row.source_at) continue
+        if (arrival.arrivalAt <= at) continue
+        if (arrival.arrivalAt === row.target_at) {
+          this.run("UPDATE departures SET state='active',run_id=? WHERE id=?", run?.id ?? row.run_id, row.id)
+          row.run_id = run?.id ?? row.run_id
+          if (row.state === 'withdrawn') this.event('Prediction received', at, row, { departure: row.id,
+            run: row.run_id, station: row.station, target: row.target_at, delay: arrival.delaySeconds })
+        } else {
+          row = undefined
+        }
+      }
+      if (row?.run_id && run && row.run_id !== run.id) {
+        active.delete(row.id)
+        this.run("UPDATE departures SET state='closed' WHERE id=?", row.id)
+        row = undefined
+      }
+
+      const delay = arrival.delaySeconds ?? null
+      if (!row && !continuous && arrival.arrivalAt <= at) continue
+      if (!row) {
+        const scheduled = schedule ? this.recordScheduled(at, schedule) : undefined
+        row = scheduled?.state === 'scheduled' ? this.one<DepartureRecord>(`UPDATE departures SET source_key=?,service_date=?,
+          train_id=?,run_id=?,last_seen=?,source_at=?,target_at=?,delay=?,state='active' WHERE id=? RETURNING *`,
+        arrival.id, serviceDate, arrival.trainId, run?.id ?? null, at, arrival.observedAt, arrival.arrivalAt, delay, scheduled.id)!
+          : this.one<DepartureRecord>(`INSERT INTO departures(source_key,service_date,station,line,direction,destination,
+            train_id,run_id,first_seen,last_seen,source_at,target_at,delay,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'active') RETURNING *`,
+          arrival.id, serviceDate, arrival.station, arrival.line, arrival.direction, arrival.destination,
+          arrival.trainId, run?.id ?? null, at, at, arrival.observedAt, arrival.arrivalAt, delay)!
+        this.event('Prediction received', at, row, { departure: row.id, run: row.run_id, station: row.station, target: row.target_at, delay })
+      } else {
+        active.delete(row.id)
+        if (arrival.observedAt < row.source_at) continue
+        const details = { departure: row.id, run: run?.id ?? row.run_id, station: row.station,
+          target: arrival.arrivalAt, previous: row.target_at, delay, previousDelay: row.delay }
+        if (row.target_at !== arrival.arrivalAt) this.event('Prediction updated', at, row, details)
+        if (row.delay !== null && delay !== null && row.delay !== delay) {
+          this.event(delay > row.delay ? 'Delay increased' : 'Delay decreased', at, row, details)
+        }
+        row = this.one<DepartureRecord>(`UPDATE departures SET run_id=?, last_seen=?, source_at=?, target_at=?, delay=?, misses=0
+          WHERE id=? RETURNING *`, details.run, at, arrival.observedAt, arrival.arrivalAt, delay, row.id)!
+
+        if (schedule && !row.schedule_key) {
+          const linked = this.recordScheduled(at, schedule)
+          if (linked.state === 'scheduled') {
+            this.run('UPDATE events SET departure_id=? WHERE departure_id=?', row.id, linked.id)
+            this.run('DELETE FROM departures WHERE id=?', linked.id)
+            this.run('UPDATE departures SET schedule_key=? WHERE id=?', schedule.key, row.id)
+          }
+        }
+      }
+
+      const train = run && arrival.trainId ? positions.get(arrival.trainId) : undefined
+      if (train) this.inferArrival(at, row, train)
+      if (row.target_at <= at) this.closePrediction(at, row, 'Prediction expired')
+    }
+    for (const row of active.values()) {
+      if (row.target_at <= at) this.closePrediction(at, row, 'Prediction expired')
+      else if (row.misses >= 1) this.closePrediction(at, row, 'Prediction withdrawn')
+      else this.run('UPDATE departures SET misses=misses+1 WHERE id=?', row.id)
+    }
+  }
+
+  private inferArrival(at: number, row: DepartureRecord, train: Train) {
+    const station = stations.get(row.station)
+    if (!station || row.inferred || train.observedAt === undefined || Math.abs(train.observedAt - at) > 90_000
+      || Math.abs(train.observedAt - row.target_at) > 45_000) return
+    const metres = Math.hypot((train.latitude - station[0]) * 111320, (train.longitude - station[1]) * 92300)
+    if (metres > 80) return
+    this.run('UPDATE departures SET inferred=1 WHERE id=?', row.id)
+    this.event('Arrival inferred', at, row, { departure: row.id, run: row.run_id, station: row.station,
+      target: train.observedAt, source: 'Monitor', certainty: 'inferred' })
+  }
+
+  private closePrediction(at: number, row: DepartureRecord, kind: 'Prediction expired' | 'Prediction withdrawn') {
+    this.run('UPDATE departures SET state=? WHERE id=?', kind === 'Prediction expired' ? 'expired' : 'withdrawn', row.id)
+    this.event(kind, at, row, { departure: row.id, run: row.run_id, station: row.station, target: row.target_at,
+      delay: row.delay, source: 'Monitor', certainty: 'inferred' })
+  }
+
+  private prune(at: number) {
+    if (at < this.nextPrune) return
+    const cutoff = at - this.settings.retentionDays * dayMs
+    this.run('DELETE FROM events WHERE at < ?', cutoff)
+    this.run('DELETE FROM departures WHERE last_seen < ? AND NOT EXISTS (SELECT 1 FROM events WHERE departure_id=departures.id)', cutoff)
+    this.run('DELETE FROM positions WHERE at < ?', cutoff)
+    this.run('DELETE FROM train_runs WHERE last_seen < ? AND NOT EXISTS (SELECT 1 FROM events WHERE run_id=train_runs.id)', cutoff)
+    this.run('DELETE FROM gaps WHERE end < ?', cutoff)
+    this.run('UPDATE gaps SET start=? WHERE start < ?', cutoff, cutoff)
+    this.nextPrune = at + 3600_000
+  }
+
+  history(filter: HistoryFilter, limit: number, ascending = false): HistoryPage {
+    const clauses: string[] = []
+    const params: SQLInputValue[] = []
+    if (filter.departure) { clauses.push('e.departure_id=?'); params.push(filter.departure) }
+    if (filter.station) { clauses.push('e.station=?'); params.push(filter.station) }
+    if (filter.line) { clauses.push('e.line=?'); params.push(filter.line) }
+    if (filter.destination) { clauses.push('instr(upper(e.destination),upper(?))>0'); params.push(filter.destination) }
+    if (filter.date) { clauses.push('e.service_date=?'); params.push(filter.date) }
+    if (filter.before) { clauses.push(ascending ? 'e.id > ?' : 'e.id < ?'); params.push(filter.before) }
+    if (filter.through) { clauses.push('e.id <= ?'); params.push(filter.through) }
+    const where = clauses.length ? ' WHERE ' + clauses.join(' AND ') : ''
+    const events = this.all<HistoryEvent>(eventSelect + where + (ascending ? ' ORDER BY e.id ASC' : ' ORDER BY e.id DESC') + ' LIMIT ?', ...params, limit + 1)
+    const hasMore = events.length > limit
+    if (hasMore) events.pop()
+    return { events, next: hasMore ? events.at(-1)!.id : null }
+  }
+
+  trainPath(trainId: string, runId?: number, before?: number): TrainPath | undefined {
+    const run = this.one<TrainRun>(`SELECT id,train_id trainId, service_date serviceDate,line,direction,destination,
+      first_seen firstSeen,last_seen lastSeen FROM train_runs WHERE ${runId ? 'id=?' : 'train_id=? AND active=1'}
+      ORDER BY last_seen DESC,id DESC LIMIT 1`, runId ?? trainId)
+    if (!run) return undefined
+    const points = this.all<TrainPath['points'][number] & { id: number }>(
+      'SELECT id,at,latitude,longitude FROM positions WHERE run_id=? AND id<? ORDER BY id DESC LIMIT 1001', run.id, before ?? Number.MAX_SAFE_INTEGER)
+    const hasMore = points.length > 1000
+    if (hasMore) points.pop()
+    const next = hasMore ? points.at(-1)!.id : null
+    return { run, points: points.reverse(), next }
+  }
+
+  stats(): HistoryStats {
+    const counts = this.one<Pick<HistoryStats, 'departures' | 'positions' | 'runs' | 'events' | 'since'>>(`SELECT
+      (SELECT count(*) FROM departures) departures, (SELECT count(*) FROM positions) positions,
+      (SELECT count(*) FROM train_runs) runs, (SELECT count(*) FROM events) events,
+      (SELECT min(at) FROM events) since`)!
+    let bytes = 0
+    if (this.settings.path !== ':memory:') {
+      for (const suffix of ['', '-wal', '-shm']) bytes += statSync(this.settings.path + suffix, { throwIfNoEntry: false })?.size ?? 0
+    }
+    return { ...counts, bytes, retentionDays: this.settings.retentionDays,
+      gaps: this.all<HistoryGap>('SELECT start,end,reason FROM gaps ORDER BY start DESC LIMIT 100') }
+  }
+
+  close() {
+    this.db.close()
+  }
+}

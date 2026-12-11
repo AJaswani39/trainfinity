@@ -45,16 +45,21 @@ function nearest(times: number[], reference: number) {
   ), undefined)
 }
 
-export function parseMartaArrival(event: string, next: string, waitSeconds: number, receivedAt: number) {
+export function parseMartaEvent(event: string, receivedAt: number) {
   const parts = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(.+)$/.exec(event.trim())
-  const arrivalOffset = timeOfDay(next)
   const eventOffset = parts ? timeOfDay(parts[4]) : undefined
-  if (!parts || eventOffset === undefined || arrivalOffset === undefined) return undefined
+  if (!parts || eventOffset === undefined) return undefined
   const day = Date.UTC(+parts[3], +parts[1] - 1, +parts[2])
   const date = new Date(day)
   if (date.getUTCMonth() !== +parts[1] - 1 || date.getUTCDate() !== +parts[2]) return undefined
-  const observedAt = nearest(possibleInstants(day + eventOffset), receivedAt)
-  if (observedAt === undefined) return undefined
+  return nearest(possibleInstants(day + eventOffset), receivedAt)
+}
+
+export function parseMartaArrival(event: string, next: string, waitSeconds: number, receivedAt: number) {
+  const observedAt = parseMartaEvent(event, receivedAt)
+  const arrivalOffset = timeOfDay(next)
+  if (observedAt === undefined || arrivalOffset === undefined) return undefined
+  const day = atlantaDay(observedAt)
   const reference = observedAt + (Number.isFinite(waitSeconds) ? waitSeconds * 1000 : 0)
   const arrivalAt = nearest([-dayMs, 0, dayMs].flatMap(delta => possibleInstants(day + delta + arrivalOffset)), reference)
   if (arrivalAt === undefined || Math.abs(arrivalAt - observedAt) > 6 * 3600_000) return undefined

@@ -1,5 +1,5 @@
 import type { RailArrival, RailData, Train } from '../shared/rail.ts'
-import { parseMartaArrival } from '../shared/atlantaTime.ts'
+import { parseMartaArrival, parseMartaEvent } from '../shared/atlantaTime.ts'
 import { stationKey, directionNames } from '../shared/stationNames.ts'
 
 const endpoint = 'https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata'
@@ -40,7 +40,7 @@ export function normalizeArrivals(payload: unknown, receivedAt = Date.now()): Ra
     const destination = row.DESTINATION.trim()
     const direction = row.DIRECTION.trim().toUpperCase()
     const line = row.LINE.trim().toUpperCase()
-    if (!station || !destination || !Object.hasOwn(directionNames, direction) || !line || station === stationKey(destination)) continue
+    if (!station || !destination || !Object.hasOwn(directionNames, direction) || !line) continue
     const time = parseMartaArrival(row.EVENT_TIME, row.NEXT_ARR, readNumber(row.WAITING_SECONDS), receivedAt)
     if (!time) continue
     const realtime = flag === 'true'
@@ -68,6 +68,7 @@ export function normalizeArrivals(payload: unknown, receivedAt = Date.now()): Ra
     if (existing && existing.wait <= wait) continue
     positions.set(id, { wait, train: {
       id, latitude, longitude,
+      observedAt: typeof row.EVENT_TIME === 'string' ? parseMartaEvent(row.EVENT_TIME, receivedAt) : undefined,
       line: row.LINE.trim().toUpperCase(),
       direction: row.DIRECTION.trim().toUpperCase(),
       destination: row.DESTINATION.trim(),

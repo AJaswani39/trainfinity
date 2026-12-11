@@ -1,7 +1,9 @@
 import express from 'express'
 import type { RailData, RailSnapshot } from '../shared/rail.ts'
+import type { HistoryService } from './history/service.ts'
+import { installHistoryRoutes } from './history/routes.ts'
 
-export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, pollSeconds: number) {
+export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, pollSeconds: number, history?: HistoryService) {
   const app = express()
   app.disable('x-powered-by')
   let snapshot: RailSnapshot | undefined
@@ -9,28 +11,44 @@ export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, poll
   let refresh: Promise<void> | undefined
   let failed = false
 
-  app.get('/api/rail', async (_request, response) => {
-    response.set('Cache-Control', 'no-store')
-    response.set('X-Rail-Poll-Seconds', String(pollSeconds))
+  function refreshRail() {
     if (!refresh && Date.now() >= refreshAfter) {
       refresh = (async () => {
         try {
           const rail = await loadRail()
-          const refreshedAt = new Date().toISOString()
+          const at = Date.now()
+          const refreshedAt = new Date(at).toISOString()
           snapshot = { ...rail, trains: rail.trains ?? snapshot?.trains ?? [],
             positionsStale: rail.trains === null, status: 'connected', lastSuccessfulRefresh: refreshedAt,
             lastSuccessfulPositionRefresh: rail.trains === null ? snapshot?.lastSuccessfulPositionRefresh : refreshedAt,
           }
           failed = false
+          history?.record({ kind: 'success', at, data: rail })
         } catch {
           failed = true
+          history?.record({ kind: 'failure', at: Date.now() })
         }
       })().finally(() => {
         refreshAfter = Date.now() + ttlMs
         refresh = undefined
       })
     }
-    await refresh
+    return refresh
+  }
+
+  if (history) {
+    installHistoryRoutes(app, history)
+    async function monitor() {
+      await refreshRail()
+      setTimeout(() => void monitor(), Math.max(pollSeconds * 1000, refreshAfter - Date.now())).unref()
+    }
+    void monitor()
+  }
+
+  app.get('/api/rail', async (_request, response) => {
+    response.set('Cache-Control', 'no-store')
+    response.set('X-Rail-Poll-Seconds', String(pollSeconds))
+    await refreshRail()
     if (!snapshot) {
       response.status(503).json({ status: 'unavailable', message: 'MARTA rail feed is unavailable.' })
       return

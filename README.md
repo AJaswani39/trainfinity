@@ -1,4 +1,4 @@
-# trainFinity v0.5 — Departurefinity
+# trainFinity v0.6 — Historyfinity
 
 Mapfinity displays MARTA rail coordinates on an interactive map of Atlanta. Select a marker to see the train ID, direction, and destination.
 
@@ -43,4 +43,16 @@ MARTA publishes predicted arrivals (`NEXT_ARR`) and scheduled arrival rows, with
 
 The same GTFS cache generator also builds the station timetable from `stop_times.txt`, the trip patterns, service calendar, and date exceptions. The browser loads the timetable on first station selection. GTFS times over 24 hours retain their original service day, including across midnight and daylight-saving transitions. The bundled archive's calendar ends December 11, 2026. Refresh both caches with `python scripts/build_rail_cache.py` when MARTA publishes a later archive.
 
-An elapsed time is removed from the board without assigning a service outcome. Up to 2,000 elapsed entries observed on boards are kept in browser memory for the current session.
+An elapsed time is removed from the board without assigning a service outcome.
+
+## Historyfinity
+
+History recording starts when the backend starts, even with no browser open. It uses the shared rail refresh and cache. A worker writes SQLite batches, runs schema migrations, and serves indexed queries. Node 22.13 or later provides the built-in SQLite module. The database defaults to `.trainfinity/history.sqlite`. Set `HISTORY_DB_PATH` to change it and `HISTORY_RETENTION_DAYS` to change the 30-day retention window. Retention removes old records and SQLite can reuse those pages for later writes. The displayed disk size includes SQLite's journal files.
+
+Open **Historyfinity** for the timeline, monitoring gaps, and storage counts. Station boards have **Upcoming** and **History** views. Timeline filters apply to CSV and JSON exports, which contain events in recording order with UTC millisecond timestamps. A train popup or a linked historical event opens a path for one recorded run. Map dots show reported coordinates and dashed lines connect nearby samples. The app only writes reported coordinates from the upstream response and skips identical consecutive positions.
+
+Each event identifies its source and whether it was observed or inferred. Withdrawal means an upcoming prediction was missing from two consecutive successful samples. Expiry means its listed time elapsed. Arrival inference requires a matching reported train position near the station and close to the ETA. MARTA does not provide explicit arrival confirmations or a unique trip ID, so the app records no confirmed arrivals. Restarts and failed or missing samples produce visible gaps without replaying missed events.
+
+GTFS schedule events use the published service calendar. Live records use a 3 a.m. Atlanta cutoff where no GTFS association exists, so after-midnight trains are attributed to the preceding service day. Train IDs are separated into runs using line, direction, destination, service date, and observation continuity, including large coordinate jumps. Restart the backend after regenerating the GTFS caches so the history worker loads the new schedule.
+
+Run `npm run test:history` for persistence, migrations, event classification, and service-day regression checks.

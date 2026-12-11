@@ -96,6 +96,27 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .departure-times { display: grid; gap: 2px; margin-top: 3px; font-size: 12px; color: #a6b5c8; }
 .locate-train { margin-top: 5px; }
 .departure-expired { pointer-events: none; animation: collapse-departure 380ms ease-in forwards; }
+.departure-tabs { display: flex; gap: 6px; margin-top: 11px; }
+.departure-tabs [aria-pressed="true"] { border-color: #64e6d2; color: #9cf8eb; background: #183638; }
+.history-section > summary { font-weight: 700; cursor: pointer; }
+.history-panel { margin-top: 10px; font-size: 12px; }
+.history-panel summary { cursor: pointer; }
+.history-overview p { margin-bottom: 6px; }
+.history-overview ul { max-height: 160px; overflow: auto; padding-left: 16px; }
+.history-filters { display: grid; gap: 6px; margin: 10px 0; }
+.history-filters label { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 5px; }
+.history-filters input, .history-filters select { min-width: 0; width: 100%; padding: 5px; font: inherit; background: #172332; border: 1px solid #334252; border-radius: 6px; }
+.history-exports { display: flex; gap: 10px; }
+.history-exports a { color: #8adace; }
+.history-timeline { list-style: none; padding: 0; margin: 8px 0; max-height: 375px; overflow: auto; scrollbar-gutter: stable; }
+.history-entry { border-top: 1px solid #263344; padding: 7px 5px 7px 0; display: grid; gap: 4px; }
+.history-entry > div, .history-entry details, .history-record-events li { display: grid; gap: 3px; }
+.history-entry time, .history-certainty { color: #a6b5c8; }
+.history-entry button { justify-self: start; }
+.history-record-events { list-style: none; padding-left: 8px; margin: 4px 0; border-left: 1px solid #334252; }
+.history-record-events li { padding: 4px 0; }
+.history-path-control { max-width: min(235px, 70vw); border: 1px solid #334252; border-radius: 7px; background: #121b28; padding: 8px; }
+.history-path-control > div { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 @keyframes collapse-departure { to { grid-template-rows: 0fr; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .departure-expired { display: none; }

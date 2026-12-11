@@ -7,10 +7,13 @@ import { TrainMotion } from './trainMotion.ts'
 import { RailNetwork, SelectedRailRoute } from './RailNetwork.tsx'
 import { railLines, railStations, lineColors } from './railNetwork.ts'
 import type { RailLine } from './railNetwork.ts'
+import type { TrainPathRequest } from './TrainPathLayer.tsx'
 import './App.css'
 
 const atlanta: [number, number] = [33.749, -84.388]
 const DepartureBoard = lazy(() => import('./DepartureBoard.tsx'))
+const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
+const TrainPathLayer = lazy(() => import('./TrainPathLayer.tsx'))
 const initialZoom = 11
 declare const __CARTO_KEY__: string
 const cartoTiles = 'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png'
@@ -37,6 +40,11 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [stationId, setStationId] = useState<string | null>(null)
   const [locateRequest, setLocateRequest] = useState<{ id: string }>()
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [trainPath, setTrainPath] = useState<TrainPathRequest>()
+  const showRun = useCallback((runId: number) => setTrainPath({ runId }), [])
+  const showTrainHistory = useCallback((trainId: string) => setTrainPath({ trainId }), [])
+  const closeTrainPath = useCallback(() => setTrainPath(undefined), [])
   const finishLocate = useCallback((request: { id: string }) => {
     setLocateRequest(current => current === request ? undefined : current)
   }, [])
@@ -94,10 +102,15 @@ export default function App() {
               <RecenterControl />
               <RailNetwork visible={visibleLines} showStations={showStations} showLabels={showLabels} onStationSelect={setStationId} />
               <SelectedRailRoute line={selectedLine} visible={visibleLines} />
+              {trainPath && <Suspense fallback={null}>
+                <TrainPathLayer key={'runId' in trainPath ? 'run/' + trainPath.runId : 'train/' + trainPath.trainId}
+                  request={trainPath} onClose={closeTrainPath} />
+              </Suspense>}
               {trains.map(train => (
                 <TrainMarker key={train.id} train={train} motion={motion} onSelect={selectTrain}
                   locateRequest={locateRequest?.id === train.id ? locateRequest : undefined}
                   onLocated={finishLocate}
+                  onHistory={showTrainHistory}
                   smoothing={smooth && status === 'connected'} color={lineColors.get(train.line) ?? '#c3cbd9'} />
               ))}
             </MapContainer>
@@ -106,7 +119,7 @@ export default function App() {
           <aside aria-label="Rail feed details">
             {station && <Suspense fallback={<p className="panel">Loading departures…</p>}>
               <DepartureBoard key={station.id} station={station} snapshot={snapshot} failed={failed}
-                onClose={() => setStationId(null)} onLocate={id => setLocateRequest({ id })} />
+                onClose={() => setStationId(null)} onLocate={id => setLocateRequest({ id })} onPath={showRun} />
             </Suspense>}
             <section className="panel">
               <h2><Radio size={17} /> MARTA rail feed</h2>
@@ -123,6 +136,10 @@ export default function App() {
                 ? <time dateTime={positionsRefreshedAt}>{atlantaTime.format(new Date(positionsRefreshedAt))}</time>
                 : 'Awaiting data'}</dd></dl>
             </section>
+            <details className="panel history-section" onToggle={event => setHistoryOpen(event.currentTarget.open)}>
+              <summary>Historyfinity</summary>
+              {historyOpen && <Suspense fallback={<p>Loading history…</p>}><HistoryPanel onPath={showRun} /></Suspense>}
+            </details>
             <section className="panel">
               <fieldset className="motion-settings">
                 <legend>Motionfinity</legend>

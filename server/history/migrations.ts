@@ -1,0 +1,77 @@
+import type { DatabaseSync } from 'node:sqlite'
+
+const migrations = [
+  `CREATE TABLE train_runs (
+    id INTEGER PRIMARY KEY, train_id TEXT NOT NULL, service_date TEXT NOT NULL,
+    line TEXT NOT NULL, direction TEXT NOT NULL, destination TEXT NOT NULL,
+    first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1, misses INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE UNIQUE INDEX train_active ON train_runs(train_id) WHERE active = 1;
+  CREATE INDEX train_lookup ON train_runs(train_id, last_seen DESC);
+  CREATE INDEX train_retention ON train_runs(last_seen);
+
+  CREATE TABLE positions (
+    id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES train_runs(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL,
+    UNIQUE(run_id, at, latitude, longitude)
+  ) STRICT;
+  CREATE INDEX position_retention ON positions(at);
+  CREATE INDEX position_run ON positions(run_id, id DESC);
+
+  CREATE TABLE departures (
+    id INTEGER PRIMARY KEY, source_key TEXT NOT NULL, schedule_key TEXT UNIQUE, service_date TEXT NOT NULL,
+    station TEXT NOT NULL, line TEXT NOT NULL, direction TEXT NOT NULL, destination TEXT NOT NULL,
+    train_id TEXT, run_id INTEGER REFERENCES train_runs(id) ON DELETE SET NULL,
+    first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, source_at INTEGER NOT NULL,
+    target_at INTEGER NOT NULL, delay INTEGER, state TEXT NOT NULL,
+    misses INTEGER NOT NULL DEFAULT 0, inferred INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE INDEX departure_lookup ON departures(source_key, service_date, id DESC);
+  CREATE INDEX departure_active ON departures(state) WHERE state = 'active';
+  CREATE INDEX departure_retention ON departures(last_seen);
+
+  CREATE TABLE events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    departure_id INTEGER REFERENCES departures(id) ON DELETE CASCADE,
+    run_id INTEGER REFERENCES train_runs(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL, certainty TEXT NOT NULL, source TEXT NOT NULL, at INTEGER NOT NULL,
+    target_at INTEGER, previous_at INTEGER, delay INTEGER, previous_delay INTEGER,
+    station TEXT, train_id TEXT, service_date TEXT NOT NULL,
+    line TEXT NOT NULL, direction TEXT NOT NULL, destination TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX events_date ON events(service_date, id DESC);
+  CREATE INDEX events_station ON events(station, service_date, id DESC);
+  CREATE INDEX events_line ON events(line, service_date, id DESC);
+  CREATE INDEX events_departure ON events(departure_id, id);
+  CREATE INDEX events_retention ON events(at);
+  CREATE UNIQUE INDEX events_train_end ON events(run_id, kind) WHERE departure_id IS NULL AND run_id IS NOT NULL;
+
+  CREATE TABLE monitor_state (
+    id INTEGER PRIMARY KEY CHECK(id = 1), last_attempt INTEGER NOT NULL, last_success INTEGER, healthy INTEGER NOT NULL
+  ) STRICT;
+  CREATE TABLE gaps (
+    id INTEGER PRIMARY KEY, start INTEGER NOT NULL, end INTEGER, reason TEXT NOT NULL, scope TEXT NOT NULL
+  ) STRICT;
+  CREATE UNIQUE INDEX open_gap ON gaps(scope) WHERE end IS NULL;
+  CREATE INDEX gaps_start ON gaps(start);`,
+  `ALTER TABLE monitor_state ADD COLUMN owner_pid INTEGER;
+    ALTER TABLE monitor_state ADD COLUMN lease_until INTEGER;`,
+  'CREATE INDEX events_run ON events(run_id);',
+]
+
+export function migrate(db: DatabaseSync) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
+    if (version > migrations.length) throw new Error('History database uses a newer schema')
+    for (let index = version; index < migrations.length; index++) {
+      db.exec(migrations[index])
+      db.exec('PRAGMA user_version = ' + (index + 1))
+    }
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}

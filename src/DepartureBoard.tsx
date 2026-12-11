@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Crosshair, X } from 'lucide-react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { directionNames, stationKey } from '../shared/stationNames.ts'
 import type { RailSnapshot } from '../shared/rail.ts'
 import scheduleUrl from './data/martaSchedule.json?url'
-import { expireDepartures, observeDepartures } from './departureHistory.ts'
 import { departureHorizonMs, locateDeparture, reconcileDepartures, scheduledDepartures } from './departures.ts'
 import type { Departure, RailSchedule } from './departures.ts'
 import { lineColors, railLines } from './railNetwork.ts'
@@ -18,6 +17,7 @@ const timestamp = new Intl.DateTimeFormat('en-US', {
   second: '2-digit', timeZoneName: 'short',
 })
 const predictionFreshnessMs = 120_000
+const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
 let scheduleRequest: Promise<RailSchedule> | undefined
 
 function loadSchedule() {
@@ -46,12 +46,14 @@ interface BoardProps {
   failed: boolean
   onClose: () => void
   onLocate: (trainId: string) => void
+  onPath: (runId: number) => void
 }
 
-export default function DepartureBoard({ station, snapshot, failed, onClose, onLocate }: BoardProps) {
+export default function DepartureBoard({ station, snapshot, failed, onClose, onLocate, onPath }: BoardProps) {
   const [schedule, setSchedule] = useState<RailSchedule | null>(null)
   const [scheduleFailed, setScheduleFailed] = useState(false)
   const [lineFilter, setLineFilter] = useState('')
+  const [history, setHistory] = useState(false)
   const [now, setNow] = useState(Date.now)
   const board = useRef<HTMLElement>(null)
   const feedStale = failed || snapshot?.status === 'stale'
@@ -64,7 +66,6 @@ export default function DepartureBoard({ station, snapshot, failed, onClose, onL
     return () => {
       mounted = false
       window.clearInterval(timer)
-      expireDepartures(Date.now())
     }
   }, [])
 
@@ -72,16 +73,10 @@ export default function DepartureBoard({ station, snapshot, failed, onClose, onL
   const arrivals = snapshot?.arrivals
   const departures = useMemo(() => {
     const key = stationKey(station.name)
-    const stationArrivals = arrivals?.filter(row => row.station === key && Math.abs(row.arrivalAt - minute) <= departureHorizonMs + 60 * 60_000) ?? []
+    const stationArrivals = arrivals?.filter(row => row.station === key && stationKey(row.destination) !== key
+      && Math.abs(row.arrivalAt - minute) <= departureHorizonMs + 60 * 60_000) ?? []
     return reconcileDepartures(schedule ? scheduledDepartures(schedule, station.id, minute) : [], stationArrivals)
   }, [schedule, arrivals, station, minute])
-
-  useEffect(() => {
-    const observedAt = Date.now()
-    expireDepartures(observedAt)
-    observeDepartures(station.id, departures.filter(row => row.when >= observedAt - 1000 && row.when <= observedAt + departureHorizonMs))
-  }, [departures, station.id])
-  useEffect(() => expireDepartures(now), [now, departures])
 
   const groups = new Map<string, Departure[]>()
   for (const row of departures) {
@@ -97,6 +92,14 @@ export default function DepartureBoard({ station, snapshot, failed, onClose, onL
         <div><h2 id="departure-title">Departures</h2><p>{station.name}</p></div>
         <button type="button" className="board-button" aria-label="Close departure board" onClick={onClose}><X size={18} /></button>
       </div>
+      <div role="group" aria-label="Departure board view" className="departure-tabs">
+        <button type="button" className="board-button" aria-pressed={!history} onClick={() => setHistory(false)}>Upcoming</button>
+        <button type="button" className="board-button" aria-pressed={history} onClick={() => setHistory(true)}>History</button>
+      </div>
+      {history && <Suspense fallback={<p>Loading station history…</p>}>
+        <HistoryPanel station={station.name} onPath={onPath} />
+      </Suspense>}
+      <div hidden={history}>
       <label className="departure-filter">Rail line
         <select value={lineFilter} onChange={event => setLineFilter(event.target.value)}>
           <option value="">All lines</option>
@@ -148,6 +151,7 @@ export default function DepartureBoard({ station, snapshot, failed, onClose, onL
       <dl><dt>Last successful data refresh</dt><dd>{snapshot
         ? <time dateTime={snapshot.lastSuccessfulRefresh}>{timestamp.format(new Date(snapshot.lastSuccessfulRefresh))}</time>
         : 'Awaiting live data'}</dd></dl>
+      </div>
     </section>
   )
 }

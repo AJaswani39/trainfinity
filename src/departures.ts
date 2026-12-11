@@ -19,6 +19,7 @@ export interface Departure {
   scheduledDeparture?: number
   scheduledArrival?: number
   prediction?: RailArrival
+  scheduleMatchId?: string
 }
 
 const stationsById = new Map(railStations.map(station => [station.id, station]))
@@ -75,7 +76,7 @@ function matchSchedules(rows: RailArrival[], scheduled: Departure[], expected: (
   return new Map([...candidates].filter(([, match]) => claims.get(match.id) === 1))
 }
 
-export function reconcileDepartures(scheduled: Departure[], arrivals: RailArrival[]) {
+export function reconcileDepartures(scheduled: Departure[], arrivals: RailArrival[]): Departure[] {
   const feedSchedule = arrivals.filter(row => !row.realtime)
   const staticMatches = matchSchedules(feedSchedule, scheduled, row => row.arrivalAt)
   const combined = [...scheduled, ...feedSchedule.filter(row => !staticMatches.has(row.id)).map(row => ({
@@ -91,6 +92,7 @@ export function reconcileDepartures(scheduled: Departure[], arrivals: RailArriva
     return { id: row.id, line: row.line, direction: row.direction, destination: row.destination,
       when: row.arrivalAt, prediction: row, scheduledDeparture: match?.scheduledDeparture,
       scheduledArrival: match?.scheduledArrival,
+      scheduleMatchId: match?.id,
     }
   })].sort((a, b) => a.when - b.when)
 }

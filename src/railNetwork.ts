@@ -1,4 +1,4 @@
-import feed from './data/martaRail.json'
+import feed from './data/martaRail.json' with { type: 'json' }
 
 export type Coordinate = [latitude: number, longitude: number]
 export const railLines = [

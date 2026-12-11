@@ -5,6 +5,7 @@ export interface Train {
   destination: string
   latitude: number
   longitude: number
+  observedAt?: number
 }
 
 export interface RailArrival {

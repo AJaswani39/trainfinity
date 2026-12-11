@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs'
 import { loadEnvFile } from 'node:process'
+import { resolve } from 'node:path'
 import express from 'express'
 import { createApp } from './app.ts'
 import { fetchMartaRail } from './marta.ts'
 import { apiPort } from './port.ts'
+import { HistoryService } from './history/service.ts'
 
 const port = apiPort()
 if (existsSync('.env')) loadEnvFile('.env')
@@ -16,11 +18,15 @@ function readInterval(name: string): number {
   return seconds
 }
 
-const app = createApp(
-  fetchMartaRail,
-  readInterval('MARTA_CACHE_TTL_SECONDS') * 1_000,
-  readInterval('RAIL_POLL_SECONDS'),
-)
+const ttl = readInterval('MARTA_CACHE_TTL_SECONDS') * 1_000
+const poll = readInterval('RAIL_POLL_SECONDS')
+const retentionDays = Number(process.env.HISTORY_RETENTION_DAYS ?? 30)
+if (!Number.isSafeInteger(retentionDays) || retentionDays < 1 || retentionDays > 3650) {
+  throw new Error('HISTORY_RETENTION_DAYS must be an integer from 1 to 3650')
+}
+const history = new HistoryService(resolve(process.env.HISTORY_DB_PATH || '.trainfinity/history.sqlite'), retentionDays,
+  Math.max(ttl, poll * 1000) * 2 + 10_000)
+const app = createApp(fetchMartaRail, ttl, poll, history)
 app.use('/api', (_request, response) => response.sendStatus(404))
 app.use(express.static('dist'))
 const host = process.argv.includes('--loopback') ? '127.0.0.1' : undefined

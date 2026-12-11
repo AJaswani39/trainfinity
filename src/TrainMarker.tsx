@@ -21,9 +21,10 @@ interface TrainMarkerProps {
   onSelect: (id: string, opened: boolean) => void
   locateRequest?: { id: string }
   onLocated: (request: { id: string }) => void
+  onHistory: (id: string) => void
 }
 
-export function TrainMarker({ train, motion, smoothing, color, onSelect, locateRequest, onLocated }: TrainMarkerProps) {
+export function TrainMarker({ train, motion, smoothing, color, onSelect, locateRequest, onLocated, onHistory }: TrainMarkerProps) {
   const marker = useRef<LeafletMarker>(null)
   const map = useMap()
   const [initialPosition] = useState<[number, number]>(() => [train.latitude, train.longitude])
@@ -62,6 +63,7 @@ export function TrainMarker({ train, motion, smoothing, color, onSelect, locateR
         <strong>Train {train.id}</strong>
         <div>{(directionNames[train.direction] ?? train.direction) || 'Direction unavailable'}</div>
         <div>{train.destination || 'Destination unavailable'}</div>
+        <button type="button" className="board-button" onClick={() => onHistory(train.id)}>Show train history</button>
       </Popup>
     </Marker>
   )
