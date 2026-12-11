@@ -15,6 +15,15 @@ SOURCE = "https://itsmarta.com/google_transit_feed/google_transit.zip"
 LINES = ("RED", "GOLD", "BLUE", "GREEN")
 SIMPLIFY_METRES = 3
 OUTPUT = Path(__file__).resolve().parents[1] / "src" / "data" / "martaRail.json"
+SCHEDULE = OUTPUT.with_name("martaSchedule.json")
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def seconds(value):
+    if not value.strip():
+        return None
+    hour, minute, second = map(int, value.strip().split(":"))
+    return hour * 3600 + minute * 60 + second
 
 
 def simplify(points):
@@ -84,11 +93,15 @@ def build(archive):
 
     stops = {row["stop_id"]: row for row in rows("stops")}
     stations_by_id = defaultdict(set)
+    trip_stops = defaultdict(list)
     for row in rows("stop_times"):
         trip = trips.get(row["trip_id"])
         if trip:
             stop = stops[row["stop_id"]]
-            stations_by_id[stop["parent_station"] or row["stop_id"]].add(routes[trip["route_id"]])
+            station_id = stop["parent_station"] or row["stop_id"]
+            stations_by_id[station_id].add(routes[trip["route_id"]])
+            trip_stops[row["trip_id"]].append((int(row["stop_sequence"]), station_id,
+                row["arrival_time"], row["departure_time"], row["pickup_type"]))
     if not stations_by_id:
         raise ValueError("No rail stations linked by stop_times.txt")
     stations = []
@@ -109,7 +122,31 @@ def build(archive):
             "start": min(row["start_date"] for row in calendar),
             "end": max(row["end_date"] for row in calendar),
         }
-    return network
+    # Merge identical calls across service IDs. Route patterns supply the destination
+    # even when a short-turn trip has a blank headsign.
+    patterns = defaultdict(lambda: defaultdict(set))
+    for trip_id, calls in trip_stops.items():
+        trip = trips[trip_id]
+        calls.sort()
+        destination = calls[-1][1]
+        line = routes[trip["route_id"]]
+        direction = ("EW" if line in ("BLUE", "GREEN") else "NS")[int(trip["direction_id"])]
+        for _, station, arrival, departure, pickup in calls[:-1]:
+            if pickup not in ("", "0") or station == destination:
+                continue
+            departure = seconds(departure)
+            if departure is not None:
+                patterns[station][(departure, seconds(arrival), line, direction, destination)].add(trip["service_id"])
+    schedule = {
+        "calendar": {row["service_id"]: [row["start_date"], row["end_date"],
+            [day for day, name in enumerate(WEEKDAYS) if row[name] == "1"]] for row in calendar},
+        "exceptions": {f'{row["date"]}/{row["service_id"]}': row["exception_type"] == "1"
+            for row in rows("calendar_dates") if row["service_id"] in services},
+        "stations": {station: [[*entry, sorted(ids)] for entry, ids in sorted(calls.items(), key=lambda item: (
+            item[0][0], -1 if item[0][1] is None else item[0][1], *item[0][2:]))]
+            for station, calls in sorted(patterns.items())},
+    }
+    return network, schedule
 
 
 def main():
@@ -126,21 +163,21 @@ def main():
         with urllib.request.urlopen(request, timeout=60) as response:
             data = response.read()
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        network = build(archive)
-    result = {
+        network, schedule = build(archive)
+    metadata = {
         "source": SOURCE,
         "sha256": hashlib.sha256(data).hexdigest(),
-        **network,
     }
-    with tempfile.NamedTemporaryFile(dir=OUTPUT.parent, delete=False, mode="w",
-                                     encoding="utf-8", newline="\n") as stream:
-        cache = Path(stream.name)
-        json.dump(result, stream, separators=(",", ":"))
-        stream.write("\n")
-    try:
-        cache.replace(OUTPUT)
-    finally:
-        cache.unlink(missing_ok=True)
+    for path, records in ((OUTPUT, network), (SCHEDULE, schedule)):
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w",
+                                         encoding="utf-8", newline="\n") as stream:
+            cache = Path(stream.name)
+            json.dump({**metadata, **records}, stream, separators=(",", ":"))
+            stream.write("\n")
+        try:
+            cache.replace(path)
+        finally:
+            cache.unlink(missing_ok=True)
     print(f"Wrote {len(network['stations'])} stations and "
           f"{sum(map(len, network['lines'].values()))} shapes to {OUTPUT.name}")
 

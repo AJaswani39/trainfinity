@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { loadEnvFile } from 'node:process'
 import express from 'express'
 import { createApp } from './app.ts'
-import { fetchMartaTrains } from './marta.ts'
+import { fetchMartaRail } from './marta.ts'
 import { apiPort } from './port.ts'
 
 const port = apiPort()
@@ -17,7 +17,7 @@ function readInterval(name: string): number {
 }
 
 const app = createApp(
-  fetchMartaTrains,
+  fetchMartaRail,
   readInterval('MARTA_CACHE_TTL_SECONDS') * 1_000,
   readInterval('RAIL_POLL_SECONDS'),
 )

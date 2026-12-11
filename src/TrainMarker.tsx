@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { divIcon } from 'leaflet'
 import type { Marker as LeafletMarker } from 'leaflet'
-import { Marker, Popup } from 'react-leaflet'
+import { Marker, Popup, useMap } from 'react-leaflet'
 import type { Train } from '../shared/rail.ts'
+import { directionNames } from '../shared/stationNames.ts'
 import type { TrainMotion } from './trainMotion.ts'
 
 const icon = divIcon({
@@ -11,7 +12,6 @@ const icon = divIcon({
   iconSize: [26, 26],
   popupAnchor: [0, -12],
 })
-const directions: Record<string, string> = { N: 'Northbound', S: 'Southbound', E: 'Eastbound', W: 'Westbound' }
 
 interface TrainMarkerProps {
   train: Train
@@ -19,10 +19,13 @@ interface TrainMarkerProps {
   smoothing: boolean
   color: string
   onSelect: (id: string, opened: boolean) => void
+  locateRequest?: { id: string }
+  onLocated: (request: { id: string }) => void
 }
 
-export function TrainMarker({ train, motion, smoothing, color, onSelect }: TrainMarkerProps) {
+export function TrainMarker({ train, motion, smoothing, color, onSelect, locateRequest, onLocated }: TrainMarkerProps) {
   const marker = useRef<LeafletMarker>(null)
+  const map = useMap()
   const [initialPosition] = useState<[number, number]>(() => [train.latitude, train.longitude])
   const title = 'Train ' + train.id + (train.line ? ' · ' + train.line + ' line' : '')
   const selectionEvents = useMemo(() => ({
@@ -45,11 +48,19 @@ export function TrainMarker({ train, motion, smoothing, color, onSelect }: Train
     onSelect(train.id, false)
   }, [motion, onSelect, train.id])
 
+  useEffect(() => {
+    if (!locateRequest || !marker.current) return
+    map.getContainer().scrollIntoView({ block: 'nearest' })
+    map.setView(marker.current.getLatLng(), Math.max(14, map.getZoom()))
+    marker.current.openPopup()
+    onLocated(locateRequest)
+  }, [locateRequest, map, onLocated])
+
   return (
     <Marker ref={marker} position={initialPosition} icon={icon} title={title} eventHandlers={selectionEvents}>
       <Popup>
         <strong>Train {train.id}</strong>
-        <div>{(directions[train.direction] ?? train.direction) || 'Direction unavailable'}</div>
+        <div>{(directionNames[train.direction] ?? train.direction) || 'Direction unavailable'}</div>
         <div>{train.destination || 'Destination unavailable'}</div>
       </Popup>
     </Marker>

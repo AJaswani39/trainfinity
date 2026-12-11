@@ -25,9 +25,10 @@ interface NetworkProps {
   visible: ReadonlySet<RailLine>
   showStations: boolean
   showLabels: boolean
+  onStationSelect: (id: string) => void
 }
 
-export const RailNetwork = memo(function RailNetwork({ visible, showStations, showLabels }: NetworkProps) {
+export const RailNetwork = memo(function RailNetwork({ visible, showStations, showLabels, onStationSelect }: NetworkProps) {
   const map = useMap()
   const [zoom, setZoom] = useState(() => map.getZoom())
   useMapEvent('zoomend', () => setZoom(map.getZoom()))
@@ -43,7 +44,8 @@ export const RailNetwork = memo(function RailNetwork({ visible, showStations, sh
       </Pane>
       <Pane name="rail-stations" style={{ zIndex: 580 }}>
         {showStations && railStations.filter(station => station.lines.some(line => visible.has(line))).map(station => (
-          <Marker key={station.id} position={station.position} icon={stationIcon} title={station.name} alt={station.name}>
+          <Marker key={station.id} position={station.position} icon={stationIcon} title={station.name} alt={station.name}
+            eventHandlers={{ popupopen: () => onStationSelect(station.id) }}>
             <Popup>
               <strong>{station.name}</strong>
               <ul className="station-lines">
@@ -51,6 +53,7 @@ export const RailNetwork = memo(function RailNetwork({ visible, showStations, sh
                   <li key={line.code}><span className="line-dot" style={{ background: line.color }} />{line.name} Line</li>
                 ))}
               </ul>
+              <button type="button" className="board-button" onClick={() => onStationSelect(station.id)}>View departures</button>
             </Popup>
             {showLabels && zoom >= 14 && <Tooltip permanent direction="right" offset={[7, 0]} className="rail-station-label">{station.name}</Tooltip>}
           </Marker>

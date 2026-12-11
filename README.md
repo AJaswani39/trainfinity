@@ -1,4 +1,4 @@
-# trainFinity v0.4 — Railfinity
+# trainFinity v0.5 — Departurefinity
 
 Mapfinity displays MARTA rail coordinates on an interactive map of Atlanta. Select a marker to see the train ID, direction, and destination.
 
@@ -34,3 +34,13 @@ Both colors stay visible where Red and Gold or Blue and Green share tracks. Line
 Motionfinity uses a shape only when both reported positions are within 25 m of a shape on the same line, the along-shape distance is plausible for the reported displacement, and alternative matching shapes agree along the traveled segment. Otherwise it uses straight interpolation. The marker still starts and finishes at the reported coordinates, and hollow markers identify all estimated positions.
 
 [MARTA developer resources](https://itsmarta.com/app-developer-resources.aspx)
+
+## Station departures
+
+Select a station to open its Departurefinity board. Rows are grouped by direction and ordered by the next listed time in each group. The board uses Atlanta time, looks ahead two hours, and updates countdowns in the browser. The live feed still uses the shared Express cache and existing poll interval. Closing the board stops its countdown timer.
+
+MARTA publishes predicted arrivals (`NEXT_ARR`) and scheduled arrival rows, with a signed `DELAY` in seconds on some live rows. The feed supplies no predicted departure time or GTFS trip ID. Schedule matches use station, line, direction, destination, and a unique nearby time, adjusted by the reported delay when present. Ambiguous rows stay separate. The board omits arrivals terminating at the selected station and offers map location only for a fresh prediction that agrees with a drawn train's ID, line, direction, and destination.
+
+The same GTFS cache generator also builds the station timetable from `stop_times.txt`, the trip patterns, service calendar, and date exceptions. The browser loads the timetable on first station selection. GTFS times over 24 hours retain their original service day, including across midnight and daylight-saving transitions. The bundled archive's calendar ends December 11, 2026. Refresh both caches with `python scripts/build_rail_cache.py` when MARTA publishes a later archive.
+
+An elapsed time is removed from the board without assigning a service outcome. Up to 2,000 elapsed entries observed on boards are kept in browser memory for the current session.

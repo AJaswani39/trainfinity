@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { MapContainer, TileLayer, useMap, ZoomControl } from 'react-leaflet'
 import { Crosshair, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-react'
 import { refreshRail, useAppDispatch, useRail } from './store.ts'
 import { TrainMarker } from './TrainMarker.tsx'
 import { TrainMotion } from './trainMotion.ts'
 import { RailNetwork, SelectedRailRoute } from './RailNetwork.tsx'
-import { railLines, lineColors } from './railNetwork.ts'
+import { railLines, railStations, lineColors } from './railNetwork.ts'
 import type { RailLine } from './railNetwork.ts'
 import './App.css'
 
 const atlanta: [number, number] = [33.749, -84.388]
+const DepartureBoard = lazy(() => import('./DepartureBoard.tsx'))
 const initialZoom = 11
 declare const __CARTO_KEY__: string
 const cartoTiles = 'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png'
@@ -34,6 +35,11 @@ export default function App() {
   const [showStations, setShowStations] = useState(true)
   const [showLabels, setShowLabels] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [stationId, setStationId] = useState<string | null>(null)
+  const [locateRequest, setLocateRequest] = useState<{ id: string }>()
+  const finishLocate = useCallback((request: { id: string }) => {
+    setLocateRequest(current => current === request ? undefined : current)
+  }, [])
   const selectTrain = useCallback((id: string, opened: boolean) => {
     setSelectedId(current => opened ? id : current === id ? null : current)
   }, [])
@@ -53,8 +59,10 @@ export default function App() {
   }, [dispatch, pollSeconds])
 
   const trains = snapshot?.trains ?? []
+  const station = railStations.find(item => item.id === stationId)
   const selectedLine = trains.find(train => train.id === selectedId)?.line
-  const stale = !!snapshot && (failed || snapshot.status === 'stale')
+  const stale = !!snapshot && (failed || snapshot.status === 'stale' || snapshot.positionsStale)
+  const positionsRefreshedAt = snapshot?.lastSuccessfulPositionRefresh ?? (snapshot?.positionsStale ? undefined : snapshot?.lastSuccessfulRefresh)
   const status = stale ? 'stale' : failed ? 'offline' : snapshot ? 'connected' : 'loading'
   const statusLabel = { stale: 'Showing stale data', offline: 'Feed unavailable', connected: 'Live feed', loading: 'Connecting' }[status]
 
@@ -84,29 +92,35 @@ export default function App() {
               />}
               <ZoomControl position="bottomright" />
               <RecenterControl />
-              <RailNetwork visible={visibleLines} showStations={showStations} showLabels={showLabels} />
+              <RailNetwork visible={visibleLines} showStations={showStations} showLabels={showLabels} onStationSelect={setStationId} />
               <SelectedRailRoute line={selectedLine} visible={visibleLines} />
               {trains.map(train => (
                 <TrainMarker key={train.id} train={train} motion={motion} onSelect={selectTrain}
+                  locateRequest={locateRequest?.id === train.id ? locateRequest : undefined}
+                  onLocated={finishLocate}
                   smoothing={smooth && status === 'connected'} color={lineColors.get(train.line) ?? '#c3cbd9'} />
               ))}
             </MapContainer>
             {!__CARTO_KEY__ && <p className="basemap-message" role="status">Basemap unavailable. Set CARTO_KEY to load map tiles.</p>}
           </section>
           <aside aria-label="Rail feed details">
+            {station && <Suspense fallback={<p className="panel">Loading departures…</p>}>
+              <DepartureBoard key={station.id} station={station} snapshot={snapshot} failed={failed}
+                onClose={() => setStationId(null)} onLocate={id => setLocateRequest({ id })} />
+            </Suspense>}
             <section className="panel">
               <h2><Radio size={17} /> MARTA rail feed</h2>
               <div className="feed-state" role="status">
                 <span className={'status ' + status}><span />{statusLabel}</span>
                 <p>{{
-                  stale: 'The latest request failed. Positions may be out of date.',
+                  stale: 'The latest position refresh failed. Positions may be out of date.',
                   offline: 'Train positions are unavailable. The app will retry automatically.',
                   connected: trains.length ? 'Select a marker for train details.' : 'MARTA returned no mappable real-time trains.',
                   loading: 'Waiting for train positions.',
                 }[status]}</p>
               </div>
-              <dl><dt>Last successful refresh</dt><dd>{snapshot
-                ? <time dateTime={snapshot.lastSuccessfulRefresh}>{atlantaTime.format(new Date(snapshot.lastSuccessfulRefresh))}</time>
+              <dl><dt>Last successful refresh</dt><dd>{positionsRefreshedAt
+                ? <time dateTime={positionsRefreshedAt}>{atlantaTime.format(new Date(positionsRefreshedAt))}</time>
                 : 'Awaiting data'}</dd></dl>
             </section>
             <section className="panel">

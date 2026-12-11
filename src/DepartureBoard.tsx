@@ -1,0 +1,153 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Crosshair, X } from 'lucide-react'
+import { atlantaZone } from '../shared/atlantaTime.ts'
+import { directionNames, stationKey } from '../shared/stationNames.ts'
+import type { RailSnapshot } from '../shared/rail.ts'
+import scheduleUrl from './data/martaSchedule.json?url'
+import { expireDepartures, observeDepartures } from './departureHistory.ts'
+import { departureHorizonMs, locateDeparture, reconcileDepartures, scheduledDepartures } from './departures.ts'
+import type { Departure, RailSchedule } from './departures.ts'
+import { lineColors, railLines } from './railNetwork.ts'
+import type { RailStation } from './railNetwork.ts'
+
+const clock = new Intl.DateTimeFormat('en-US', {
+  timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+})
+const timestamp = new Intl.DateTimeFormat('en-US', {
+  timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  second: '2-digit', timeZoneName: 'short',
+})
+const predictionFreshnessMs = 120_000
+let scheduleRequest: Promise<RailSchedule> | undefined
+
+function loadSchedule() {
+  scheduleRequest ??= fetch(scheduleUrl).then(response => {
+    if (!response.ok) throw new Error('Static schedule is unavailable')
+    return response.json() as Promise<RailSchedule>
+  }).catch((error: unknown) => {
+    scheduleRequest = undefined
+    throw error
+  })
+  return scheduleRequest
+}
+
+function countdown(ms: number) {
+  const seconds = Math.max(0, Math.ceil(ms / 1000))
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+}
+
+function BoardTime({ label, time }: { label: string; time: number }) {
+  return <span>{label} <time dateTime={new Date(time).toISOString()}>{clock.format(time)}</time></span>
+}
+
+interface BoardProps {
+  station: RailStation
+  snapshot: RailSnapshot | null
+  failed: boolean
+  onClose: () => void
+  onLocate: (trainId: string) => void
+}
+
+export default function DepartureBoard({ station, snapshot, failed, onClose, onLocate }: BoardProps) {
+  const [schedule, setSchedule] = useState<RailSchedule | null>(null)
+  const [scheduleFailed, setScheduleFailed] = useState(false)
+  const [lineFilter, setLineFilter] = useState('')
+  const [now, setNow] = useState(Date.now)
+  const board = useRef<HTMLElement>(null)
+  const feedStale = failed || snapshot?.status === 'stale'
+
+  useEffect(() => {
+    if (window.matchMedia('(max-width: 720px)').matches) board.current?.scrollIntoView({ block: 'nearest' })
+    let mounted = true
+    void loadSchedule().then(data => { if (mounted) setSchedule(data) }, () => { if (mounted) setScheduleFailed(true) })
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => {
+      mounted = false
+      window.clearInterval(timer)
+      expireDepartures(Date.now())
+    }
+  }, [])
+
+  const minute = Math.floor(now / 60_000) * 60_000
+  const arrivals = snapshot?.arrivals
+  const departures = useMemo(() => {
+    const key = stationKey(station.name)
+    const stationArrivals = arrivals?.filter(row => row.station === key && Math.abs(row.arrivalAt - minute) <= departureHorizonMs + 60 * 60_000) ?? []
+    return reconcileDepartures(schedule ? scheduledDepartures(schedule, station.id, minute) : [], stationArrivals)
+  }, [schedule, arrivals, station, minute])
+
+  useEffect(() => {
+    const observedAt = Date.now()
+    expireDepartures(observedAt)
+    observeDepartures(station.id, departures.filter(row => row.when >= observedAt - 1000 && row.when <= observedAt + departureHorizonMs))
+  }, [departures, station.id])
+  useEffect(() => expireDepartures(now), [now, departures])
+
+  const groups = new Map<string, Departure[]>()
+  for (const row of departures) {
+    if ((lineFilter && row.line !== lineFilter) || row.when <= now - 1000 || row.when > now + departureHorizonMs) continue
+    const group = groups.get(row.direction) ?? []
+    group.push(row)
+    groups.set(row.direction, group)
+  }
+
+  return (
+    <section ref={board} className="panel departure-board" aria-labelledby="departure-title">
+      <div className="departure-heading">
+        <div><h2 id="departure-title">Departures</h2><p>{station.name}</p></div>
+        <button type="button" className="board-button" aria-label="Close departure board" onClick={onClose}><X size={18} /></button>
+      </div>
+      <label className="departure-filter">Rail line
+        <select value={lineFilter} onChange={event => setLineFilter(event.target.value)}>
+          <option value="">All lines</option>
+          {railLines.filter(line => station.lines.includes(line.code) || departures.some(row => row.line === line.code))
+            .map(line => <option value={line.code} key={line.code}>{line.name} Line</option>)}
+        </select>
+      </label>
+      <p className="departure-feed" role="status">
+        {feedStale ? (snapshot ? 'Live feed stale. Times may change.' : 'Live feed unavailable.')
+          : snapshot ? 'Live feed connected' : 'Waiting for live feed'}
+      </p>
+      <div className="departure-groups">
+        {groups.size === 0 && <p>{!schedule && !scheduleFailed ? 'Loading scheduled times…' : 'No upcoming times available in the next two hours.'}</p>}
+        {scheduleFailed && <p>Static schedule unavailable.</p>}
+        {[...groups].map(([direction, rows]) => (
+          <section key={direction}>
+            <h3>{directionNames[direction] ?? direction}</h3>
+            <ul>
+              {rows.map(row => {
+                const pred = row.prediction
+                const stale = !!pred && (feedStale || now - pred.observedAt > predictionFreshnessMs)
+                const expired = row.when <= now
+                const train = !expired && !stale && snapshot && !snapshot.positionsStale ? locateDeparture(row, snapshot.trains) : null
+                const delay = pred?.delaySeconds
+                return (
+                  <li key={row.id} className={'departure-row' + (expired ? ' departure-expired' : '')}>
+                    <div>
+                      <div className="departure-summary">
+                        <span><span className="line-dot" style={{ background: lineColors.get(row.line) ?? '#c3cbd9' }} />{row.line} Line</span>
+                        <strong className="departure-countdown" aria-label={expired ? 'Prediction or schedule time elapsed' : 'Minutes and seconds until listed time'}>{expired ? 'Elapsed' : countdown(row.when - now)}</strong>
+                      </div>
+                      <strong className="departure-destination">{row.destination}</strong>
+                      <div className="departure-times">
+                        {pred && <BoardTime label={stale ? 'Stale predicted arrival' : 'Live predicted arrival'} time={pred.arrivalAt} />}
+                        {row.scheduledDeparture !== undefined
+                          ? <BoardTime label="Scheduled departure" time={row.scheduledDeparture} />
+                          : row.scheduledArrival !== undefined && <BoardTime label="Scheduled arrival" time={row.scheduledArrival} />}
+                        {delay !== undefined && delay !== 0 && <span>MARTA reports {Math.abs(delay)} s {delay > 0 ? 'late' : 'early'}</span>}
+                      </div>
+                      {train && <button type="button" className="board-button locate-train" onClick={() => onLocate(train)}><Crosshair size={13} /> Locate train {train}</button>}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
+      <dl><dt>Last successful data refresh</dt><dd>{snapshot
+        ? <time dateTime={snapshot.lastSuccessfulRefresh}>{timestamp.format(new Date(snapshot.lastSuccessfulRefresh))}</time>
+        : 'Awaiting live data'}</dd></dl>
+    </section>
+  )
+}

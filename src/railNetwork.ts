@@ -22,3 +22,4 @@ export const railStations = feed.stations.map(station => ({
   position: coordinate(station.position),
   lines: railLines.map(line => line.code).filter(line => station.lines.includes(line)),
 }))
+export type RailStation = (typeof railStations)[number]

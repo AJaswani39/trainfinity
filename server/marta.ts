@@ -1,4 +1,6 @@
-import type { Train } from '../shared/rail.ts'
+import type { RailArrival, RailData, Train } from '../shared/rail.ts'
+import { parseMartaArrival } from '../shared/atlantaTime.ts'
+import { stationKey, directionNames } from '../shared/stationNames.ts'
 
 const endpoint = 'https://developerservices.itsmarta.com/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata'
 const timeoutMs = 8_000
@@ -12,6 +14,10 @@ interface MartaArrival {
   LATITUDE?: unknown
   LONGITUDE?: unknown
   WAITING_SECONDS?: unknown
+  STATION?: unknown
+  EVENT_TIME?: unknown
+  NEXT_ARR?: unknown
+  DELAY?: unknown
 }
 
 function isArrival(value: unknown): value is MartaArrival {
@@ -21,10 +27,31 @@ function isArrival(value: unknown): value is MartaArrival {
     && ['LINE', 'DIRECTION', 'DESTINATION'].every(key => typeof row[key] === 'string')
 }
 
-export function normalizeArrivals(payload: unknown): Train[] {
+export function normalizeArrivals(payload: unknown, receivedAt = Date.now()): RailData {
   if (!Array.isArray(payload)) throw new Error('Unexpected MARTA response')
   const rows = payload.filter(isArrival)
   if (payload.length && !rows.length) throw new Error('Unrecognized MARTA records')
+  const arrivals = new Map<string, RailArrival>()
+  for (const row of rows) {
+    const flag = row.IS_REALTIME.trim().toLowerCase()
+    if (flag !== 'true' && flag !== 'false') continue
+    if (typeof row.STATION !== 'string' || typeof row.EVENT_TIME !== 'string' || typeof row.NEXT_ARR !== 'string') continue
+    const station = stationKey(row.STATION)
+    const destination = row.DESTINATION.trim()
+    const direction = row.DIRECTION.trim().toUpperCase()
+    const line = row.LINE.trim().toUpperCase()
+    if (!station || !destination || !Object.hasOwn(directionNames, direction) || !line || station === stationKey(destination)) continue
+    const time = parseMartaArrival(row.EVENT_TIME, row.NEXT_ARR, readNumber(row.WAITING_SECONDS), receivedAt)
+    if (!time) continue
+    const realtime = flag === 'true'
+    const trainId = realtime ? row.TRAIN_ID.trim() || null : null
+    const id = JSON.stringify([station, line, direction, stationKey(destination), realtime, trainId ?? time.arrivalAt])
+    const delay = realtime && typeof row.DELAY === 'string' ? /^T([+-]?\d+)S$/.exec(row.DELAY.trim()) : null
+    if ((arrivals.get(id)?.observedAt ?? -Infinity) > time.observedAt) continue
+    arrivals.set(id, { id, station, destination, direction, line, trainId, realtime, ...time,
+      delaySeconds: delay ? Number(delay[1]) : undefined,
+    })
+  }
   const realTimeRows = rows.filter(row => row.IS_REALTIME.trim().toLowerCase() === 'true')
 
   const positions = new Map<string, { train: Train; wait: number }>()
@@ -46,8 +73,9 @@ export function normalizeArrivals(payload: unknown): Train[] {
       destination: row.DESTINATION.trim(),
     } })
   }
-  if (realTimeRows.length && !positions.size) throw new Error('MARTA supplied no usable train coordinates')
-  return Array.from(positions.values(), ({ train }) => train)
+  if (realTimeRows.length && !positions.size && !arrivals.size) throw new Error('MARTA supplied no usable rail data')
+  const trains = realTimeRows.length && !positions.size ? null : Array.from(positions.values(), ({ train }) => train)
+  return { trains, arrivals: [...arrivals.values()] }
 }
 
 function readNumber(value: unknown): number {
@@ -55,7 +83,7 @@ function readNumber(value: unknown): number {
   return Number(value)
 }
 
-export async function fetchMartaTrains(): Promise<Train[]> {
+export async function fetchMartaRail(): Promise<RailData> {
   const key = process.env.MARTA_API_KEY?.trim()
   if (!key) {
     console.warn('MARTA rail refresh failed: MARTA_API_KEY is missing')

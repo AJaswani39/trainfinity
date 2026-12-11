@@ -1,7 +1,7 @@
 {
   "name": "trainfinity",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently --kill-others --names api,web \"node --watch --import tsx server/index.ts --loopback\" \"vite --bypass-lock\"",

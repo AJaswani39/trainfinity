@@ -1,7 +1,7 @@
 import express from 'express'
-import type { RailSnapshot, Train } from '../shared/rail.ts'
+import type { RailData, RailSnapshot } from '../shared/rail.ts'
 
-export function createApp(loadTrains: () => Promise<Train[]>, ttlMs: number, pollSeconds: number) {
+export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, pollSeconds: number) {
   const app = express()
   app.disable('x-powered-by')
   let snapshot: RailSnapshot | undefined
@@ -15,8 +15,12 @@ export function createApp(loadTrains: () => Promise<Train[]>, ttlMs: number, pol
     if (!refresh && Date.now() >= refreshAfter) {
       refresh = (async () => {
         try {
-          const trains = await loadTrains()
-          snapshot = { trains, status: 'connected', lastSuccessfulRefresh: new Date().toISOString() }
+          const rail = await loadRail()
+          const refreshedAt = new Date().toISOString()
+          snapshot = { ...rail, trains: rail.trains ?? snapshot?.trains ?? [],
+            positionsStale: rail.trains === null, status: 'connected', lastSuccessfulRefresh: refreshedAt,
+            lastSuccessfulPositionRefresh: rail.trains === null ? snapshot?.lastSuccessfulPositionRefresh : refreshedAt,
+          }
           failed = false
         } catch {
           failed = true
