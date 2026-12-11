@@ -1,22 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { MapContainer, TileLayer, useMap, ZoomControl } from 'react-leaflet'
 import { Crosshair, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-react'
 import { refreshRail, useAppDispatch, useRail } from './store.ts'
 import { TrainMarker } from './TrainMarker.tsx'
 import { TrainMotion } from './trainMotion.ts'
+import { RailNetwork, SelectedRailRoute } from './RailNetwork.tsx'
+import { railLines, lineColors } from './railNetwork.ts'
+import type { RailLine } from './railNetwork.ts'
 import './App.css'
 
 const atlanta: [number, number] = [33.749, -84.388]
 const initialZoom = 11
 declare const __CARTO_KEY__: string
 const cartoTiles = 'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png'
-const lines = [
-  { name: 'Red', code: 'RED', color: '#fa6675' },
-  { name: 'Gold', code: 'GOLD', color: '#f6c25c' },
-  { name: 'Blue', code: 'BLUE', color: '#63adff' },
-  { name: 'Green', code: 'GREEN', color: '#48d8a1' },
-]
-const lineColors = new Map(lines.map(line => [line.code, line.color]))
 const atlantaTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
 })
@@ -34,6 +30,20 @@ export default function App() {
   const { snapshot, pending, failed, pollSeconds } = useRail()
   const [motion] = useState(() => new TrainMotion())
   const [smooth, setSmooth] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [visibleLines, setVisibleLines] = useState(() => new Set(railLines.map(line => line.code)))
+  const [showStations, setShowStations] = useState(true)
+  const [showLabels, setShowLabels] = useState(true)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const selectTrain = useCallback((id: string, opened: boolean) => {
+    setSelectedId(current => opened ? id : current === id ? null : current)
+  }, [])
+
+  function toggleLine(line: RailLine) {
+    const next = new Set(visibleLines)
+    if (next.has(line)) next.delete(line)
+    else next.add(line)
+    setVisibleLines(next)
+  }
   useEffect(() => {
     void dispatch(refreshRail())
   }, [dispatch])
@@ -43,6 +53,7 @@ export default function App() {
   }, [dispatch, pollSeconds])
 
   const trains = snapshot?.trains ?? []
+  const selectedLine = trains.find(train => train.id === selectedId)?.line
   const stale = !!snapshot && (failed || snapshot.status === 'stale')
   const status = stale ? 'stale' : failed ? 'offline' : snapshot ? 'connected' : 'loading'
   const statusLabel = { stale: 'Showing stale data', offline: 'Feed unavailable', connected: 'Live feed', loading: 'Connecting' }[status]
@@ -73,8 +84,10 @@ export default function App() {
               />}
               <ZoomControl position="bottomright" />
               <RecenterControl />
+              <RailNetwork visible={visibleLines} showStations={showStations} showLabels={showLabels} />
+              <SelectedRailRoute line={selectedLine} visible={visibleLines} />
               {trains.map(train => (
-                <TrainMarker key={train.id} train={train} motion={motion}
+                <TrainMarker key={train.id} train={train} motion={motion} onSelect={selectTrain}
                   smoothing={smooth && status === 'connected'} color={lineColors.get(train.line) ?? '#c3cbd9'} />
               ))}
             </MapContainer>
@@ -102,17 +115,25 @@ export default function App() {
                 <label><input type="radio" name="motion" checked={smooth} onChange={() => setSmooth(true)} /> Smooth movement</label>
                 <label><input type="radio" name="motion" checked={!smooth} onChange={() => setSmooth(false)} /> Raw reported positions</label>
               </fieldset>
-              {smooth && <p className="motion-key">Hollow markers show movement between reports.</p>}
+              {smooth && <p className="motion-key">Hollow train markers show estimated movement between reports.</p>}
             </section>
             <section className="panel legend">
               <h2>Rail lines</h2>
               <p className="train-count">{snapshot ? trains.length + (trains.length === 1 ? ' train on map' : ' trains on map') : 'Awaiting train data'}</p>
-              <ul>{lines.map(line => (
+              <ul>{railLines.map(line => (
                 <li key={line.code}>
-                  <span className="line-dot" style={{ background: line.color }} /><span>{line.name} Line</span>
+                  <label>
+                    <input type="checkbox" checked={visibleLines.has(line.code)} onChange={() => toggleLine(line.code)} />
+                    <span className="line-dot" style={{ background: line.color }} />{line.name} Line
+                  </label>
                   <span className="line-count">{snapshot ? trains.filter(train => train.line === line.code).length : '—'}</span>
                 </li>
               ))}</ul>
+              <fieldset className="motion-settings station-settings">
+                <legend>Stations</legend>
+                <label><input type="checkbox" checked={showStations} onChange={event => setShowStations(event.target.checked)} /> Show stations</label>
+                <label><input type="checkbox" checked={showLabels} disabled={!showStations} onChange={event => setShowLabels(event.target.checked)} /> Show names when zoomed in</label>
+              </fieldset>
             </section>
           </aside>
         </div>

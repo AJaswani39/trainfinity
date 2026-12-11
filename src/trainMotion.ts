@@ -1,6 +1,8 @@
 import { latLng } from 'leaflet'
 import type { LatLng, Marker } from 'leaflet'
 import type { Train } from '../shared/rail.ts'
+import { matchRailPath } from './railPath.ts'
+import type { Coordinate } from './railNetwork.ts'
 
 const durationMs = 1_200
 const maxDistanceMetres = 2_000
@@ -8,6 +10,7 @@ const cardinalHeadings = new Map([['N', 0], ['E', 90], ['S', 180], ['W', 270]])
 
 interface TrainPosition {
   reported: LatLng
+  line: string
   direction: string
   heading: number | undefined
   smoothing: boolean
@@ -18,6 +21,7 @@ interface Transition {
   from: LatLng
   to: LatLng
   startedAt: number
+  route?: (progress: number) => Coordinate
 }
 
 function samePosition(a: LatLng, b: LatLng) {
@@ -47,7 +51,7 @@ export class TrainMotion {
     const heading = nearby ? bearing(previous.reported, reported)
       : !changed && previous?.direction === train.direction ? previous.heading
       : cardinalHeadings.get(train.direction)
-    this.reports.set(train.id, { reported, direction: train.direction, heading, smoothing })
+    this.reports.set(train.id, { reported, line: train.line, direction: train.direction, heading, smoothing })
 
     const element = marker.getElement()
     element?.style.setProperty('--line-color', color)
@@ -60,7 +64,10 @@ export class TrainMotion {
     const from = marker.getLatLng()
     if (smoothing && previous?.smoothing && nearby && !samePosition(from, reported)
       && from.distanceTo(reported) <= maxDistanceMetres) {
-      this.transitions.set(train.id, { marker, from, to: reported, startedAt: performance.now() })
+      const route = previous.line === train.line && samePosition(from, previous.reported)
+        ? matchRailPath(train.line, [from.lat, from.lng], [reported.lat, reported.lng])
+        : undefined
+      this.transitions.set(train.id, { marker, from, to: reported, startedAt: performance.now(), route })
       element?.setAttribute('data-interpolated', '')
       if (this.frame === undefined) this.frame = requestAnimationFrame(this.advance)
       return
@@ -86,14 +93,14 @@ export class TrainMotion {
 
   private advance = (timestamp: number) => {
     this.frame = undefined
-    for (const [id, { marker, from, to, startedAt }] of this.transitions) {
+    for (const [id, { marker, from, to, startedAt, route }] of this.transitions) {
       const progress = Math.max(0, Math.min(1, (timestamp - startedAt) / durationMs))
       if (progress === 1) {
         marker.setLatLng(to)
         marker.getElement()?.removeAttribute('data-interpolated')
         this.transitions.delete(id)
       } else {
-        marker.setLatLng([
+        marker.setLatLng(route?.(progress) ?? [
           from.lat + (to.lat - from.lat) * progress,
           from.lng + (to.lng - from.lng) * progress,
         ])

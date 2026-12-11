@@ -1,0 +1,149 @@
+"""Build the local rail map cache from MARTA's official static GTFS ZIP."""
+import argparse
+from collections import defaultdict
+import csv
+import hashlib
+import io
+import json
+import math
+from pathlib import Path
+import tempfile
+import urllib.request
+import zipfile
+
+SOURCE = "https://itsmarta.com/google_transit_feed/google_transit.zip"
+LINES = ("RED", "GOLD", "BLUE", "GREEN")
+SIMPLIFY_METRES = 3
+OUTPUT = Path(__file__).resolve().parents[1] / "src" / "data" / "martaRail.json"
+
+
+def simplify(points):
+    # Run Douglas–Peucker in a local metre grid, retaining original GTFS vertices.
+    reference_lat = math.radians(points[0][0])
+    scale_x = 111_320 * math.cos(reference_lat)
+    grid = [(lon * scale_x, lat * 111_320) for lat, lon in points]
+    kept = {0, len(points) - 1}
+    ranges = [(0, len(points) - 1)]
+    while ranges:
+        start, end = ranges.pop()
+        ax, ay = grid[start]
+        bx, by = grid[end]
+        dx, dy = bx - ax, by - ay
+        length_squared = dx * dx + dy * dy
+        furthest = None
+        limit = SIMPLIFY_METRES ** 2
+        for index in range(start + 1, end):
+            x, y = grid[index]
+            fraction = ((x - ax) * dx + (y - ay) * dy) / length_squared if length_squared else 0
+            fraction = max(0, min(1, fraction))
+            distance = (x - ax - fraction * dx) ** 2 + (y - ay - fraction * dy) ** 2
+            if distance > limit:
+                furthest, limit = index, distance
+        if furthest is not None:
+            kept.add(furthest)
+            ranges.extend(((start, furthest), (furthest, end)))
+    return [points[index] for index in sorted(kept)]
+
+
+def build(archive):
+    def rows(table):
+        with io.TextIOWrapper(archive.open(table + ".txt"), encoding="utf-8-sig", newline="") as stream:
+            yield from csv.DictReader(stream)
+
+    routes = {
+        row["route_id"]: row["route_short_name"].upper()
+        for row in rows("routes")
+        if row["route_type"] == "1" and row["route_short_name"].upper() in LINES
+    }
+    if set(routes.values()) != set(LINES):
+        raise ValueError("Missing MARTA rail route in routes.txt")
+    trips = {row["trip_id"]: row for row in rows("trips") if row["route_id"] in routes}
+    line_shapes = defaultdict(set)
+    for trip in trips.values():
+        if trip["shape_id"]:
+            line_shapes[routes[trip["route_id"]]].add(trip["shape_id"])
+    shape_ids = set().union(*line_shapes.values())
+    points = defaultdict(list)
+    for row in rows("shapes"):
+        if row["shape_id"] in shape_ids:
+            points[row["shape_id"]].append((
+                int(row["shape_pt_sequence"]),
+                float(row["shape_pt_lat"]), float(row["shape_pt_lon"]),
+            ))
+
+    lines = {}
+    for line in LINES:
+        lines[line] = []
+        for shape_id in sorted(line_shapes[line]):
+            shape = [(lat, lon) for _, lat, lon in sorted(points[shape_id])]
+            if len(shape) < 2:
+                raise ValueError(f"Missing vertices for shape {shape_id}")
+            lines[line].append({"id": shape_id, "points": simplify(shape)})
+        if not lines[line]:
+            raise ValueError(f"No geometry for {line}")
+
+    stops = {row["stop_id"]: row for row in rows("stops")}
+    stations_by_id = defaultdict(set)
+    for row in rows("stop_times"):
+        trip = trips.get(row["trip_id"])
+        if trip:
+            stop = stops[row["stop_id"]]
+            stations_by_id[stop["parent_station"] or row["stop_id"]].add(routes[trip["route_id"]])
+    if not stations_by_id:
+        raise ValueError("No rail stations linked by stop_times.txt")
+    stations = []
+    for station_id, serving in sorted(stations_by_id.items()):
+        stop = stops[station_id]
+        stations.append({
+            "id": station_id,
+            "name": stop["stop_name"],
+            "position": [float(stop["stop_lat"]), float(stop["stop_lon"])],
+            "lines": [line for line in LINES if line in serving],
+        })
+
+    services = {trip["service_id"] for trip in trips.values()}
+    calendar = [row for row in rows("calendar") if row["service_id"] in services]
+    network = {"lines": lines, "stations": stations}
+    if calendar:
+        network["serviceDates"] = {
+            "start": min(row["start_date"] for row in calendar),
+            "end": max(row["end_date"] for row in calendar),
+        }
+    return network
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", nargs="?", type=Path, help="Use a downloaded official GTFS ZIP")
+    args = parser.parse_args()
+    if args.archive:
+        data = args.archive.read_bytes()
+    else:
+        request = urllib.request.Request(SOURCE, headers={
+            "User-Agent": "Mozilla/5.0",
+            "Referer": "https://itsmarta.com/app-developer-resources.aspx",
+        })
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = response.read()
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        network = build(archive)
+    result = {
+        "source": SOURCE,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        **network,
+    }
+    with tempfile.NamedTemporaryFile(dir=OUTPUT.parent, delete=False, mode="w",
+                                     encoding="utf-8", newline="\n") as stream:
+        cache = Path(stream.name)
+        json.dump(result, stream, separators=(",", ":"))
+        stream.write("\n")
+    try:
+        cache.replace(OUTPUT)
+    finally:
+        cache.unlink(missing_ok=True)
+    print(f"Wrote {len(network['stations'])} stations and "
+          f"{sum(map(len, network['lines'].values()))} shapes to {OUTPUT.name}")
+
+
+if __name__ == "__main__":
+    main()

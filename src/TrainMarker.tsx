@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { divIcon } from 'leaflet'
 import type { Marker as LeafletMarker } from 'leaflet'
 import { Marker, Popup } from 'react-leaflet'
@@ -18,12 +18,17 @@ interface TrainMarkerProps {
   motion: TrainMotion
   smoothing: boolean
   color: string
+  onSelect: (id: string, opened: boolean) => void
 }
 
-export function TrainMarker({ train, motion, smoothing, color }: TrainMarkerProps) {
+export function TrainMarker({ train, motion, smoothing, color, onSelect }: TrainMarkerProps) {
   const marker = useRef<LeafletMarker>(null)
   const [initialPosition] = useState<[number, number]>(() => [train.latitude, train.longitude])
   const title = 'Train ' + train.id + (train.line ? ' · ' + train.line + ' line' : '')
+  const selectionEvents = useMemo(() => ({
+    popupopen: () => onSelect(train.id, true),
+    popupclose: () => onSelect(train.id, false),
+  }), [onSelect, train.id])
 
   useEffect(() => {
     const instance = marker.current
@@ -35,10 +40,13 @@ export function TrainMarker({ train, motion, smoothing, color }: TrainMarkerProp
     }
   }, [motion, train, smoothing, color, title])
 
-  useEffect(() => () => motion.remove(train.id), [motion, train.id])
+  useEffect(() => () => {
+    motion.remove(train.id)
+    onSelect(train.id, false)
+  }, [motion, onSelect, train.id])
 
   return (
-    <Marker ref={marker} position={initialPosition} icon={icon} title={title}>
+    <Marker ref={marker} position={initialPosition} icon={icon} title={title} eventHandlers={selectionEvents}>
       <Popup>
         <strong>Train {train.id}</strong>
         <div>{(directions[train.direction] ?? train.direction) || 'Direction unavailable'}</div>

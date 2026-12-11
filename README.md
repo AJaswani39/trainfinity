@@ -1,4 +1,4 @@
-# trainFinity v0.3 — Motionfinity
+# trainFinity v0.4 — Railfinity
 
 Mapfinity displays MARTA rail coordinates on an interactive map of Atlanta. Select a marker to see the train ID, direction, and destination.
 
@@ -23,6 +23,14 @@ The source is MARTA's station-arrival feed. Mapfinity uses the real-time flag an
 
 Motionfinity animates a train for up to 1.2 seconds after a new coordinate arrives. Hollow markers show interpolation between two reported coordinates. Filled markers show the last reported position. Arrows show the approximate bearing from recent coordinate changes, with MARTA's cardinal direction used when no bearing is available. The app snaps to the latest report on a jump over 2 km, when the feed becomes stale, or when raw mode is selected. Raw mode is the initial setting for users who prefer reduced motion.
 
-The proxy uses the `/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata` path on standard HTTPS (port 443). An older URL on port 18096 timed out during testing. Express returns a JSON 503 when a refresh fails and there is no cached snapshot, and Vite forwards it. Express logs the failure stage and elapsed time without printing the upstream URL, key, or response body.
+The proxy uses the `/mcsmrail/itsmarta/railrealtimearrivals/developerservices/traindata` path on standard HTTPS (port 443). Express returns a JSON 503 when a refresh fails and there is no cached snapshot, and Vite forwards it. Express logs the failure stage and elapsed time without printing the upstream URL, key, or response body.
+
+## Static rail network
+
+Railfinity bundles a rail-only cache from the official MARTA static GTFS archive. Run `python scripts/build_rail_cache.py` to refresh it, or pass the path to a downloaded official archive. The cache records its source URL, archive checksum, and static calendar date range. It includes 38 parent stations and 22 trip shapes from the August 22–December 11, 2026 schedule. Station coordinates come from parent stop records, and serving lines come from scheduled rail trips and stop times. The generator reduces shape vertices with a 3 m tolerance while retaining the original GTFS coordinates for every kept vertex.
+
+Both colors stay visible where Red and Gold or Blue and Green share tracks. Line filters control route geometry and which stations are shown. Live train markers stay visible. A selected train highlights its visible line. Station labels appear from zoom level 14. The static network includes scheduled variants and may differ from current service during disruptions.
+
+Motionfinity uses a shape only when both reported positions are within 25 m of a shape on the same line, the along-shape distance is plausible for the reported displacement, and alternative matching shapes agree along the traveled segment. Otherwise it uses straight interpolation. The marker still starts and finishes at the reported coordinates, and hollow markers identify all estimated positions.
 
 [MARTA developer resources](https://itsmarta.com/app-developer-resources.aspx)

@@ -58,12 +58,21 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .motion-settings { display: grid; gap: 8px; padding: 0; margin: 0; border: 0; }
 .motion-settings legend { margin-bottom: 10px; padding: 0; font-size: 16px; font-weight: 700; }
 .motion-settings label { font-size: 14px; display: flex; align-items: center; gap: 7px; }
-.motion-settings input { margin: 0; accent-color: #64e6d2; }
+.motion-settings input, .legend input { margin: 0; accent-color: #64e6d2; }
 .motion-key { font-size: 13px; line-height: 1.5; margin-top: 10px; }
 .legend h2 { margin-bottom: 2px; }
 .legend ul { padding: 0; margin: 10px 0 0; list-style: none; }
 .legend li { gap: 9px; padding: 8px 0; font-size: 14px; }
+.legend li label { display: flex; gap: 8px; align-items: center; }
 .line-count { margin-left: auto; color: #a6b5c8; font-variant-numeric: tabular-nums; }
+.station-settings { margin-top: 10px; }
+.station-settings legend { font-size: 14px; }
+.rail-station { border: 2px solid #121b28; border-radius: 50%; background: #f6f8fc; box-shadow: 0 0 0 1px #8fa1b4; }
+.rail-station:focus-visible { outline: 2px solid #64e6d2; outline-offset: 3px; }
+.leaflet-tooltip.rail-station-label { background: #121b28; border-color: #334252; color: #f1f5f9; }
+.rail-station-label.leaflet-tooltip-right::before { border-right-color: #334252; }
+.station-lines { padding: 0; margin: 5px 0 0; list-style: none; }
+.station-lines li { display: flex; align-items: center; gap: 6px; }
 @media (prefers-reduced-motion: no-preference) {
   .spinning { animation: spin 1.1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
