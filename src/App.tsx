@@ -11,6 +11,8 @@ import type { Train } from '../shared/rail.ts'
 import type { TrainPathRequest } from './TrainPathLayer.tsx'
 import type { BusGeometry, BusSnapshot } from '../shared/bus.ts'
 import { useBusCatalog, useBusResource } from './useBus.ts'
+import { isDisconnected, useConnectivity } from './connectivity.ts'
+import { PwaControls } from './PwaControls.tsx'
 import { MobileDock, MobileSheetHeader } from './MobileWorkspace.tsx'
 import type { MobileView } from './MobileWorkspace.tsx'
 import { isBoolean, isSmallString, preferLightweightMotion, useCompactLayout, useDisplayPreference, useKeyboardViewport } from './useDisplayPreferences.ts'
@@ -33,7 +35,13 @@ const atlantaTime = new Intl.DateTimeFormat('en-US', {
 
 export default function App() {
   const dispatch = useAppDispatch()
-  const { snapshot, pending, failed, pollSeconds } = useRail()
+  const { snapshot, pending, failed: railFailed, pollSeconds, epoch: railEpoch } = useRail()
+  const connection = useConnectivity()
+  const offline = connection.status === 'offline'
+  const disconnected = isDisconnected(connection.status)
+  const failed = disconnected || railFailed || !!snapshot && connection.epoch !== railEpoch
+  const backendLabel = { checking: 'Checking backend', connected: 'Backend connected', offline: 'Offline',
+    'backend-unavailable': 'Backend offline' }[connection.status]
   const [motion] = useState(() => new TrainMotion())
   const [smooth, setSmooth] = useDisplayPreference('smooth', () => !preferLightweightMotion(), isBoolean)
   const [lines, setLines] = useDisplayPreference('lines', defaultLines, isLineSelection)
@@ -115,12 +123,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', escape)
   }, [compact, mobileView, closeSheet])
   useEffect(() => {
-    void dispatch(refreshRail())
-  }, [dispatch])
+    if (!disconnected) void dispatch(refreshRail())
+  }, [dispatch, disconnected])
   useEffect(() => {
+    if (disconnected) return
     const timer = window.setInterval(() => void dispatch(refreshRail()), pollSeconds * 1_000)
     return () => window.clearInterval(timer)
-  }, [dispatch, pollSeconds])
+  }, [dispatch, pollSeconds, disconnected])
 
   const trains = snapshot?.trains ?? emptyTrains
   const station = railStations.find(item => item.id === stationId)
@@ -134,7 +143,11 @@ export default function App() {
     <>
       <header className="topbar">
         <div className="brand"><div className="brand-icon"><TrainFront size={23} /></div>train<span>Finity</span></div>
-        <div className="location"><MapPin size={15} /> Atlanta, GA</div>
+        <div className="topbar-tools">
+          {disconnected && <span className="connection-badge" role="status">{backendLabel}</span>}
+          <PwaControls placement="header" />
+          <div className="location"><MapPin size={15} /> Atlanta, GA</div>
+        </div>
       </header>
       <main>
         <div className="intro">
@@ -143,13 +156,13 @@ export default function App() {
             <p>Track MARTA rail and buses across Atlanta.</p>
           </div>
           <button className="refresh" aria-label={pending ? 'Refreshing rail feed' : 'Refresh rail feed'}
-            disabled={pending} onClick={() => void dispatch(refreshRail())}>
+            disabled={pending || disconnected} onClick={() => void dispatch(refreshRail())}>
             <RefreshCw size={16} className={pending ? 'spinning' : ''} /> <span>{pending ? 'Refreshing' : 'Refresh'}</span>
           </button>
         </div>
         <div className="dashboard">
           <Suspense fallback={<section className="map-panel map-loading" aria-label="Loading transit map" />}>
-          <TransitMap trains={trains} motion={motion} smooth={smooth} connected={status === 'connected'}
+          <TransitMap trains={trains} motion={motion} smooth={smooth} connected={status === 'connected'} offline={offline}
             visible={visibleLines} showStations={showStations} showLabels={showLabels} selectedLine={selectedLine}
             overlay={showAlertOverlay ? activeAlerts : undefined} path={trainPath} busEnabled={busEnabled} busCatalog={busCatalog.data}
             bus={bus?.data} busRoute={busRoute} busGeometry={busGeometry?.data} busFailed={!!bus?.failed}
@@ -179,10 +192,11 @@ export default function App() {
               <p className="panel mobile-stops-empty" data-panel="stops">Choose a station above or select a bus stop on the map.</p>}
             <section className="panel" data-panel="more">
               <h2><Radio size={17} /> MARTA rail feed</h2>
+              <p className="backend-state" role="status">{backendLabel}</p>
               <div className="feed-state" role="status">
                 <span className={'status ' + status}><span />{statusLabel}</span>
                 <p>{{
-                  stale: 'The latest position refresh failed. Positions may be out of date.',
+                  stale: 'Showing previously reported positions until a fresh feed is received.',
                   offline: 'Train positions are unavailable. The app will retry automatically.',
                   connected: trains.length ? 'Select a marker for train details.' : 'MARTA returned no mappable real-time trains.',
                   loading: 'Waiting for train positions.',
@@ -253,6 +267,7 @@ export default function App() {
                 <input type="checkbox" checked={showAlertOverlay} onChange={event => setShowAlertOverlay(event.target.checked)} /> Show disruption overlay
               </label>
             </section>
+            <PwaControls placement="settings" />
             </div>
           </aside>
         </div>

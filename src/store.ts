@@ -1,13 +1,15 @@
 import { configureStore, createAsyncThunk, createSlice } from '@reduxjs/toolkit'
 import { useDispatch, useSelector } from 'react-redux'
 import type { RailSnapshot } from '../shared/rail.ts'
+import { connectionSnapshot } from './connectivity.ts'
 
 export const refreshRail = createAsyncThunk('rail/refresh', async () => {
-  const response = await fetch('/api/rail', { signal: AbortSignal.timeout(12_000) })
+  const epoch = connectionSnapshot().epoch
+  const response = await fetch('/api/rail', { cache: 'no-store', signal: AbortSignal.timeout(12_000) })
   const seconds = Number(response.headers.get('X-Rail-Poll-Seconds'))
   const pollSeconds = Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86_400 ? seconds : null
   const snapshot = response.ok ? await response.json() as RailSnapshot : null
-  return { snapshot, pollSeconds }
+  return { snapshot, pollSeconds, epoch }
 }, {
   condition: (_, { getState }) => !(getState() as RootState).rail.pending,
 })
@@ -17,9 +19,10 @@ interface RailState {
   pending: boolean
   failed: boolean
   pollSeconds: number
+  epoch: number
 }
 
-const initialState: RailState = { snapshot: null, pending: false, failed: false, pollSeconds: 30 }
+const initialState: RailState = { snapshot: null, pending: false, failed: false, pollSeconds: 30, epoch: 0 }
 const rail = createSlice({
   name: 'rail',
   initialState,
@@ -28,8 +31,11 @@ const rail = createSlice({
     builder
       .addCase(refreshRail.pending, state => { state.pending = true })
       .addCase(refreshRail.fulfilled, (state, action) => {
-        const { snapshot, pollSeconds } = action.payload
-        if (snapshot) state.snapshot = snapshot
+        const { snapshot, pollSeconds, epoch } = action.payload
+        if (snapshot) {
+          state.snapshot = snapshot
+          state.epoch = epoch
+        }
         if (pollSeconds !== null) state.pollSeconds = pollSeconds
         state.pending = false
         state.failed = !snapshot

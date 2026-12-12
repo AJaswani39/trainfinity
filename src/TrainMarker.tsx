@@ -17,6 +17,7 @@ interface TrainMarkerProps {
   train: Train
   motion: TrainMotion
   smoothing: boolean
+  stale: boolean
   color: string
   onSelect: (id: string, opened: boolean) => void
   locateRequest?: { id: string }
@@ -24,11 +25,11 @@ interface TrainMarkerProps {
   onHistory: (id: string) => void
 }
 
-export const TrainMarker = memo(function TrainMarker({ train, motion, smoothing, color, onSelect, locateRequest, onLocated, onHistory }: TrainMarkerProps) {
+export const TrainMarker = memo(function TrainMarker({ train, motion, smoothing, stale, color, onSelect, locateRequest, onLocated, onHistory }: TrainMarkerProps) {
   const marker = useRef<LeafletMarker>(null)
   const map = useMap()
   const [initialPosition] = useState<[number, number]>(() => [train.latitude, train.longitude])
-  const title = 'Train ' + train.id + (train.line ? ' · ' + train.line + ' line' : '')
+  const title = 'Train ' + train.id + (train.line ? ' · ' + train.line + ' line' : '') + (stale ? ' · Stale position' : '')
   const selectionEvents = useMemo(() => ({
     popupopen: () => onSelect(train.id, true),
     popupclose: () => onSelect(train.id, false),
@@ -41,8 +42,9 @@ export const TrainMarker = memo(function TrainMarker({ train, motion, smoothing,
       const element = instance.getElement()
       element?.setAttribute('title', title)
       element?.setAttribute('aria-label', title)
+      element?.toggleAttribute('data-stale', stale)
     }
-  }, [motion, train, smoothing, color, title])
+  }, [motion, train, smoothing, color, stale, title])
 
   useEffect(() => () => {
     motion.remove(train.id)
@@ -61,6 +63,7 @@ export const TrainMarker = memo(function TrainMarker({ train, motion, smoothing,
     <Marker ref={marker} position={initialPosition} icon={icon} title={title} eventHandlers={selectionEvents}>
       <Popup>
         <strong>Train {train.id}</strong>
+        {stale && <div className="stale-position">Previously reported position</div>}
         <div>{(directionNames[train.direction] ?? train.direction) || 'Direction unavailable'}</div>
         <div>{train.destination || 'Destination unavailable'}</div>
         <button type="button" className="board-button" onClick={() => onHistory(train.id)}>Show train history</button>

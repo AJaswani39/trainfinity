@@ -128,17 +128,19 @@ export default function MultimodalPanel() {
     {plan?.failed && <p role="status"><strong>UNVERIFIED</strong> · Journey refresh failed. {plan.data && 'Showing the last calculation.'}</p>}
     {plan?.data && (plan.data.covered ? <>
       <p>Atlanta service night {plan.data.serviceDate} · through {time.format(plan.data.cutoff)}</p>
-      <p>{plan.data.railPredictionsFresh ? 'Rail arrival feed available.' : 'Rail live arrivals unavailable.'}
-        {' '}{plan.data.predictionsFresh ? 'Bus trip updates available.' : 'Bus live updates unavailable.'}
-        {' '}Unmatched times use GTFS schedules.</p>
+      <p>{plan.failed ? 'Times and transfer guidance below are from the previous calculation.'
+        : <>{plan.data.railPredictionsFresh ? 'Rail arrival feed available.' : 'Rail live arrivals unavailable.'}
+          {' '}{plan.data.predictionsFresh ? 'Bus trip updates available.' : 'Bus live updates unavailable.'}
+          {' '}Unmatched times use GTFS schedules.</>}</p>
       {(!plan.data.alertsFresh || plan.data.alerts.length > 0) && <p><strong>UNVERIFIED</strong> ·
         {plan.data.alerts.length ? ' Official notices may affect this route.' : ' Alert coverage is incomplete.'}</p>}
       {!!plan.data.alerts.length && <ul>{plan.data.alerts.map(alert => <li key={alert.id}>
         <a href={alert.url} target="_blank" rel="noreferrer">{alert.text}</a>
       </li>)}</ul>}
       {final ? <>
-        <p>{remaining.length} viable first departures to {name(destination)}.</p>
-        <p>Time until destination Cosmic Silence <span className="journey-countdown">{countdown}</span></p>
+        <p>{remaining.length} {plan.failed ? 'previously calculated' : 'viable'} first departures to {name(destination)}.</p>
+        {plan.failed ? <p>Previously calculated final departure <time>{time.format(final.depart)}</time>.</p>
+          : <p>Time until destination Cosmic Silence <span className="journey-countdown">{countdown}</span></p>}
         {finalBus && <p><strong>Last bus on the final journey:</strong> {service(finalBus)} from {name(finalBus.from)} at {time.format(finalBus.depart)}.</p>}
         <Journey journey={final} buffer={buffer} name={name} final />
         {remaining.length > 1 && <details><summary>Alternative journeys ({remaining.length - 1})</summary>

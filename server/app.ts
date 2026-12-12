@@ -9,6 +9,7 @@ export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, poll
   alertsTtlMs?: number, busTtlMs?: number) {
   const app = express()
   app.disable('x-powered-by')
+  app.get('/api/health', (_request, response) => response.set('Cache-Control', 'no-store').status(204).end())
   let snapshot: RailSnapshot | undefined
   let refreshAfter = 0
   let refresh: Promise<void> | undefined

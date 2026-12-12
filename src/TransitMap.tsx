@@ -50,6 +50,7 @@ interface Props {
   motion: TrainMotion
   smooth: boolean
   connected: boolean
+  offline: boolean
   visible: ReadonlySet<RailLine>
   showStations: boolean
   showLabels: boolean
@@ -76,7 +77,7 @@ export const TransitMap = memo(function TransitMap(props: Props) {
   return <section id="transit-map" className="map-panel" aria-label="Atlanta transit map">
     <MapContainer center={atlanta} zoom={zoom} minZoom={3} maxZoom={20} zoomControl={false} trackResize={false}
       zoomAnimation={animateMap} markerZoomAnimation={animateMap} fadeAnimation={animateMap}>
-      {__CARTO_KEY__ && <TileLayer
+      {__CARTO_KEY__ && !props.offline && <TileLayer
         url={cartoTiles + '?key=' + encodeURIComponent(__CARTO_KEY__)}
         maxNativeZoom={19}
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, &copy; <a href="https://carto.com/attribution/">CARTO</a>'
@@ -97,8 +98,9 @@ export const TransitMap = memo(function TransitMap(props: Props) {
       {props.trains.map(train => <TrainMarker key={train.id} train={train} motion={props.motion} onSelect={props.onTrainSelect}
         locateRequest={props.locateRequest?.id === train.id ? props.locateRequest : undefined}
         onLocated={props.onLocated} onHistory={props.onHistory}
-        smoothing={props.smooth && props.connected} color={lineColors.get(train.line) ?? '#c3cbd9'} />)}
+        smoothing={props.smooth && props.connected} stale={!props.connected} color={lineColors.get(train.line) ?? '#c3cbd9'} />)}
     </MapContainer>
-    {!__CARTO_KEY__ && <p className="basemap-message" role="status">Basemap unavailable. Set CARTO_KEY to load map tiles.</p>}
+    {props.offline ? <p className="basemap-message" role="status">Basemap tiles unavailable offline.</p>
+      : !__CARTO_KEY__ && <p className="basemap-message" role="status">Basemap unavailable. Set CARTO_KEY to load map tiles.</p>}
   </section>
 })

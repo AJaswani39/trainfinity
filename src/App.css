@@ -12,6 +12,13 @@
 .brand span, .brand-icon { color: #64e6d2; }
 .brand-icon { display: grid; place-items: center; width: 39px; height: 39px; margin-right: 11px; border-radius: 10px; background: #183638; }
 .location { gap: 6px; color: #a6b5c8; font-size: 14px; }
+.topbar-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.connection-badge { color: #ffcb90; background: #402e21; border-radius: 6px; padding: 4px 6px; font-size: 12px; }
+.backend-state, .pwa-panel p { margin-bottom: 8px; font-size: 13px; }
+.pwa-panel summary { cursor: pointer; }
+.pwa-update { color: #9cf8eb; }
+.train-marker[data-stale] .train-dot { opacity: .55; }
+.stale-position { color: #ffcb90; }
 main { max-width: 1408px; margin: auto; padding: 34px 24px 28px; }
 .intro { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 22px; }
 h1 { font-size: clamp(30px, 5vw, 46px); margin: 0; letter-spacing: -.045em; }
@@ -220,6 +227,10 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
   .brand { font-size: 21px; }
   .brand-icon { width: 34px; height: 34px; margin-right: 8px; }
   .location { display: none; }
+  .topbar-tools { gap: 4px; margin-inline-start: 5px; }
+  .connection-badge { font-size: 11px; }
+  .pwa-update { min-height: 44px; flex: none; }
+  .topbar-tools:has(.connection-badge) .pwa-update { font-size: 0; width: 44px; justify-content: center; }
   main { display: flex; min-width: 0; min-height: 0; max-width: none; margin: 0; padding: 0; }
   .intro { display: contents; }
   .intro > div {
@@ -354,4 +365,11 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
   .mobile-dock button { min-height: 46px; }
   .transit-sheet { max-height: min(79%, calc(100% - var(--dock-height) - 6px)); }
   .transit-sheet[data-expanded="true"] { max-height: calc(100% - var(--dock-height) - 6px); }
+}
+
+@media (display-mode: standalone) and (min-width: 1025px) {
+  #root {
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+      env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
 }

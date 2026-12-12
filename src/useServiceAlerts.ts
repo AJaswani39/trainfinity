@@ -1,30 +1,30 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { alertSources } from '../shared/alerts.ts'
 import type { AlertSnapshot } from '../shared/alerts.ts'
+import { isDisconnected, useConnectivity } from './connectivity.ts'
 
 export function useServiceAlerts() {
-  const [snapshot, setSnapshot] = useState<AlertSnapshot>()
-  const [unavailable, setUnavailable] = useState(false)
+  const { status, epoch } = useConnectivity()
+  const disconnected = isDisconnected(status)
+  const [sample, setSample] = useState<{ snapshot?: AlertSnapshot; epoch: number; failed: boolean }>()
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
+    if (disconnected) return
     let stopped = false
     let next: number | undefined
     const abort = new AbortController()
     async function refresh() {
       try {
-        const response = await fetch('/api/alerts', { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(12_000)]) })
+        const response = await fetch('/api/alerts', {
+          cache: 'no-store', signal: AbortSignal.any([abort.signal, AbortSignal.timeout(12_000)]),
+        })
         if (!response.ok) throw Error('Alert feed unavailable')
         const data = await response.json() as AlertSnapshot
-        if (!stopped) { setSnapshot(data); setUnavailable(false); setNow(Date.now()) }
+        if (!stopped) { setSample({ snapshot: data, failed: false, epoch }); setNow(Date.now()) }
       } catch {
         if (!stopped) {
-          setUnavailable(true)
+          setSample(previous => ({ snapshot: previous?.snapshot, failed: true, epoch }))
           setNow(Date.now())
-          setSnapshot(previous => previous && {
-            ...previous,
-            sources: Object.fromEntries(alertSources.map(source => [source, { ...previous.sources[source], fresh: false }])) as AlertSnapshot['sources'],
-            conflicts: [],
-          })
         }
       } finally {
         if (!stopped) next = window.setTimeout(() => void refresh(), 60_000)
@@ -36,6 +36,15 @@ export function useServiceAlerts() {
       abort.abort()
       window.clearTimeout(next)
     }
-  }, [])
+  }, [disconnected, epoch])
+  const unavailable = disconnected || !!sample && (sample.failed || sample.epoch !== epoch)
+  const snapshot = useMemo(() => {
+    const current = sample?.snapshot
+    return current && unavailable ? {
+      ...current,
+      sources: Object.fromEntries(alertSources.map(source => [source, { ...current.sources[source], fresh: false }])) as AlertSnapshot['sources'],
+      conflicts: [],
+    } : current
+  }, [sample, unavailable])
   return { snapshot, unavailable, now }
 }

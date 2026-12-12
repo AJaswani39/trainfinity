@@ -11,16 +11,22 @@ const busIcon = divIcon({ className: 'train-marker bus-marker', html: '<span cla
   iconSize: [24, 24], popupAnchor: [0, -10] })
 const stopIcon = divIcon({ className: 'bus-stop-marker', html: '<span></span>', iconSize: [15, 15] })
 
-function Vehicle({ vehicle, route, motion, smooth }: { vehicle: BusVehicle; route: string; motion: TrainMotion; smooth: boolean }) {
+function Vehicle({ vehicle, route, motion, smooth, stale }: {
+  vehicle: BusVehicle; route: string; motion: TrainMotion; smooth: boolean; stale: boolean
+}) {
   const [position] = useState<LatLngTuple>(() => [vehicle.latitude, vehicle.longitude])
   const marker = useRef<LeafletMarker>(null)
   useEffect(() => {
-    if (marker.current) motion.update(marker.current, { ...vehicle, line: route, direction: '' }, smooth, busColor, { degrees: vehicle.bearing })
-  }, [vehicle, route, motion, smooth])
+    if (!marker.current) return
+    motion.update(marker.current, { ...vehicle, line: route, direction: '' }, smooth, busColor, { degrees: vehicle.bearing })
+    marker.current.getElement()?.toggleAttribute('data-stale', stale)
+  }, [vehicle, route, motion, smooth, stale])
   useEffect(() => () => motion.remove(vehicle.id), [motion, vehicle.id])
-  return <Marker ref={marker} position={position} icon={busIcon} title={'Bus ' + vehicle.label + ' · Route ' + route} zIndexOffset={-50}>
+  return <Marker ref={marker} position={position} icon={busIcon}
+    title={'Bus ' + vehicle.label + ' · Route ' + route + (stale ? ' · Stale position' : '')} zIndexOffset={-50}>
     <Popup>
       <strong>{route ? 'Bus route ' + route : 'MARTA bus'}</strong>
+      {stale && <div className="stale-position">Previously reported position</div>}
       <div>{vehicle.destination || 'Destination unavailable'}</div>
       <div>Vehicle {vehicle.label}{vehicle.label !== vehicle.id && ' · Feed ID ' + vehicle.id}</div>
     </Popup>
@@ -53,6 +59,7 @@ export default function BusMap({ catalog, snapshot, route, geometry, smooth, onS
 }) {
   const map = useMap()
   const [motion] = useState(() => new TrainMotion())
+  const stale = failed || !snapshot?.positions.fresh
   const compact = useCompactLayout()
   const [view, setView] = useState(() => ({ bounds: map.getBounds().pad(.12), zoom: map.getZoom() }))
   useMapEvents({ moveend: () => setView({ bounds: map.getBounds().pad(.12), zoom: map.getZoom() }) })
@@ -86,8 +93,8 @@ export default function BusMap({ catalog, snapshot, route, geometry, smooth, onS
     {[...stopGroups].map(([key, items]) => items.length > 1 ? <Cluster key={'stop/' + key} kind="bus stops" points={items.map(item => item.position)} />
       : <Marker key={items[0].id} position={items[0].position} icon={stopIcon} title={items[0].item}
         eventHandlers={{ click: () => onStop(items[0].id) }} zIndexOffset={-100} />)}
-    {[...buses].map(([key, points]) => points.length > 1 ? <Cluster key={'bus/' + key} kind="buses" points={points.map(point => point.position)} />
+    {[...buses].map(([key, points]) => points.length > 1 ? <Cluster key={'bus/' + key} kind={stale ? 'stale bus positions' : 'buses'} points={points.map(point => point.position)} />
       : <Vehicle key={points[0].id} vehicle={points[0].item} route={catalog?.routes[points[0].item.routeId ?? '']?.[0] ?? ''}
-        motion={motion} smooth={smooth && !failed && !!snapshot?.positions.fresh} />)}
+        motion={motion} smooth={smooth && !stale} stale={stale} />)}
   </>
 }

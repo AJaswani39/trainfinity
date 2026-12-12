@@ -22,9 +22,10 @@ function StopBoard({ id, catalog, close }: { id: string; catalog: BusCatalog; cl
     {board?.failed ? <p role="status">Refresh failed. {board.data && 'Showing the last board.'}</p>
       : !board && <p role="status">Loading bus departures…</p>}
     {board?.data && <>
-      <p>{board.data.predictions.fresh && !board.failed
-        ? 'Trip-update feed refreshed at ' + (board.data.predictions.at ? time.format(board.data.predictions.at) : 'an unknown time') + '.'
-        : 'Live predictions unavailable. Published times are shown where available.'}</p>
+      <p>{board.failed ? 'The board may contain stale predictions and previously reported disruptions.'
+        : board.data.predictions.fresh
+          ? 'Trip-update feed refreshed at ' + (board.data.predictions.at ? time.format(board.data.predictions.at) : 'an unknown time') + '.'
+          : 'Live predictions unavailable. Published times are shown where available.'}</p>
       {!board.data.covered && <p>Published schedules do not cover this service day.</p>}
       {board.data.covered && !departures.length && <p>No departures listed in the next two hours.</p>}
       {!!board.data.alerts.length && <details><summary>Official notices ({board.data.alerts.length})</summary>
@@ -33,9 +34,10 @@ function StopBoard({ id, catalog, close }: { id: string; catalog: BusCatalog; cl
       <ul className="bus-departures">{departures.map(row => <li key={row.id}>
         <strong>{row.status ? <s>{row.route} · {row.destination || 'Destination unavailable'}</s>
           : row.route + ' · ' + (row.destination || 'Destination unavailable')}</strong>
-        <span>{row.status ? (row.status === 'canceled' ? 'CANCELLED' : 'SKIPPED STOP')
-          : time.format(row.expected) + ' · ' + (row.basis === 'prediction' ? 'Predicted'
-            : row.basis === 'delay estimate' ? 'Delay estimate' : 'Scheduled') + ' · ' + Math.ceil((row.expected - now) / 60_000) + ' min'}</span>
+        <span>{row.status ? (row.status === 'canceled' ? 'CANCELLED' : 'SKIPPED STOP') + (board.failed ? ' · Unverified' : '')
+          : time.format(row.expected) + ' · ' + (row.basis === 'prediction' ? (board.failed ? 'Stale prediction' : 'Predicted')
+            : row.basis === 'delay estimate' ? (board.failed ? 'Stale delay estimate' : 'Delay estimate') : 'Scheduled')
+            + (board.failed && row.basis !== 'scheduled' ? '' : ' · ' + Math.ceil((row.expected - now) / 60_000) + ' min')}</span>
         {(row.status || row.basis !== 'scheduled') && <span>Published {time.format(row.scheduled)}</span>}
       </li>)}</ul>
     </>}
