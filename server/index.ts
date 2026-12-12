@@ -20,13 +20,15 @@ function readInterval(name: string, fallback = 30): number {
 
 const ttl = readInterval('MARTA_CACHE_TTL_SECONDS') * 1_000
 const poll = readInterval('RAIL_POLL_SECONDS')
+const alertsTtl = readInterval('MARTA_ALERT_TTL_SECONDS', 120) * 1000
+const alertRenewalWindow = readInterval('MARTA_ALERT_RENEWAL_WINDOW_SECONDS', 1800) * 1000
 const retentionDays = Number(process.env.HISTORY_RETENTION_DAYS ?? 30)
 if (!Number.isSafeInteger(retentionDays) || retentionDays < 1 || retentionDays > 3650) {
   throw new Error('HISTORY_RETENTION_DAYS must be an integer from 1 to 3650')
 }
 const history = new HistoryService(resolve(process.env.HISTORY_DB_PATH || '.trainfinity/history.sqlite'), retentionDays,
-  Math.max(ttl, poll * 1000) * 2 + 10_000)
-const app = createApp(fetchMartaRail, ttl, poll, history, readInterval('MARTA_ALERT_TTL_SECONDS', 120) * 1000)
+  Math.max(ttl, poll * 1000) * 2 + 10_000, alertsTtl * 2 + 10_000, alertRenewalWindow)
+const app = createApp(fetchMartaRail, ttl, poll, history, alertsTtl)
 app.use('/api', (_request, response) => response.sendStatus(404))
 app.use(express.static('dist'))
 const host = process.argv.includes('--loopback') ? '127.0.0.1' : undefined

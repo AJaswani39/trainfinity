@@ -59,10 +59,12 @@ test('persists a migrated database and records outages without inferring outcome
     assert.equal(first.stats().gaps[0].end, null)
     first.close()
     const olderSchema = new DatabaseSync(options.path)
-    olderSchema.exec(`DROP INDEX events_run; DROP INDEX event_alert_key; DROP TABLE service_alerts; DROP TABLE alert_monitors;
-      ALTER TABLE events DROP COLUMN alert_data; ALTER TABLE events DROP COLUMN alert_key;
-      ALTER TABLE monitor_state DROP COLUMN owner_pid; ALTER TABLE monitor_state DROP COLUMN lease_until; PRAGMA user_version=1`)
-    olderSchema.close()
+    try {
+      olderSchema.exec(`DROP TABLE lifecycle_events; DROP TABLE lifecycle_notices; DROP TABLE lifecycle_gaps;
+        DROP INDEX events_run; DROP INDEX event_alert_key; DROP TABLE service_alerts; DROP TABLE alert_monitors;
+        ALTER TABLE events DROP COLUMN alert_data; ALTER TABLE events DROP COLUMN alert_key;
+        ALTER TABLE monitor_state DROP COLUMN owner_pid; ALTER TABLE monitor_state DROP COLUMN lease_until; PRAGMA user_version=1`)
+    } finally { olderSchema.close() }
     const second = new HistoryDatabase(options)
     try {
       second.start(base + 150_000)

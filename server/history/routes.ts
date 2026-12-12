@@ -2,6 +2,7 @@ import { Readable } from 'node:stream'
 import type { Express, Request } from 'express'
 import type { HistoryEvent, HistoryPage, HistoryStats, TrainPath } from '../../shared/history.ts'
 import { stationKey } from '../../shared/stationNames.ts'
+import { lifecycleStatuses } from '../../shared/lifecycle.ts'
 import type { HistoryFilter } from './database.ts'
 import type { HistoryService } from './service.ts'
 
@@ -60,6 +61,35 @@ async function* exportEvents(history: HistoryService, query: HistoryFilter, thro
 }
 
 export function installHistoryRoutes(app: Express, history: HistoryService) {
+  app.get('/api/history/alert-lifecycle', async (request, response) => {
+    const status = lifecycleStatuses.find(value => value === text(request.query, 'status'))
+    const line = text(request.query, 'line', 12)?.toUpperCase() || undefined
+    try {
+      response.set('Cache-Control', 'no-store').json(await history.request({
+        kind: 'alert-lifecycle', filter: { status, line,
+          minimumDuration: Math.min(integer(request.query, 'minutes') ?? 0, 3650 * 1440) * 60_000,
+          offset: integer(request.query, 'offset') },
+      }))
+    } catch {
+      response.status(503).json({ message: 'Alert lifecycle history is unavailable.' })
+    }
+  })
+
+  app.get('/api/history/alert-lifecycle/timeline', async (request, response) => {
+    const incident = integer(request.query, 'incident')
+    if (!incident) {
+      response.status(400).json({ message: 'An incident ID is required.' })
+      return
+    }
+    try {
+      response.set('Cache-Control', 'no-store').json(await history.request({
+        kind: 'alert-timeline', incident, before: integer(request.query, 'before'),
+      }))
+    } catch {
+      response.status(503).json({ message: 'Alert lifecycle timeline is unavailable.' })
+    }
+  })
+
   app.get('/api/history', async (request, response) => {
     try {
       const query = filter(request.query)

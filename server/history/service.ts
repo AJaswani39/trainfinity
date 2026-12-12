@@ -7,8 +7,10 @@ export class HistoryService {
   private unavailable = false
   private pending = new Map<number, { resolve: (value: unknown) => void; reject: (reason: Error) => void }>()
 
-  constructor(path: string, retentionDays: number, gapAfter: number) {
-    this.worker = new Worker(new URL('./worker.mjs', import.meta.url), { workerData: { path, retentionDays, gapAfter }, execArgv: [] })
+  constructor(path: string, retentionDays: number, gapAfter: number, alertGapAfter?: number, alertRenewalWindow?: number) {
+    this.worker = new Worker(new URL('./worker.mjs', import.meta.url), {
+      workerData: { path, retentionDays, gapAfter, alertGapAfter, alertRenewalWindow }, execArgv: [],
+    })
     this.worker.on('message', ({ id, failed, result }: { id?: number; failed?: boolean; result?: unknown }) => {
       if (id === undefined) {
         if (failed) console.warn('History sample could not be stored')

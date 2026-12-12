@@ -68,6 +68,27 @@ const migrations = [
   ALTER TABLE events ADD COLUMN alert_data TEXT;
   ALTER TABLE events ADD COLUMN alert_key TEXT;
   CREATE UNIQUE INDEX event_alert_key ON events(alert_key) WHERE alert_key IS NOT NULL;`,
+  `CREATE TABLE lifecycle_notices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id INTEGER NOT NULL, source TEXT NOT NULL, alert_id TEXT NOT NULL,
+    document TEXT NOT NULL, signature TEXT NOT NULL, match_key TEXT, first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL, status TEXT NOT NULL, misses INTEGER NOT NULL DEFAULT 0, closed_at INTEGER
+  ) STRICT;
+  CREATE INDEX lifecycle_identity ON lifecycle_notices(source, alert_id, id DESC);
+  CREATE INDEX lifecycle_match ON lifecycle_notices(match_key, last_seen);
+  CREATE INDEX lifecycle_source ON lifecycle_notices(source, status);
+  CREATE INDEX lifecycle_incident ON lifecycle_notices(incident_id, last_seen DESC);
+  CREATE INDEX lifecycle_notice_retention ON lifecycle_notices(last_seen);
+  CREATE TABLE lifecycle_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id INTEGER NOT NULL, notice_id INTEGER NOT NULL,
+    at INTEGER NOT NULL, kind TEXT NOT NULL, related_id INTEGER, document TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX lifecycle_timeline ON lifecycle_events(incident_id, id DESC);
+  CREATE INDEX lifecycle_event_retention ON lifecycle_events(at);
+  CREATE TABLE lifecycle_gaps (
+    id INTEGER PRIMARY KEY, source TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER
+  ) STRICT;
+  CREATE UNIQUE INDEX lifecycle_open_gap ON lifecycle_gaps(source) WHERE end IS NULL;
+  CREATE INDEX lifecycle_gap_retention ON lifecycle_gaps(end);`,
 ]
 
 export function migrate(db: DatabaseSync) {

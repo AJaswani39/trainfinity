@@ -125,6 +125,15 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .alert-groups h3 { font-size: 13px; margin: 13px 0 4px; }
 .alert-groups ul { padding-left: 15px; margin: 5px 0; }
 .alert-card { border-top: 1px solid #263344; padding: 7px 0; }
+.ttl-content { margin-top: 10px; font-size: 12px; overflow-wrap: anywhere; }
+.ttl-content button { margin: 4px 6px 4px 0; }
+.ttl-content .ttl-gaps summary svg { vertical-align: middle; }
+.ttl-timing { display: grid; gap: 2px; color: #b8cada; font-variant-numeric: tabular-nums; }
+.ttl-notice { border-bottom: 1px solid #263344; padding: 6px 0; }
+.ttl-repeat { color: #ffcb80; margin-inline-start: 6px; }
+.ttl-events { padding-inline-start: 20px; }
+.ttl-events li { margin-bottom: 6px; }
+.ttl-events pre { white-space: pre-wrap; }
 .official-alert { margin: 4px 0; overflow-wrap: anywhere; }
 .official-alert summary { color: #ffcf86; cursor: pointer; }
 .official-alert a { display: inline-block; margin-top: 4px; color: #8adace; }

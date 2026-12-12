@@ -31,7 +31,9 @@ export function AlertDetails({ alert, fresh = true }: { alert: RailAlert; fresh?
         <dt>Published</dt><dd>{alert.publishedAt !== null ? <DateText value={alert.publishedAt} /> : 'Time not supplied'}</dd>
         {alert.periods.map((period, index) => <div key={index}>
           <dt>Effective</dt><dd>{period.start !== null ? <DateText value={period.start} /> : 'Start not supplied'}</dd>
-          <dt>Service expiration</dt><dd>{period.end !== null ? <DateText value={period.end} /> : 'End not supplied'}</dd>
+          <dt>{alert.source === 'GTFS trip updates' ? 'Tracking window ends'
+            : alert.periodBasis === 'website listing' ? 'Listing-based window ends' : 'Service expiration'}</dt>
+          <dd>{period.end !== null ? <DateText value={period.end} /> : 'End not supplied'}</dd>
         </div>)}
         {alert.listingExpiresAt !== null && <><dt>Notice listing expires</dt><dd><DateText value={alert.listingExpiresAt} /></dd></>}
         {alert.lines.length > 0 && <><dt>Rail lines</dt><dd>{alert.lines.join(', ')}</dd></>}

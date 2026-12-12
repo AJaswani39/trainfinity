@@ -37,6 +37,14 @@ export interface RailAlert {
   selectors?: { routeId?: string; stopId?: string; tripId?: string; serviceDate?: string }[]
   effectCode?: number
   causeCode?: number
+  /** Timestamp values as supplied by the source, where available. */
+  sourceTimes?: {
+    listingExpiration?: string
+    activePeriods?: { start: string | null; end: string | null }[]
+    impactPeriods?: { start: string | null; end: string | null }[]
+    updateTimestamp?: string
+  }
+  periodBasis?: 'official notice' | 'website listing' | 'trip tracking'
 }
 
 export interface AlertConflict {

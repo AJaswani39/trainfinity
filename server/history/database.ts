@@ -9,10 +9,12 @@ import { alertSources, alertStatus } from '../../shared/alerts.ts'
 import type { AlertCall, AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.ts'
 import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, TrainPath, TrainRun } from '../../shared/history.ts'
 import type { RailArrival, RailData, Train } from '../../shared/rail.ts'
+import type { LifecycleFilter } from '../../shared/lifecycle.ts'
 import { railStations } from '../../src/railNetwork.ts'
 import { migrate } from './migrations.ts'
 import { HistorySchedule } from './schedule.ts'
 import type { PublishedSchedule } from './schedule.ts'
+import { AlertLifecycle } from './lifecycle.ts'
 
 interface Context {
   id: number
@@ -68,6 +70,8 @@ interface Settings {
   path: string
   retentionDays: number
   gapAfter: number
+  alertGapAfter?: number
+  alertRenewalWindow?: number
 }
 
 const stations = new Map(railStations.map(station => [stationKey(station.name), station.position]))
@@ -87,6 +91,7 @@ export class HistoryDatabase {
   private timetable = new HistorySchedule()
   private nextPrune = 0
   private settings: Settings
+  private lifecycle: AlertLifecycle
 
   constructor(settings: Settings) {
     this.settings = settings
@@ -94,6 +99,8 @@ export class HistoryDatabase {
     this.db = new DatabaseSync(this.settings.path)
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=2000; PRAGMA foreign_keys=ON')
     migrate(this.db)
+    this.lifecycle = new AlertLifecycle(this.db, settings.alertRenewalWindow ?? 30 * 60_000,
+      settings.alertGapAfter ?? 250_000)
   }
 
   private statement(sql: string) {
@@ -390,6 +397,10 @@ export class HistoryDatabase {
         if (latest && latest.last_sample >= at) continue
         this.run(`INSERT INTO alert_monitors(source,last_sample) VALUES(?,?)
           ON CONFLICT(source) DO UPDATE SET last_sample=excluded.last_sample`, source, at)
+        this.lifecycle.record(source, at, alerts, latest?.last_sample)
+        if (latest && at - latest.last_sample > (this.settings.alertGapAfter ?? 250_000)) {
+          this.run('UPDATE service_alerts SET misses=0 WHERE source=? AND active=1 AND misses>0', source)
+        }
         if (alerts === null) {
           this.run('UPDATE service_alerts SET misses=0 WHERE source=? AND active=1 AND misses>0', source)
           continue
@@ -453,8 +464,17 @@ export class HistoryDatabase {
     this.run('DELETE FROM train_runs WHERE last_seen < ? AND NOT EXISTS (SELECT 1 FROM events WHERE run_id=train_runs.id)', cutoff)
     this.run('DELETE FROM gaps WHERE end < ?', cutoff)
     this.run('DELETE FROM service_alerts WHERE last_seen < ?', cutoff)
+    this.lifecycle.prune(cutoff)
     this.run('UPDATE gaps SET start=? WHERE start < ?', cutoff, cutoff)
     this.nextPrune = at + 3600_000
+  }
+
+  alertLifecycle(filter: LifecycleFilter) {
+    return this.lifecycle.page(filter)
+  }
+
+  alertTimeline(incident: number, before = Number.MAX_SAFE_INTEGER) {
+    return this.lifecycle.timeline(incident, before)
   }
 
   history(filter: HistoryFilter, limit: number, ascending = false): HistoryPage {

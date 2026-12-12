@@ -73,7 +73,9 @@ function noticeDay(text: string, reference: number) {
   return choices[0]
 }
 
-function noticePeriod(text: string, day: number | undefined, listingExpiresAt: number | null): AlertPeriod[] {
+function noticePeriod(text: string, day: number | undefined, listingExpiresAt: number | null): {
+  periods: AlertPeriod[]; periodBasis: RailAlert['periodBasis']
+} {
   const time = new RegExp('\\bfrom\\s+' + clockPattern + '\\s+to\\s+' + clockPattern, 'i').exec(text)
   if (time && day !== undefined) {
     const start = clockSeconds(time[1], time[2], time[3])
@@ -81,16 +83,18 @@ function noticePeriod(text: string, day: number | undefined, listingExpiresAt: n
     if (start !== undefined && end !== undefined && end !== start) {
       const from = atlantaInstant(day, start)
       const until = atlantaInstant(day + (end < start ? dayMs : 0), end)
-      if (from !== undefined && until !== undefined) return [{ start: from, end: until }]
+      if (from !== undefined && until !== undefined) {
+        return { periods: [{ start: from, end: until }], periodBasis: 'official notice' }
+      }
     }
   }
   // A dated notice is not automatically in effect before that date.
   if (day !== undefined) {
     const start = atlantaInstant(day, 0) ?? null
     const end = listingExpiresAt !== null && start !== null && listingExpiresAt > start ? listingExpiresAt : null
-    return [{ start, end }]
+    return { periods: [{ start, end }], periodBasis: end === null ? 'official notice' : 'website listing' }
   }
-  return [{ start: null, end: listingExpiresAt }]
+  return { periods: [{ start: null, end: listingExpiresAt }], periodBasis: 'website listing' }
 }
 
 function classifyText(text: string): AlertCategory {
@@ -183,7 +187,8 @@ export function parseWebsiteAlerts(html: string, now: number): RailAlert[] {
     }
     return {
       id: 'web/' + identity(url === serviceUpdates ? text.toUpperCase() : url), source: 'MARTA website',
-      sourceId: null, title: '', text, url, publishedAt: null, listingExpiresAt, periods: noticePeriod(text, day, listingExpiresAt),
+      sourceId: null, title: '', text, url, publishedAt: null, listingExpiresAt, ...noticePeriod(text, day, listingExpiresAt),
+      sourceTimes: expiry ? { listingExpiration: expiry } : undefined,
       category, severity: severityFor(category), lines, stations, tripIds: uniq(calls.map(call => call.tripId)), segments, calls,
     } satisfies RailAlert
   })
@@ -207,6 +212,13 @@ function decode(bytes: Uint8Array, now: number) {
   if (feed.header.incrementality !== realtime.FeedHeader.Incrementality.FULL_DATASET
     || (timestamp !== null && Math.abs(timestamp - now) > 15 * 60_000)) throw new Error('MARTA GTFS snapshot is incomplete or old')
   return feed.entity.filter(entity => !entity.isDeleted)
+}
+
+function rawPeriods(periods?: transit_realtime.ITimeRange[] | null) {
+  return periods?.map(period => ({
+    start: Object.hasOwn(period, 'start') && period.start != null ? String(period.start) : null,
+    end: Object.hasOwn(period, 'end') && period.end != null ? String(period.end) : null,
+  }))
 }
 
 export function parseGtfsAlerts(bytes: Uint8Array, now: number): RailAlert[] {
@@ -262,6 +274,7 @@ export function parseGtfsAlerts(bytes: Uint8Array, now: number): RailAlert[] {
     return [{ id: 'alert/' + entity.id, source: 'GTFS alerts', sourceId: entity.id, title, text,
       publishedAt: null, listingExpiresAt: null, url: officialLink(english(alert.url)),
       periods, category, severity, lines: uniq(lines), stations: uniq(stations),
+      sourceTimes: { activePeriods: rawPeriods(alert.activePeriod), impactPeriods: rawPeriods(alert.impactPeriod) },
       tripIds: uniq(tripIds), segments: [], calls: uniqueCalls(calls), selectors,
       effectCode: alert.effect ?? undefined, causeCode: alert.cause ?? undefined,
     }]
@@ -300,6 +313,8 @@ export function parseGtfsTrips(bytes: Uint8Array, now: number): RailAlert[] {
     return [{ id: 'trip/' + entity.id + '/' + date, source: 'GTFS trip updates', sourceId: entity.id,
       title: canceled ? 'Trip canceled' : 'Stops skipped', text: '', url: serviceUpdates,
       publishedAt: millis(update.timestamp), listingExpiresAt: null, periods: [{ start: serviceDayStart(serviceDay), end }],
+      periodBasis: 'trip tracking',
+      sourceTimes: Object.hasOwn(update, 'timestamp') && update.timestamp != null ? { updateTimestamp: String(update.timestamp) } : undefined,
       category, severity: severityFor(category), lines: [line], stations, tripIds: [tripId], segments: [], calls,
       selectors: [{ tripId, routeId: update.trip.routeId || undefined, serviceDate: date }] }]
   })

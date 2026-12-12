@@ -1,4 +1,4 @@
-# trainFinity v0.7 — Keenchhfinity
+# trainFinity v0.8 — TTLfinity
 
 Mapfinity displays MARTA rail coordinates on an interactive map of Atlanta. Select a marker to see the train ID, direction, and destination.
 
@@ -66,5 +66,13 @@ Only dated trips or explicitly dated website departures with a unique static tim
 MARTA's website alert listing supplies text and listing expiration, but may omit a publication timestamp and stable ID. An official article link provides a stable reference when available. Otherwise a text fingerprint identifies the notice and a rewritten notice may appear as a separate record. The listing expiration can precede the service window described in the notice. During live testing, the GTFS alert feed was empty and trip updates had no matches for the bundled rail trip IDs. The website published an upcoming Lindbergh Center service suspension.
 
 The GTFS generator also writes a backend-only trip index. Rebuild with `python scripts/build_rail_cache.py` when MARTA publishes a newer archive. The bundled timetable ends December 11, 2026, so alerts beyond its coverage can still display as notices even when trip matching is unavailable. Alert lifecycle events, confirmed cancellations, and possible conflicts use the same Historyfinity database and retention. Absence after two successful samples can withdraw a notice from history without assigning a service outcome. Failed requests do not count toward withdrawal.
+
+### TTLfinity
+
+Open **TTLfinity** next to Keenchhfinity to browse retained disruption incidents, filter by line, status or observed span, and expand the notice and revision timeline. Countdown updates run in the browser. The panel reads SQLite history once per minute while open and shares the existing upstream alert polling. The observed span runs from the first to last recorded sighting and may include gaps.
+
+`MARTA_ALERT_RENEWAL_WINDOW_SECONDS` sets the maximum gap from a known expiration to a possible renewal. The default is 1800 seconds and the supported range is 1–86400. Matching requires exact normalized notice text and affected scope. Different IDs need matching effective windows to be grouped as duplicates. Renewals require a station or dated trip, nearby effective windows, a unique incident match, and sufficient monitoring coverage. Both links are shown as inferred. Confirmed extensions require later published deadlines for the same identifiable notice. Listing expiry and GTFS Trip Updates tracking windows are identified separately from published service windows.
+
+The existing SQLite migration and retention machinery handles lifecycle revisions, source timestamp fields and monitoring gaps. Recording starts with the first alert sample processed after the upgrade. The timeline timestamps reflect when trainFinity detected an event. Expiration and confirmed feed absence leave service restoration unverified.
 
 Run `npm run test:alerts` for source parsing, cancellation matching, conflicting predictions, and outage regression checks.
