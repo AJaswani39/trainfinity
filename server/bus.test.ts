@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import bindings from 'gtfs-realtime-bindings'
+import type { BusCatalog, BusTripUpdate, BusVehicle } from '../shared/bus.ts'
+import { atlantaDay, serviceDayStart } from '../shared/atlantaTime.ts'
+import { tripRecords, vehicleRecords, websiteBusAlerts, websiteReroutes } from './busFeeds.ts'
+import { BusTimetable, timedCalls } from './busTimetable.ts'
+import type { TransitTrip } from './busTimetable.ts'
+import { HistoryDatabase } from './history/database.ts'
+import { multimodalPlan, stopWalks } from './multimodal.ts'
+
+const { transit_realtime: gtfs } = bindings
+const base = Date.parse('2026-12-13T04:55:00Z')
+const at = (minutes: number) => base + minutes * 60_000
+const catalog: BusCatalog = { routes: { '10': ['1', 'Route One'], '20': ['2', 'Route Two'] }, stops: {} }
+const clock = (ms: number) => ms / 1000
+
+test('validates and deduplicates reported vehicle positions and preserves separate public and feed IDs', () => {
+  const vehicle = { vehicle: { id: 'internal', label: '1201' }, trip: { routeId: '10', tripId: 'trip', startDate: '20261212' },
+    timestamp: clock(at(0)), position: { latitude: 33.76, longitude: -84.39 } }
+  const found = vehicleRecords([
+    { id: 'first', vehicle }, { id: 'old', vehicle: { ...vehicle, timestamp: clock(at(-1)) } },
+    { id: 'stale', vehicle: { ...vehicle, timestamp: clock(at(-6)), vehicle: { id: 'outdated' } } },
+    { id: 'rail', vehicle: { ...vehicle, trip: { routeId: 'rail' } } },
+    { id: 'invalid', vehicle: { ...vehicle, position: { latitude: NaN, longitude: -84.39 } } },
+  ], at(0), catalog)
+  assert.equal(found.length, 1)
+  assert.equal(found[0].id, 'internal')
+  assert.equal(found[0].label, '1201')
+  assert.equal(found[0].bearing, null)
+})
+
+test('uses dated protobuf trip updates, matches exact stop calls and leaves NO_DATA as a fallback', () => {
+  const relationships = gtfs.TripUpdate.StopTimeUpdate.ScheduleRelationship
+  const trip = { tripId: 't', routeId: '10', startDate: '20261212' }
+  const [update, canceled] = tripRecords([{ id: 'live', tripUpdate: { trip, stopTimeUpdate: [
+    { stopSequence: 0, stopId: 'A', departure: { time: clock(at(1)) } },
+    { stopSequence: 1, stopId: 'wrong', scheduleRelationship: relationships.SKIPPED },
+    { stopSequence: 2, stopId: 'C', scheduleRelationship: relationships.NO_DATA },
+    { stopSequence: 3, stopId: 'D', scheduleRelationship: relationships.SKIPPED },
+  ] } }, { id: 'cancel', tripUpdate: { trip: { ...trip, tripId: 'another',
+    scheduleRelationship: gtfs.TripDescriptor.ScheduleRelationship.CANCELED } } }], at(0), catalog)
+  assert.equal(canceled.canceled, true)
+  const calls = timedCalls([[0, 'A', 0, 0, 1], [1, 'B', 300, 300, 3], [2, 'C', 600, 600, 3], [3, 'D', 900, 900, 2]], at(0), update)
+  assert.equal(calls[0].departure, at(1))
+  assert.equal(calls[0].departureBasis, 'prediction')
+  assert.equal(calls[1].arrivalBasis, 'delay estimate')
+  assert.equal(calls[1].skipped, undefined)
+  assert.equal(calls[2].arrivalBasis, 'scheduled')
+  assert.equal(calls[3].skipped, true)
+})
+
+test('parses empty official listings and date-bounded route advisories without inferring cancellations', () => {
+  const empty = `<div class="mini-service-updates__item"><b class="mini-service-updates__trigger-label--bus">Bus Alerts</b>
+    <li class="mini-service-updates__alert"><p>No service advisories at this time</p></li></div>`
+  assert.deepEqual(websiteBusAlerts(empty, at(0), catalog), [])
+  const rows = websiteReroutes(`<ul><li role="tabpanel" aria-labelledby="tab-1">
+    <p><b>REROUTE ADVISORY:</b> Routes #1 and #2</p><p>WHEN: December 12, 2026</p><hr>
+    <p>REROUTE ADVISORY: Route #999</p></li><li role="tabpanel" aria-labelledby="tab-2"></li></ul>`, catalog)
+  assert.equal(rows.length, 1)
+  assert.deepEqual(rows[0].routes, ['10', '20'])
+  assert.ok(rows[0].endsAt! > base)
+  assert.ok(rows[0].startsAt! < base)
+})
+
+function trip(key: string, mode: TransitTrip['mode'], calls: [string, number][]): TransitTrip {
+  return { key, mode, route: key, destination: calls.at(-1)![0], calls: calls.map(([stop, minute], i) => ({
+    stop, pickup: i < calls.length - 1, dropOff: i > 0, arrival: at(minute), departure: at(minute),
+    scheduledArrival: at(minute), scheduledDeparture: at(minute), arrivalBasis: 'scheduled', departureBasis: 'scheduled',
+  })) }
+}
+
+const walks = stopWalks(new Map([
+  ['rail-hub', [33.75, -84.38]], ['bus-hub', [33.7509, -84.38]], ['crossing', [33.8, -84.4]],
+]))
+const train = trip('red', 'rail', [['airport', 0], ['rail-hub', 10]])
+const late = trip('later red', 'rail', [['airport', 6], ['rail-hub', 16]])
+const bus = trip('bus 1', 'bus', [['bus-hub', 18], ['crossing', 24]])
+const last = trip('bus 2', 'bus', [['crossing', 30], ['destination', 42]])
+
+test('finds a rail-to-bus-to-bus itinerary, applies walking and identifies the connection missed by a later train', () => {
+  const result = multimodalPlan([train, late, bus, last], undefined,
+    'airport', 'destination', 5 * 60_000, at(-1), at(-50), at(160), walks)
+  assert.equal(result.journeys.length, 1)
+  assert.deepEqual(result.journeys[0].legs.map(leg => leg.tripKey), ['red', 'bus 1', 'bus 2'])
+  assert.equal(result.journeys[0].legs[1].walkMs, 150_000)
+  assert.equal(result.journeys[0].arrive, at(42))
+  assert.equal(result.laterBoardings.length, 2)
+  assert.equal(result.failures[0].connection?.route, 'bus 1')
+  assert.equal(result.failures[0].deficitMs, 330_000)
+})
+
+test('supports bus-to-rail and bus-to-bus journeys through the same search', () => {
+  const reverseBus = trip('bus 9', 'bus', [['crossing', 1], ['bus-hub', 5]])
+  const reverseTrain = trip('gold', 'rail', [['rail-hub', 15], ['airport', 20]])
+  const options = [reverseBus, reverseTrain, bus, last]
+  const plan = (origin: string, destination: string) =>
+    multimodalPlan(options, undefined, origin, destination, 5 * 60_000, at(-1), at(-50), at(160), walks)
+  assert.deepEqual(plan('crossing', 'airport').journeys[0].legs.map(leg => leg.mode), ['bus', 'rail'])
+  assert.deepEqual(plan('bus-hub', 'destination').journeys[0].legs.map(leg => leg.mode), ['bus', 'bus'])
+})
+
+test('confirmed cancellation, a skipped terminal and a rail delay can each break the final bus journey', () => {
+  const scheduled = [train, bus, last]
+  const delayed = { ...train, calls: [train.calls[0], { ...train.calls[1], arrival: at(12), arrivalBasis: 'prediction' as const }] }
+  const skip = { ...last, calls: [last.calls[0], { ...last.calls[1], skipped: true }] }
+  for (const [adjusted, reason, missedRoute] of [
+    [[train, bus, { ...last, canceled: true }], 'canceled', 'bus 2'],
+    [[train, bus, skip], 'skipped', 'bus 2'],
+    [[delayed, bus, last], 'missed', 'bus 1'],
+  ] as const) {
+    const result = multimodalPlan(scheduled, [...adjusted], 'airport', 'destination', 5 * 60_000, at(-1), at(-50), at(160), walks)
+    assert.equal(result.journeys.length, 0)
+    assert.equal(result.failures[0].reason, reason)
+    assert.equal(result.failures[0].connection?.route, missedRoute)
+  }
+})
+
+test('materializes published bus trips and respects GTFS service-day rollover', () => {
+  const timetable = new BusTimetable()
+  const day = atlantaDay(at(0))
+  const start = serviceDayStart(day)
+  const publicRoute = Object.entries(timetable.catalog.routes).find(([, [route]]) => route === '119')?.[0]
+  assert.ok(publicRoute)
+  assert.ok(timetable.geometry(publicRoute)?.shapes.length)
+  assert.equal(timetable.covered(day), true)
+  const samples = [...timetable.trips(day, start + 24 * 3600_000, start + 27 * 3600_000, [])]
+  const rollover = samples.find(trip => trip.key.startsWith('bus/20261212/') &&
+    trip.calls.some(call => call.departure !== null && call.departure >= start + 24 * 3600_000))
+  assert.ok(rollover)
+  const [,, tripId] = rollover.key.split('/')
+  const update: BusTripUpdate = { tripId, serviceDate: '20261213', routeId: null, canceled: true, observedAt: at(0), calls: [] }
+  assert.equal([...timetable.trips(day, start + 24 * 3600_000, start + 27 * 3600_000, [update])]
+    .find(trip => trip.key === rollover.key)?.canceled, undefined)
+})
+
+test('keeps only observed bus positions and applies retention and the bus write budget', () => {
+  const options = { path: ':memory:', retentionDays: 1, gapAfter: 90_000 }
+  const vehicle: BusVehicle = { id: 'v', label: 'v', routeId: '10', tripId: 'trip', destination: null,
+    latitude: 33.75, longitude: -84.39, observedAt: at(0), serviceDate: '20261212', bearing: null }
+  const db = new HistoryDatabase(options)
+  const capped = new HistoryDatabase({ ...options, storageBudgetBytes: 4096 })
+  try {
+    db.recordBusPositions(at(0), [vehicle, vehicle])
+    db.recordBusPositions(at(1), [{ ...vehicle, observedAt: at(1) }])
+    db.recordBusPositions(at(2), [{ ...vehicle, latitude: 33.8, observedAt: at(2) }])
+    assert.equal(db.stats().busPositions, 2)
+    db.recordBusPositions(at(3000), [])
+    assert.equal(db.stats().busPositions, 0)
+    capped.recordBusPositions(at(0), [vehicle])
+    assert.equal(capped.stats().busPositions, 0)
+  } finally { db.close(); capped.close() }
+})

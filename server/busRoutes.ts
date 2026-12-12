@@ -1,0 +1,157 @@
+import { fileURLToPath } from 'node:url'
+import { Worker } from 'node:worker_threads'
+import type { Express } from 'express'
+import type { AlertSnapshot } from '../shared/alerts.ts'
+import type { BusAlert, BusSnapshot, BusTripUpdate, BusVehicle, MultimodalResult } from '../shared/bus.ts'
+import type { RailSnapshot } from '../shared/rail.ts'
+import { railStations } from '../src/railNetwork.ts'
+import type { BusCommand } from './busWorker.ts'
+import { getBusAlerts, getBusUpdates, getBusVehicles, getWebsiteBusAlerts } from './busFeeds.ts'
+import { readBusCatalog } from './busTimetable.ts'
+import type { HistoryService } from './history/service.ts'
+
+function cached<T>(interval: number, read: () => Promise<{ at: number; data: T[]; fresh?: boolean }>) {
+  let value: { at: number | null; data: T[]; fresh: boolean } = { at: null, data: [], fresh: false }
+  let next = 0
+  let pending: Promise<typeof value> | undefined
+  return () => {
+    if (pending) return pending
+    if (Date.now() < next) return Promise.resolve(value)
+    pending = read().then(({ at, data, fresh = true }) => {
+      value = { at, data, fresh }
+      return value
+    }).catch(() => {
+      value = { ...value, fresh: false }
+      return value
+    }).finally(() => { next = Date.now() + interval; pending = undefined })
+    return pending
+  }
+}
+
+class BusJobs {
+  private worker?: Worker
+  private pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
+  private id = 0
+
+  private start() {
+    const worker = new Worker(new URL('./busWorker.mjs', import.meta.url), { execArgv: [] })
+    this.worker = worker
+    worker.on('message', ({ id, result, failed }: { id: number; result: unknown; failed?: boolean }) => {
+      const request = this.pending.get(id)
+      this.pending.delete(id)
+      if (failed) request?.reject(new Error('Bus timetable query failed'))
+      else request?.resolve(result)
+    })
+    const lost = () => {
+      if (this.worker !== worker) return
+      this.worker = undefined
+      for (const request of this.pending.values()) request.reject(new Error('Bus timetable worker unavailable'))
+      this.pending.clear()
+    }
+    worker.on('error', lost)
+    worker.on('exit', lost)
+    worker.unref()
+    return worker
+  }
+
+  request<T>(command: BusCommand): Promise<T> {
+    if (this.pending.size >= 12) return Promise.reject(new Error('Bus timetable worker is busy'))
+    const worker = this.worker ?? this.start()
+    const id = ++this.id
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve: result => resolve(result as T), reject })
+      worker.postMessage({ id, command })
+    })
+  }
+}
+
+export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
+  rail: () => RailSnapshot | undefined, railAlerts: () => AlertSnapshot | undefined, history?: HistoryService) {
+  const catalog = readBusCatalog()
+  const catalogPath = fileURLToPath(new URL('../src/data/martaBusCatalog.json', import.meta.url))
+  const railIds = new Set(railStations.map(station => station.id))
+  const jobs = new BusJobs()
+  const router = new BusJobs()
+  const vehicles = cached(ttl, () => getBusVehicles(catalog))
+  const updates = cached<BusTripUpdate>(ttl, () => getBusUpdates(catalog))
+  const officialAlerts = cached<BusAlert>(alertsTtl, () => getBusAlerts(catalog))
+  const siteAlerts = cached<BusAlert>(alertsTtl, () => getWebsiteBusAlerts(catalog))
+  const cachedPlans = new Map<string, Promise<MultimodalResult>>()
+  let planBucket = 0
+  let enriched: { at: number | null; request: Promise<BusVehicle[]> } | undefined
+
+  async function evidence() {
+    const [predictions, gtfs, website] = await Promise.all([updates(), officialAlerts(), siteAlerts()])
+    const alerts = [...gtfs.data, ...website.data]
+    const now = Date.now()
+    return { now, updates: predictions.fresh ? predictions.data : [], predictions: { at: predictions.at, fresh: predictions.fresh },
+      alerts, gtfsAlerts: { at: gtfs.at, fresh: gtfs.fresh }, websiteAlerts: { at: website.at, fresh: website.fresh } }
+  }
+
+  app.get('/api/bus/catalog', (_request, response) => response.sendFile(catalogPath, { maxAge: 3_600_000 }))
+
+  app.get('/api/bus', async (_request, response) => {
+    const [positions, results] = await Promise.all([vehicles(), evidence()])
+    if (!enriched || enriched.at !== positions.at) {
+      const request = positions.data.length ? jobs.request<BusVehicle[]>({ kind: 'enrich', vehicles: positions.data })
+        .catch(() => positions.data.filter(vehicle => vehicle.routeId)) : Promise.resolve([])
+      enriched = { at: positions.at, request: request.then(data => {
+        if (positions.at !== null && positions.fresh) history?.record({ kind: 'bus-positions', at: positions.at, vehicles: data })
+        return data
+      }) }
+    }
+    const snapshot: BusSnapshot = {
+      vehicles: await enriched.request, alerts: results.alerts, predictions: results.predictions,
+      positions: { at: positions.at, fresh: positions.fresh },
+      websiteAlerts: results.websiteAlerts, gtfsAlerts: results.gtfsAlerts,
+    }
+    response.set('Cache-Control', 'no-store').json(snapshot)
+  })
+
+  app.get('/api/bus/routes/:route', async (request, response) => {
+    if (!Object.hasOwn(catalog.routes, request.params.route)) { response.sendStatus(404); return }
+    try {
+      response.set('Cache-Control', 'public, max-age=3600')
+        .json(await jobs.request({ kind: 'geometry', route: request.params.route }))
+    } catch { response.status(503).json({ message: 'Bus route geometry unavailable.' }) }
+  })
+
+  app.get('/api/bus/stops/:stop', async (request, response) => {
+    if (!Object.hasOwn(catalog.stops, request.params.stop)) { response.sendStatus(404); return }
+    try {
+      response.set('Cache-Control', 'no-store')
+        .json(await jobs.request({ kind: 'board', stop: request.params.stop, evidence: await evidence() }))
+    } catch { response.status(503).json({ message: 'Bus departures unavailable.' }) }
+  })
+
+  function validStop(value: unknown): value is string {
+    return typeof value === 'string' && value.length < 100 && (value.startsWith('bus/') && Object.hasOwn(catalog.stops, value.slice(4))
+      || value.startsWith('rail/') && railIds.has(value.slice(5)))
+  }
+
+  app.get('/api/bus/journeys', async (request, response) => {
+    const { origin, destination } = request.query
+    const buffer = Number(request.query.buffer ?? 5)
+    if (!validStop(origin) || !validStop(destination) || origin === destination || !Number.isInteger(buffer) || buffer < 1 || buffer > 30) {
+      response.status(400).json({ message: 'Choose two different stops and a buffer from 1 to 30 minutes.' })
+      return
+    }
+    try {
+      const data = await evidence()
+      const currentRail = rail()
+      const currentAlerts = railAlerts()
+      const busAlertsFresh = data.websiteAlerts.fresh && data.gtfsAlerts.fresh
+      const bucket = Math.floor(data.now / 20_000)
+      if (bucket !== planBucket || cachedPlans.size >= 12) { planBucket = bucket; cachedPlans.clear() }
+      const key = JSON.stringify([origin, destination, buffer, data.predictions, data.websiteAlerts, data.gtfsAlerts,
+        currentRail?.lastSuccessfulRefresh, currentRail?.status, currentAlerts?.sources])
+      let plan = cachedPlans.get(key)
+      if (!plan) {
+        plan = router.request<MultimodalResult>({ kind: 'journeys', origin, destination, buffer, evidence: data,
+          rail: currentRail, railAlerts: currentAlerts, busAlertsFresh }).catch(error => { cachedPlans.delete(key); throw error })
+        cachedPlans.set(key, plan)
+      }
+      response.set('Cache-Control', 'no-store').json(await plan)
+    } catch { response.status(503).json({ message: 'Multimodal timetable unavailable.' }) }
+  })
+}

@@ -1,10 +1,11 @@
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { alertSources, alertStatus } from '../shared/alerts.ts'
 import type { AlertCategory, AlertSnapshot, RailAlert } from '../shared/alerts.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import { railStations } from './railNetwork.ts'
+import { useDisplayPreference } from './useDisplayPreferences.ts'
 
 const format = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -51,8 +52,10 @@ export function AlertDetails({ alert, fresh = true }: { alert: RailAlert; fresh?
 export const AlertsPanel = memo(function AlertsPanel({ snapshot, unavailable, now }: {
   snapshot?: AlertSnapshot; unavailable: boolean; now: number
 }) {
-  const [category, setCategory] = useState<AlertCategory | ''>('')
-  const [status, setStatus] = useState<'active' | 'upcoming' | 'expired'>('active')
+  const [category, setCategory] = useDisplayPreference('alert-category', '', (value): value is AlertCategory | '' =>
+    typeof value === 'string' && (value === '' || Object.hasOwn(categories, value)))
+  const [status, setStatus] = useDisplayPreference('alert-status', 'active',
+    (value): value is 'active' | 'upcoming' | 'expired' => value === 'active' || value === 'upcoming' || value === 'expired')
   const visible = (snapshot?.alerts ?? []).filter(alert => (!category || alert.category === category)
     && alertStatus(alert, now) === status)
   const groups = new Map<string, RailAlert[]>()

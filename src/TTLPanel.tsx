@@ -5,6 +5,7 @@ import { atlantaZone } from '../shared/atlantaTime.ts'
 import { lifecycleStatuses } from '../shared/lifecycle.ts'
 import type { LifecycleEvent, LifecycleIncident, LifecycleNotice, LifecyclePage, LifecycleStatus } from '../shared/lifecycle.ts'
 import { AlertDetails } from './AlertsPanel.tsx'
+import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 
 const dates = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', year: 'numeric',
@@ -126,9 +127,10 @@ function Incident({ incident }: { incident: LifecycleIncident }) {
 }
 
 export default function TTLPanel() {
-  const [line, setLine] = useState('')
-  const [status, setStatus] = useState<LifecycleStatus | ''>('')
-  const [minimum, setMinimum] = useState('')
+  const [line, setLine] = useDisplayPreference('ttl-line', '', isSmallString)
+  const [status, setStatus] = useDisplayPreference('ttl-status', '', (value): value is LifecycleStatus | '' =>
+    value === '' || lifecycleStatuses.some(status => status === value))
+  const [minimum, setMinimum] = useDisplayPreference('ttl-minimum', '', isSmallString)
   const [offset, setOffset] = useState(0)
   const [page, setPage] = useState<LifecyclePage>()
   const [error, setError] = useState(false)

@@ -10,6 +10,7 @@ import type { AlertCall, AlertConflict, AlertSource, RailAlert } from '../../sha
 import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, TrainPath, TrainRun } from '../../shared/history.ts'
 import type { RailArrival, RailData, Train } from '../../shared/rail.ts'
 import type { LifecycleFilter } from '../../shared/lifecycle.ts'
+import type { BusVehicle } from '../../shared/bus.ts'
 import { railStations } from '../../src/railNetwork.ts'
 import { migrate } from './migrations.ts'
 import { HistorySchedule } from './schedule.ts'
@@ -72,6 +73,7 @@ interface Settings {
   gapAfter: number
   alertGapAfter?: number
   alertRenewalWindow?: number
+  storageBudgetBytes?: number
 }
 
 const stations = new Map(railStations.map(station => [stationKey(station.name), station.position]))
@@ -461,6 +463,7 @@ export class HistoryDatabase {
     this.run('DELETE FROM events WHERE at < ?', cutoff)
     this.run('DELETE FROM departures WHERE last_seen < ? AND NOT EXISTS (SELECT 1 FROM events WHERE departure_id=departures.id)', cutoff)
     this.run('DELETE FROM positions WHERE at < ?', cutoff)
+    this.run('DELETE FROM bus_positions WHERE observed_at < ?', cutoff)
     this.run('DELETE FROM train_runs WHERE last_seen < ? AND NOT EXISTS (SELECT 1 FROM events WHERE run_id=train_runs.id)', cutoff)
     this.run('DELETE FROM gaps WHERE end < ?', cutoff)
     this.run('DELETE FROM service_alerts WHERE last_seen < ?', cutoff)
@@ -515,9 +518,40 @@ export class HistoryDatabase {
     return { run, points: points.reverse(), next }
   }
 
+  recordBusPositions(at: number, vehicles: BusVehicle[]) {
+    this.batch(() => {
+      if (this.anotherMonitorOwnsLease(this.monitor(), at)) return
+      this.prune(at)
+      const budget = this.settings.storageBudgetBytes ?? 128 * 1024 * 1024
+      const pageSize = this.one<{ page_size: number }>('PRAGMA page_size')!.page_size
+      const used = () => (this.one<{ page_count: number }>('PRAGMA page_count')!.page_count
+        - this.one<{ freelist_count: number }>('PRAGMA freelist_count')!.freelist_count) * pageSize
+      const trim = () => {
+        for (let count = 0; count < 4 && used() >= budget; count++) {
+          if (!this.run(`DELETE FROM bus_positions WHERE id IN
+            (SELECT id FROM bus_positions ORDER BY observed_at,id LIMIT 4096)`).changes) break
+        }
+      }
+      trim()
+      if (used() >= budget) return
+      for (const vehicle of vehicles) {
+        const last = this.one<{ observed_at: number; latitude: number; longitude: number; route_id: string | null; trip_id: string | null }>(
+          'SELECT observed_at,latitude,longitude,route_id,trip_id FROM bus_positions WHERE vehicle_id=? ORDER BY observed_at DESC LIMIT 1',
+          vehicle.id)
+        if (last && (last.observed_at >= vehicle.observedAt || last.latitude === vehicle.latitude && last.longitude === vehicle.longitude
+          && last.route_id === vehicle.routeId && last.trip_id === vehicle.tripId)) continue
+        this.run(`INSERT OR IGNORE INTO bus_positions(vehicle_id,observed_at,route_id,trip_id,service_date,latitude,longitude)
+          VALUES(?,?,?,?,?,?,?)`, vehicle.id, vehicle.observedAt, vehicle.routeId, vehicle.tripId, vehicle.serviceDate,
+        vehicle.latitude, vehicle.longitude)
+      }
+      trim()
+    })
+  }
+
   stats(): HistoryStats {
-    const counts = this.one<Pick<HistoryStats, 'departures' | 'positions' | 'runs' | 'events' | 'since'>>(`SELECT
+    const counts = this.one<Pick<HistoryStats, 'departures' | 'positions' | 'busPositions' | 'runs' | 'events' | 'since'>>(`SELECT
       (SELECT count(*) FROM departures) departures, (SELECT count(*) FROM positions) positions,
+      (SELECT count(*) FROM bus_positions) busPositions,
       (SELECT count(*) FROM train_runs) runs, (SELECT count(*) FROM events) events,
       (SELECT min(at) FROM events) since`)!
     let bytes = 0

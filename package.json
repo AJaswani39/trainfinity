@@ -1,7 +1,7 @@
 {
   "name": "trainfinity",
   "private": true,
-  "version": "0.9.0",
+  "version": "0.10.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently --kill-others --names api,web \"node --watch --import tsx server/index.ts --loopback\" \"vite --bypass-lock\"",
@@ -10,12 +10,14 @@
     "test:history": "node --import tsx --test server/history/database.test.ts server/history/lifecycle.test.ts",
     "test:alerts": "node --import tsx --test server/alerts/alerts.test.ts",
     "test:journeys": "node --import tsx --test server/journeyPlanner.test.ts",
+    "test:bus": "node --import tsx --test server/bus.test.ts",
     "preview": "vite preview",
     "dev:server": "node --watch --import tsx server/index.ts --loopback",
     "dev:client": "vite",
     "start": "tsx server/index.ts"
   },
   "dependencies": {
+    "@capacitor/core": "^9.2.0",
     "@reduxjs/toolkit": "^2.16.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

@@ -14,6 +14,8 @@ import type { JourneyFailure, PlannedJourney } from './journeyPlanner.ts'
 import { journeyEvidence, materializeJourneys, minuteMs, operatingDay } from './journeyTimetable.ts'
 import type { TimeBasis } from './journeyTimetable.ts'
 import { railStations } from './railNetwork.ts'
+import MultimodalPanel from './MultimodalPanel.tsx'
+import { isBoolean, isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 
 const stations = new Map(railStations.map(station => [station.id, station.name]))
 const stationOptions = [...railStations].sort((a, b) => a.name.localeCompare(b.name))
@@ -102,8 +104,9 @@ function Failure({ failure }: { failure: JourneyFailure }) {
 }
 
 export default function JourneyPanel({ rail, alerts }: { rail?: RailSnapshot; alerts?: AlertSnapshot }) {
-  const [origin, setOrigin] = useState('')
-  const [destination, setDestination] = useState('')
+  const [includeBuses, setIncludeBuses] = useDisplayPreference('plan-bus', false, isBoolean)
+  const [origin, setOrigin] = useDisplayPreference('rail-origin', '', isSmallString)
+  const [destination, setDestination] = useDisplayPreference('rail-destination', '', isSmallString)
   const [buffer, setBuffer] = useState(() => {
     try {
       const saved = Number(localStorage.getItem(bufferKey) ?? 5)
@@ -117,16 +120,18 @@ export default function JourneyPanel({ rail, alerts }: { rail?: RailSnapshot; al
   const [limit, setLimit] = useState(pageSize)
   useEffect(() => {
     let active = true
-    void loadData().then(value => { if (active) setData(value) }, () => { if (active) setLoadFailed(true) })
+    if (!includeBuses) void loadData().then(value => { if (active) setData(value) }, () => { if (active) setLoadFailed(true) })
     return () => { active = false }
-  }, [attempt])
+  }, [attempt, includeBuses])
   useEffect(() => {
+    if (includeBuses) return
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [includeBuses])
   const day = operatingDay(now)
   const clockMinute = Math.floor(now / minuteMs) * minuteMs
-  const timetable = useMemo(() => data && materializeJourneys(data[1], data[0], stations, day), [data, day])
+  const timetable = useMemo(() => !includeBuses && data ? materializeJourneys(data[1], data[0], stations, day) : undefined,
+    [data, day, includeBuses])
   const evidence = useMemo(() => timetable?.covered ? journeyEvidence(timetable, stations, clockMinute, rail, alerts) : undefined,
     [timetable, clockMinute, rail, alerts])
   const result = useMemo(() => timetable && evidence && origin && destination && origin !== destination
@@ -147,7 +152,13 @@ export default function JourneyPanel({ rail, alerts }: { rail?: RailSnapshot; al
   const selection = origin && destination && origin !== destination
   const selectOptions = stationOptions.map(station => <option key={station.id} value={station.id}>{station.name}</option>)
 
-  return <div className="journey-panel">
+  const mode = <label className="journey-mode">Journey mode
+    <select value={includeBuses ? 'multi' : 'rail'} onChange={event => setIncludeBuses(event.target.value === 'multi')}>
+      <option value="rail">Rail only</option><option value="multi">Rail and bus</option>
+    </select>
+  </label>
+  if (includeBuses) return <>{mode}<MultimodalPanel /></>
+  return <>{mode}<div className="journey-panel">
     <div className="journey-controls">
       <label>Origin<select value={origin} onChange={event => { setOrigin(event.target.value); setLimit(pageSize) }}>
         <option value="">Choose a station</option>{selectOptions}
@@ -208,5 +219,5 @@ export default function JourneyPanel({ rail, alerts }: { rail?: RailSnapshot; al
         {failures.length > limit && <button type="button" onClick={() => setLimit(limit + pageSize)}>More connections</button>}
       </details>}
     </>}
-  </div>
+  </div></>
 }

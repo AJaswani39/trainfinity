@@ -3,16 +3,20 @@ import type { RailData, RailSnapshot } from '../shared/rail.ts'
 import type { HistoryService } from './history/service.ts'
 import { installHistoryRoutes } from './history/routes.ts'
 import { installAlertRoutes } from './alerts/service.ts'
+import { installBusRoutes } from './busRoutes.ts'
 
-export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, pollSeconds: number, history?: HistoryService, alertsTtlMs?: number) {
+export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, pollSeconds: number, history?: HistoryService,
+  alertsTtlMs?: number, busTtlMs?: number) {
   const app = express()
   app.disable('x-powered-by')
   let snapshot: RailSnapshot | undefined
   let refreshAfter = 0
   let refresh: Promise<void> | undefined
   let failed = false
-  const compareAlerts = alertsTtlMs === undefined ? undefined : installAlertRoutes(app, alertsTtlMs,
-    () => snapshot && { ...snapshot, status: failed ? 'stale' : snapshot.status }, history)
+  const rail = () => snapshot && { ...snapshot, status: failed ? 'stale' as const : snapshot.status }
+  const alertRoutes = alertsTtlMs === undefined ? undefined : installAlertRoutes(app, alertsTtlMs, rail, history)
+  const compareAlerts = alertRoutes?.compare
+  if (busTtlMs !== undefined) installBusRoutes(app, busTtlMs, alertsTtlMs ?? 120_000, rail, () => alertRoutes?.snapshot(), history)
 
   function refreshRail() {
     if (!refresh && Date.now() >= refreshAfter) {

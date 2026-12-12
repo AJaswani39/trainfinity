@@ -1,4 +1,4 @@
-# trainFinity v0.9 — LastTrainfinity
+# trainFinity v0.10 — Busfinity
 
 Mapfinity displays MARTA rail coordinates on an interactive map of Atlanta. Select a marker to see the train ID, direction, and destination.
 
@@ -83,4 +83,22 @@ The planner groups the service night from 03:00 to 03:00 Atlanta time and keeps 
 
 The planner uses existing fresh rail and alert snapshots. Uniquely matched arrival predictions adjust feasibility. A matched arrival plus scheduled dwell estimates departure at that stop. A carried delay can make an onward connection less feasible without creating extra boarding time at stops lacking their own prediction. Fresh, dated trip cancellations and precise skipped stops can remove affected legs. Broader notices and incomplete feeds leave the route unverified. Journey planning and countdowns run locally without additional feed requests or history writes.
 
+### Busfinity
+
+Turn on **Show live buses** to see reported vehicle positions. Search by route number or name, select a route to display its official GTFS shapes, and select a stop from the map or route list to open its departure board. The map clusters vehicles at low zoom and loads bus stop markers only in the visible area from zoom 14. Motionfinity interpolates between reported bus positions and stores only original reports. Turning tracking off stops map polling. The multimodal planner can still use bus trip updates.
+
+The public MARTA GTFS-Realtime bus endpoints require no separate registration or rail key. The backend uses the HTTPS protobuf files `vehicle/vehiclepositions.pb`, `tripupdate/tripupdates.pb`, and `alert/alerts.pb` under `https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/`. Vehicle IDs and fleet labels are different fields. Destination names require a static trip match, and live stop times require a matching trip, service date, and stop ID or sequence. Freshness is tracked separately for vehicles, predictions, and alerts. The GTFS alert feed was empty in the sampled response, so the app also reads the official website advisories and reroutes. These notices warn about disruptions. Only explicit, matched trip effects change journey feasibility. Missing vehicles and trip updates leave scheduled service in the plan.
+
+Refresh the bus cache with `python scripts/build_bus_cache.py` or pass the downloaded MARTA archive path. It includes 81 bus routes and 6,896 stops, with service calendar dates matching the rail cache. The compact bus timetable stays on the backend. `MARTA_BUS_TTL_SECONDS` defaults to 30 seconds. Map and journey queries use separate workers, and the bus and rail integrations share overlapping upstream downloads.
+
+In **LastTrainfinity**, choose **Rail and bus** and search for two stations or stops. The planner calculates the fastest complete itinerary per viable first departure, including bus-to-bus journeys and transfers between modes. Transfers may use neighboring stops within 300 meters. Walking estimates use straight-line separation with a 1.5× distance factor at 1.2 m/s, rounded up, plus the selected transfer buffer. The GTFS archive supplies no pedestrian pathways or station-specific walking times. Confirm crossings and access on the ground. A delayed bus adds boarding time only when the specific boarding call has an explicit departure prediction. Connections never assume another vehicle will wait.
+
+Bus observations follow `HISTORY_RETENTION_DAYS` in the same SQLite history. Before storing new bus positions, `HISTORY_STORAGE_BUDGET_MB` limits occupied database pages and trims the oldest bus observations first. The default is 128 MiB. It preserves rail history and does not cap the physical database or WAL file size. If existing rail data occupies the budget, bus writes pause until space becomes available.
+
 Run `npm run test:alerts` for source parsing, cancellation matching, conflicting predictions, and outage regression checks.
+
+### Responsivefinity
+
+At widths up to 1024 px, the map fills the space between the header and the bottom navigation. **Departures** opens the selected rail or bus stop and offers a station picker when markers overlap. **Plan** opens LastTrainfinity, and **More** contains feeds, alerts, history, and map controls. Tap or swipe the sheet handle to change its height. Scroll inside the sheet to reach the rest of the panel. **Map** returns to the full map. Above 1024 px the existing sidebar layout is used.
+
+Rotating the viewport keeps the current map view and panel selections. Line filters, route choices, Motionfinity settings and planner selections are saved in the browser. Raw vehicle positions are the initial motion preference on reduced-motion or data-saving devices and on touch devices reporting four or fewer logical CPU cores. Motionfinity still lets the user choose smooth movement.

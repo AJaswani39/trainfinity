@@ -1,60 +1,97 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import { MapContainer, TileLayer, useMap, ZoomControl } from 'react-leaflet'
-import { AlertTriangle, Crosshair, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-react'
 import { alertStatus } from '../shared/alerts.ts'
-import { AlertOverlay } from './AlertOverlay.tsx'
 import { AlertsPanel } from './AlertsPanel.tsx'
 import { useServiceAlerts } from './useServiceAlerts.ts'
 import { refreshRail, useAppDispatch, useRail } from './store.ts'
-import { TrainMarker } from './TrainMarker.tsx'
 import { TrainMotion } from './trainMotion.ts'
-import { RailNetwork, SelectedRailRoute } from './RailNetwork.tsx'
-import { railLines, railStations, lineColors } from './railNetwork.ts'
+import { railLines, railStations } from './railNetwork.ts'
 import type { RailLine } from './railNetwork.ts'
+import type { Train } from '../shared/rail.ts'
 import type { TrainPathRequest } from './TrainPathLayer.tsx'
+import type { BusGeometry, BusSnapshot } from '../shared/bus.ts'
+import { useBusCatalog, useBusResource } from './useBus.ts'
+import { MobileDock, MobileSheetHeader } from './MobileWorkspace.tsx'
+import type { MobileView } from './MobileWorkspace.tsx'
+import { isBoolean, isSmallString, preferLightweightMotion, useCompactLayout, useDisplayPreference, useKeyboardViewport } from './useDisplayPreferences.ts'
 import './App.css'
 
-const atlanta: [number, number] = [33.749, -84.388]
+const emptyTrains: Train[] = []
+const defaultLines = railLines.map(line => line.code)
+const stationOptions = [...railStations].sort((first, second) => first.name.localeCompare(second.name))
+const isLineSelection = (value: unknown): value is RailLine[] =>
+  Array.isArray(value) && value.length <= defaultLines.length && value.every(line => defaultLines.includes(line))
 const DepartureBoard = lazy(() => import('./DepartureBoard.tsx'))
 const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
 const TTLPanel = lazy(() => import('./TTLPanel.tsx'))
 const JourneyPanel = lazy(() => import('./JourneyPanel.tsx'))
-const TrainPathLayer = lazy(() => import('./TrainPathLayer.tsx'))
-const initialZoom = 11
-declare const __CARTO_KEY__: string
-const cartoTiles = 'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png'
+const BusPanel = lazy(() => import('./BusPanel.tsx'))
+const TransitMap = lazy(() => import('./TransitMap.tsx').then(module => ({ default: module.TransitMap })))
 const atlantaTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
 })
-
-function RecenterControl() {
-  const map = useMap()
-  return <div className="leaflet-top leaflet-right">
-    <button className="leaflet-control recenter" title="Center on Atlanta" aria-label="Center on Atlanta"
-      onClick={() => map.setView(atlanta, initialZoom)}><Crosshair size={19} /></button>
-  </div>
-}
 
 export default function App() {
   const dispatch = useAppDispatch()
   const { snapshot, pending, failed, pollSeconds } = useRail()
   const [motion] = useState(() => new TrainMotion())
-  const [smooth, setSmooth] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const [visibleLines, setVisibleLines] = useState(() => new Set(railLines.map(line => line.code)))
-  const [showStations, setShowStations] = useState(true)
-  const [showLabels, setShowLabels] = useState(true)
+  const [smooth, setSmooth] = useDisplayPreference('smooth', () => !preferLightweightMotion(), isBoolean)
+  const [lines, setLines] = useDisplayPreference('lines', defaultLines, isLineSelection)
+  const visibleLines = useMemo(() => new Set(lines), [lines])
+  const [showStations, setShowStations] = useDisplayPreference('stations', true, isBoolean)
+  const [showLabels, setShowLabels] = useDisplayPreference('labels', true, isBoolean)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [stationId, setStationId] = useState<string | null>(null)
   const [locateRequest, setLocateRequest] = useState<{ id: string }>()
   const [historyOpen, setHistoryOpen] = useState(false)
   const [ttlOpen, setTTLOpen] = useState(false)
   const [journeyOpen, setJourneyOpen] = useState(false)
-  const [showAlertOverlay, setShowAlertOverlay] = useState(false)
+  const [busEnabled, setBusEnabled] = useDisplayPreference('bus-enabled', false, isBoolean)
+  const [busRoute, setBusRoute] = useDisplayPreference('bus-route', '', isSmallString)
+  const [busStop, setBusStop] = useState('')
+  const compact = useCompactLayout()
+  useKeyboardViewport(compact)
+  const [mobileView, setMobileView] = useState<MobileView>('map')
+  const [sheetExpanded, setSheetExpanded] = useState(false)
+  const [stopMode, setStopMode] = useState<'rail' | 'bus'>('rail')
+  const sheetContent = useRef<HTMLDivElement>(null)
+  const busCatalog = useBusCatalog(busEnabled)
+  const bus = useBusResource<BusSnapshot>(busEnabled ? '/api/bus' : null, 30_000)
+  const busGeometry = useBusResource<BusGeometry>(busEnabled && busRoute ? '/api/bus/routes/' + encodeURIComponent(busRoute) : null, 60_000)
+  const [showAlertOverlay, setShowAlertOverlay] = useDisplayPreference('alert-overlay', false, isBoolean)
   const { snapshot: alerts, unavailable: alertsUnavailable, now: alertTime } = useServiceAlerts()
   const activeAlerts = useMemo(() => alerts?.alerts.filter(alert => alertStatus(alert, alertTime) === 'active') ?? [], [alerts, alertTime])
   const [trainPath, setTrainPath] = useState<TrainPathRequest>()
-  const showRun = useCallback((runId: number) => setTrainPath({ runId }), [])
-  const showTrainHistory = useCallback((trainId: string) => setTrainPath({ trainId }), [])
+  const closeSheet = useCallback(() => {
+    setMobileView('map')
+    setSheetExpanded(false)
+    document.getElementById('mobile-view-map')?.focus({ preventScroll: true })
+  }, [])
+  const selectView = useCallback((view: MobileView) => {
+    setMobileView(view)
+    setSheetExpanded(false)
+    if (view === 'plan') setJourneyOpen(true)
+  }, [])
+  const selectStation = useCallback((id: string) => {
+    setStationId(id)
+    setStopMode('rail')
+    if (compact) selectView('stops')
+  }, [compact, selectView])
+  const selectBusStop = useCallback((id: string) => {
+    setBusStop(id)
+    if (id) {
+      setStopMode('bus')
+      if (compact) selectView('stops')
+    }
+  }, [compact, selectView])
+  const showRun = useCallback((runId: number) => {
+    setTrainPath({ runId })
+    if (compact) closeSheet()
+  }, [compact, closeSheet])
+  const showTrainHistory = useCallback((trainId: string) => {
+    setTrainPath({ trainId })
+    if (compact) closeSheet()
+  }, [compact, closeSheet])
   const closeTrainPath = useCallback(() => setTrainPath(undefined), [])
   const finishLocate = useCallback((request: { id: string }) => {
     setLocateRequest(current => current === request ? undefined : current)
@@ -64,11 +101,19 @@ export default function App() {
   }, [])
 
   function toggleLine(line: RailLine) {
-    const next = new Set(visibleLines)
-    if (next.has(line)) next.delete(line)
-    else next.add(line)
-    setVisibleLines(next)
+    setLines(current => current.includes(line) ? current.filter(item => item !== line) : [...current, line])
   }
+  useEffect(() => {
+    if (compact && sheetContent.current) sheetContent.current.scrollTop = 0
+  }, [compact, mobileView, stopMode, stationId, busStop])
+  useEffect(() => {
+    if (!compact || mobileView === 'map') return
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !event.defaultPrevented) closeSheet()
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [compact, mobileView, closeSheet])
   useEffect(() => {
     void dispatch(refreshRail())
   }, [dispatch])
@@ -77,7 +122,7 @@ export default function App() {
     return () => window.clearInterval(timer)
   }, [dispatch, pollSeconds])
 
-  const trains = snapshot?.trains ?? []
+  const trains = snapshot?.trains ?? emptyTrains
   const station = railStations.find(item => item.id === stationId)
   const selectedLine = trains.find(train => train.id === selectedId)?.line
   const stale = !!snapshot && (failed || snapshot.status === 'stale' || snapshot.positionsStale)
@@ -95,45 +140,44 @@ export default function App() {
         <div className="intro">
           <div>
             <h1>Mapfinity</h1>
-            <p>Track MARTA rail across Atlanta.</p>
+            <p>Track MARTA rail and buses across Atlanta.</p>
           </div>
-          <button className="refresh" disabled={pending} onClick={() => void dispatch(refreshRail())}>
-            <RefreshCw size={16} className={pending ? 'spinning' : ''} /> {pending ? 'Refreshing' : 'Refresh'}
+          <button className="refresh" aria-label={pending ? 'Refreshing rail feed' : 'Refresh rail feed'}
+            disabled={pending} onClick={() => void dispatch(refreshRail())}>
+            <RefreshCw size={16} className={pending ? 'spinning' : ''} /> <span>{pending ? 'Refreshing' : 'Refresh'}</span>
           </button>
         </div>
         <div className="dashboard">
-          <section className="map-panel" aria-label="Atlanta rail map">
-            <MapContainer center={atlanta} zoom={initialZoom} minZoom={3} maxZoom={20} zoomControl={false}>
-              {__CARTO_KEY__ && <TileLayer
-                url={cartoTiles + '?key=' + encodeURIComponent(__CARTO_KEY__)}
-                maxNativeZoom={19}
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, &copy; <a href="https://carto.com/attribution/">CARTO</a>'
-              />}
-              <ZoomControl position="bottomright" />
-              <RecenterControl />
-              <RailNetwork visible={visibleLines} showStations={showStations} showLabels={showLabels} onStationSelect={setStationId} />
-              <SelectedRailRoute line={selectedLine} visible={visibleLines} />
-              {showAlertOverlay && <AlertOverlay alerts={activeAlerts} visible={visibleLines} showStations={showStations} />}
-              {trainPath && <Suspense fallback={null}>
-                <TrainPathLayer key={'runId' in trainPath ? 'run/' + trainPath.runId : 'train/' + trainPath.trainId}
-                  request={trainPath} onClose={closeTrainPath} />
-              </Suspense>}
-              {trains.map(train => (
-                <TrainMarker key={train.id} train={train} motion={motion} onSelect={selectTrain}
-                  locateRequest={locateRequest?.id === train.id ? locateRequest : undefined}
-                  onLocated={finishLocate}
-                  onHistory={showTrainHistory}
-                  smoothing={smooth && status === 'connected'} color={lineColors.get(train.line) ?? '#c3cbd9'} />
-              ))}
-            </MapContainer>
-            {!__CARTO_KEY__ && <p className="basemap-message" role="status">Basemap unavailable. Set CARTO_KEY to load map tiles.</p>}
-          </section>
-          <aside aria-label="Rail feed details">
-            {station && <Suspense fallback={<p className="panel">Loading departures…</p>}>
+          <Suspense fallback={<section className="map-panel map-loading" aria-label="Loading transit map" />}>
+          <TransitMap trains={trains} motion={motion} smooth={smooth} connected={status === 'connected'}
+            visible={visibleLines} showStations={showStations} showLabels={showLabels} selectedLine={selectedLine}
+            overlay={showAlertOverlay ? activeAlerts : undefined} path={trainPath} busEnabled={busEnabled} busCatalog={busCatalog.data}
+            bus={bus?.data} busRoute={busRoute} busGeometry={busGeometry?.data} busFailed={!!bus?.failed}
+            locateRequest={locateRequest} onStationSelect={selectStation} onBusStopSelect={selectBusStop}
+            onLocated={finishLocate} onTrainSelect={selectTrain} onHistory={showTrainHistory} onClosePath={closeTrainPath} />
+          </Suspense>
+          <MobileDock view={mobileView} onSelect={selectView} />
+          <aside id="transit-sheet" className="transit-sheet" data-view={mobileView} data-expanded={sheetExpanded}
+            data-stop-mode={stopMode} aria-label={compact ? undefined : 'Transit feed details'}
+            aria-labelledby={compact ? 'transit-sheet-title' : undefined}>
+            <MobileSheetHeader view={mobileView} expanded={sheetExpanded} onExpand={setSheetExpanded} onClose={closeSheet} />
+            <div className="sheet-content" ref={sheetContent}>
+            <label className="mobile-stop-picker" data-panel="stops">Rail station
+              <select value={stopMode === 'rail' ? stationId ?? '' : ''} onChange={event => {
+                if (event.target.value) selectStation(event.target.value)
+                else setStationId(null)
+              }}>
+                <option value="">Choose a rail station</option>
+                {stationOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+              </select>
+            </label>
+            {station && <div className="sheet-group rail-board-group" data-panel="stops"><Suspense fallback={<p className="panel">Loading departures…</p>}>
               <DepartureBoard key={station.id} station={station} snapshot={snapshot} failed={failed} alerts={alerts}
-                onClose={() => setStationId(null)} onLocate={id => setLocateRequest({ id })} onPath={showRun} />
-            </Suspense>}
-            <section className="panel">
+                onClose={() => setStationId(null)} onLocate={id => { setLocateRequest({ id }); if (compact) closeSheet() }} onPath={showRun} />
+            </Suspense></div>}
+            {!(stopMode === 'bus' ? busEnabled && busStop : station) &&
+              <p className="panel mobile-stops-empty" data-panel="stops">Choose a station above or select a bus stop on the map.</p>}
+            <section className="panel" data-panel="more">
               <h2><Radio size={17} /> MARTA rail feed</h2>
               <div className="feed-state" role="status">
                 <span className={'status ' + status}><span />{statusLabel}</span>
@@ -148,30 +192,44 @@ export default function App() {
                 ? <time dateTime={positionsRefreshedAt}>{atlantaTime.format(new Date(positionsRefreshedAt))}</time>
                 : 'Awaiting data'}</dd></dl>
             </section>
-            <details className="panel history-section" onToggle={event => setJourneyOpen(event.currentTarget.open)}>
+            <section className="panel bus-sheet-panel" data-panel={busEnabled && busStop ? 'more stops' : 'more'} aria-label="Busfinity">
+              <div className="bus-sheet-controls">
+              <h2>Busfinity</h2>
+              <label className="bus-toggle"><input type="checkbox" checked={busEnabled}
+                onChange={event => { setBusEnabled(event.target.checked); if (!event.target.checked) setBusStop('') }} /> Show live buses</label>
+              </div>
+              {busEnabled && <Suspense fallback={<p>Loading Busfinity…</p>}>
+                <BusPanel catalog={busCatalog.data} snapshot={bus?.data} route={busRoute} setRoute={setBusRoute}
+                  geometry={busGeometry?.data} stop={busStop} setStop={selectBusStop} failed={!!bus?.failed}
+                  catalogFailed={busCatalog.failed} retryCatalog={busCatalog.retry} />
+                {busGeometry?.failed && <p role="status">Bus route geometry could not be refreshed.</p>}
+              </Suspense>}
+            </section>
+            <details className="panel history-section" data-panel="plan" open={journeyOpen}
+              onToggle={event => setJourneyOpen(event.currentTarget.open)}>
               <summary>LastTrainfinity</summary>
               {journeyOpen && <Suspense fallback={<p>Loading journey planner…</p>}>
                 <JourneyPanel rail={failed ? undefined : snapshot ?? undefined} alerts={alerts} />
               </Suspense>}
             </details>
-            <AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} />
-            <details className="panel history-section ttl-section" onToggle={event => setTTLOpen(event.currentTarget.open)}>
+            <div className="sheet-group" data-panel="more"><AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} /></div>
+            <details className="panel history-section ttl-section" data-panel="more" onToggle={event => setTTLOpen(event.currentTarget.open)}>
               <summary>TTLfinity</summary>
               {ttlOpen && <Suspense fallback={<p>Loading alert lifecycle…</p>}><TTLPanel /></Suspense>}
             </details>
-            <details className="panel history-section" onToggle={event => setHistoryOpen(event.currentTarget.open)}>
+            <details className="panel history-section" data-panel="more" onToggle={event => setHistoryOpen(event.currentTarget.open)}>
               <summary>Historyfinity</summary>
               {historyOpen && <Suspense fallback={<p>Loading history…</p>}><HistoryPanel onPath={showRun} /></Suspense>}
             </details>
-            <section className="panel">
+            <section className="panel" data-panel="more">
               <fieldset className="motion-settings">
                 <legend>Motionfinity</legend>
                 <label><input type="radio" name="motion" checked={smooth} onChange={() => setSmooth(true)} /> Smooth movement</label>
                 <label><input type="radio" name="motion" checked={!smooth} onChange={() => setSmooth(false)} /> Raw reported positions</label>
               </fieldset>
-              {smooth && <p className="motion-key">Hollow train markers show estimated movement between reports.</p>}
+              {smooth && <p className="motion-key">Hollow vehicle markers show estimated movement between reports.</p>}
             </section>
-            <section className="panel legend">
+            <section className="panel legend" data-panel="more">
               <h2>Rail lines</h2>
               <p className="train-count">{snapshot ? trains.length + (trains.length === 1 ? ' train on map' : ' trains on map') : 'Awaiting train data'}</p>
               <ul>{railLines.map(line => (
@@ -195,6 +253,7 @@ export default function App() {
                 <input type="checkbox" checked={showAlertOverlay} onChange={event => setShowAlertOverlay(event.target.checked)} /> Show disruption overlay
               </label>
             </section>
+            </div>
           </aside>
         </div>
       </main>

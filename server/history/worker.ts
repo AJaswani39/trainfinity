@@ -4,6 +4,7 @@ import type { HistoryFilter } from './database.ts'
 import type { RailData } from '../../shared/rail.ts'
 import type { AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.ts'
 import type { LifecycleFilter } from '../../shared/lifecycle.ts'
+import type { BusVehicle } from '../../shared/bus.ts'
 
 export type HistoryCommand =
   | { kind: 'success'; at: number; data: RailData }
@@ -15,6 +16,7 @@ export type HistoryCommand =
   | { kind: 'stats' }
   | { kind: 'alert-lifecycle'; filter: LifecycleFilter }
   | { kind: 'alert-timeline'; incident: number; before?: number }
+  | { kind: 'bus-positions'; at: number; vehicles: BusVehicle[] }
 
 const database = new HistoryDatabase(workerData)
 database.start(Date.now())
@@ -31,6 +33,7 @@ parentPort?.on('message', ({ id, command }: { id?: number; command: HistoryComma
       case 'stats': result = database.stats(); break
       case 'alert-lifecycle': result = database.alertLifecycle(command.filter); break
       case 'alert-timeline': result = database.alertTimeline(command.incident, command.before); break
+      case 'bus-positions': database.recordBusPositions(command.at, command.vehicles); break
     }
     if (id !== undefined) parentPort?.postMessage({ id, result })
   } catch {

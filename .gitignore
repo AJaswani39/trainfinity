@@ -34,3 +34,4 @@ dist-ssr
 *.sqlite3-*
 *.db
 *.db-*
+__pycache__/

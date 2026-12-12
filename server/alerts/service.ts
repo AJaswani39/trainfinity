@@ -7,20 +7,14 @@ import type { HistoryService } from '../history/service.ts'
 import { reconcileDepartures, scheduledDepartures } from '../../src/departures.ts'
 import { alertFeedUrl, parseGtfsAlerts, parseGtfsTrips, parseWebsiteAlerts, tripFeedUrl, website } from './sources.ts'
 import { schedule, stationNames } from './trips.ts'
+import { officialBody } from './upstream.ts'
 
 type SourceLoaders = Record<AlertSource, () => Promise<RailAlert[]>>
 
-async function read(url: string, type: string) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(8_000), redirect: 'error',
-    headers: { Accept: type, 'User-Agent': 'Mozilla/5.0 (trainFinity rail alerts)' } })
-  if (!response.ok) throw Error('MARTA alert request failed')
-  return response
-}
-
 const loaders: SourceLoaders = {
-  'MARTA website': async () => parseWebsiteAlerts(await (await read(website, 'text/html')).text(), Date.now()),
-  'GTFS alerts': async () => parseGtfsAlerts(new Uint8Array(await (await read(alertFeedUrl, 'application/protocol-buffer')).arrayBuffer()), Date.now()),
-  'GTFS trip updates': async () => parseGtfsTrips(new Uint8Array(await (await read(tripFeedUrl, 'application/protocol-buffer')).arrayBuffer()), Date.now()),
+  'MARTA website': async () => parseWebsiteAlerts(new TextDecoder().decode(await officialBody(website, 'text/html')), Date.now()),
+  'GTFS alerts': async () => parseGtfsAlerts(new Uint8Array(await officialBody(alertFeedUrl, 'application/protocol-buffer')), Date.now()),
+  'GTFS trip updates': async () => parseGtfsTrips(new Uint8Array(await officialBody(tripFeedUrl, 'application/protocol-buffer')), Date.now()),
 }
 
 export function findConflicts(alerts: RailAlert[], rail: RailSnapshot | undefined, now: number) {
@@ -135,5 +129,5 @@ export function installAlertRoutes(app: Express, ttlMs: number, rail: () => Rail
     response.json(snapshot)
   })
 
-  return compare
+  return { compare, snapshot: () => snapshot }
 }

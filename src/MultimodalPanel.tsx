@@ -1,0 +1,166 @@
+import { useEffect, useMemo, useState } from 'react'
+import { atlantaZone } from '../shared/atlantaTime.ts'
+import type { MultimodalResult, TransitJourney, TransitLeg } from '../shared/bus.ts'
+import { railStations } from './railNetwork.ts'
+import { useBusCatalog, useBusResource } from './useBus.ts'
+import { isSmallString, isTransferBuffer, useDisplayPreference } from './useDisplayPreferences.ts'
+
+const time = new Intl.DateTimeFormat('en-US', {
+  timeZone: atlantaZone, weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+})
+const units = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+const minutes = (milliseconds: number) => units.format(milliseconds / 60_000)
+const labels = { scheduled: 'Scheduled', prediction: 'Predicted', 'delay estimate': 'Delay estimate' } as const
+const service = (leg: Pick<TransitLeg, 'mode' | 'route'>) => leg.mode === 'bus' ? 'Bus ' + leg.route : leg.route + ' Line'
+interface StopOption { id: string; name: string }
+
+function StopSearch({ label, value, options, onSelect }: {
+  label: string; value: string; options: StopOption[]; onSelect: (stop: string) => void
+}) {
+  const selected = options.find(option => option.id === value)
+  const [editing, setEditing] = useState(false)
+  const [query, setQuery] = useState('')
+  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  const matches = words.length ? options.filter(option => words.every(word =>
+    (option.name.toLowerCase() + ' ' + option.id).includes(word))).slice(0, 10) : []
+  return <div className="transit-stop-search">
+    <label>{label}<input type="search" value={editing ? query : selected?.name ?? ''}
+      placeholder="Search rail stations or bus stops" onChange={event => {
+        setEditing(true)
+        setQuery(event.target.value)
+        if (value) onSelect('')
+      }} /></label>
+    {editing && words.length > 0 && <ul aria-label={label + ' matches'}>
+      {matches.map(option => <li key={option.id}>
+        <button type="button" onClick={() => { onSelect(option.id); setEditing(false); setQuery('') }}>
+          {option.name} <span>{option.id.startsWith('rail/') ? 'Rail station' : 'Bus stop ' + option.id.slice(4)}</span>
+        </button>
+      </li>)}
+      {!matches.length && <li>No matching stop.</li>}
+    </ul>}
+  </div>
+}
+
+function Journey({ journey, buffer, name, final = false }: {
+  journey: TransitJourney; buffer: number; name: (id: string) => string; final?: boolean
+}) {
+  const legs = journey.legs
+  const margins = legs.map((leg, index) => {
+    if (!index) return undefined
+    const previous = legs[index - 1]
+    const cost = leg.walkMs + buffer * 60_000
+    const margin = leg.depart - previous.arrive - cost
+    const scheduledMargin = leg.scheduledDepart - previous.scheduledArrive - cost
+    return { margin, scheduledMargin, atRisk: scheduledMargin < 0 || margin < scheduledMargin && margin <= 5 * 60_000 }
+  })
+  const tight = margins.some(item => item && item.margin <= 2 * 60_000)
+  const atRisk = margins.some(item => item?.atRisk)
+  const realtime = legs.some(leg => leg.departureBasis !== 'scheduled' || leg.arrivalBasis !== 'scheduled')
+  return <article className="journey-card">
+    <div className="journey-badges">
+      {final && <strong>FINAL CONNECTION</strong>}
+      {final && (tight || atRisk) && <strong>DEATH GATE</strong>}
+      <strong>{atRisk ? 'AT RISK' : tight ? 'TIGHT' : 'SAFE'}</strong>
+    </div>
+    <p>{realtime ? 'Prediction-adjusted' : 'Scheduled'} boarding <time>{time.format(journey.depart)}</time></p>
+    <p>Arrival at {name(legs.at(-1)!.to)} <time>{time.format(journey.arrive)}</time></p>
+    <details open={final || undefined}><summary>Journey legs and transfers ({legs.length - 1})</summary>
+      <ol>{legs.map((leg, index) => <li key={leg.tripKey + '/' + index}>
+        {index > 0 && <p className="bus-transfer">
+          {leg.walkMs > 0 ? <>Walk from {name(legs[index - 1].to)} to {name(leg.from)} · estimated {minutes(leg.walkMs)} min. </> : 'Transfer at the same stop. '}
+          {minutes(margins[index]!.margin)} min above walking time and the {buffer} min buffer.
+          {margins[index]!.scheduledMargin !== margins[index]!.margin &&
+            ' Scheduled margin ' + minutes(margins[index]!.scheduledMargin) + ' min.'}
+        </p>}
+        <strong>{service(leg)}{leg.destination && ' toward ' + leg.destination}</strong>
+        <div>Board at {name(leg.from)} · <time>{time.format(leg.depart)}</time> · {labels[leg.departureBasis]}</div>
+        <div>Alight at {name(leg.to)} · <time>{time.format(leg.arrive)}</time> · {labels[leg.arrivalBasis]}</div>
+      </li>)}</ol>
+    </details>
+  </article>
+}
+
+export default function MultimodalPanel() {
+  const catalog = useBusCatalog(true)
+  const options = useMemo(() => [
+    ...railStations.map(station => ({ id: 'rail/' + station.id, name: station.name })),
+    ...Object.entries(catalog.data?.stops ?? {}).map(([id, stop]) => ({ id: 'bus/' + id, name: stop[0] })),
+  ], [catalog.data])
+  const names = useMemo(() => new Map(options.map(option => [option.id, option.name])), [options])
+  const name = (id: string) => names.get(id) ?? id
+  const [origin, setOrigin] = useDisplayPreference('multimodal-origin', '', isSmallString)
+  const [destination, setDestination] = useDisplayPreference('multimodal-destination', '', isSmallString)
+  const [buffer, setBuffer] = useDisplayPreference('multimodal-buffer', 5, isTransferBuffer)
+  const [limit, setLimit] = useState(5)
+  const [swap, setSwap] = useState(0)
+  const [now, setNow] = useState(Date.now)
+  const path = origin && destination && origin !== destination
+    ? '/api/bus/journeys?' + new URLSearchParams({ origin, destination, buffer: String(buffer) }) : null
+  const plan = useBusResource<MultimodalResult>(path, 35_000)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const remaining = plan?.data?.journeys.filter(journey => journey.depart > now) ?? []
+  const final = remaining.at(-1)
+  const finalBus = final?.legs.findLast(leg => leg.mode === 'bus')
+  const departures = plan?.data?.laterBoardings.filter(boarding => boarding.depart > now) ?? []
+  const later = final ? departures.filter(boarding => boarding.depart > final.depart) : departures
+  const failures = plan?.data?.failures.filter(failure => failure.depart > now) ?? []
+  const seconds = Math.max(0, Math.ceil(((final?.depart ?? now) - now) / 1000))
+  const countdown = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(value => String(value).padStart(2, '0')).join(':')
+  return <div className="journey-panel">
+    <div className="journey-controls">
+      <StopSearch key={'origin/' + swap} label="Journey origin" value={origin} options={options} onSelect={id => { setOrigin(id); setLimit(5) }} />
+      <button type="button" className="board-button" disabled={!origin || !destination} onClick={() => {
+        setOrigin(destination); setDestination(origin); setSwap(value => value + 1); setLimit(5)
+      }}>Reverse journey</button>
+      <StopSearch key={'destination/' + swap} label="Journey destination" value={destination} options={options}
+        onSelect={id => { setDestination(id); setLimit(5) }} />
+      <label>Minimum transfer buffer<select value={buffer} onChange={event => { setBuffer(Number(event.target.value)); setLimit(5) }}>
+        {Array.from({ length: 30 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} min</option>)}
+      </select></label>
+    </div>
+    {catalog.failed && <p>Bus stops unavailable. <button type="button" onClick={catalog.retry}>Retry</button></p>}
+    {origin && origin === destination && <p>Choose two different stops.</p>}
+    {path && !plan && <p role="status">Calculating complete journeys…</p>}
+    {plan?.failed && <p role="status"><strong>UNVERIFIED</strong> · Journey refresh failed. {plan.data && 'Showing the last calculation.'}</p>}
+    {plan?.data && (plan.data.covered ? <>
+      <p>Atlanta service night {plan.data.serviceDate} · through {time.format(plan.data.cutoff)}</p>
+      <p>{plan.data.railPredictionsFresh ? 'Rail arrival feed available.' : 'Rail live arrivals unavailable.'}
+        {' '}{plan.data.predictionsFresh ? 'Bus trip updates available.' : 'Bus live updates unavailable.'}
+        {' '}Unmatched times use GTFS schedules.</p>
+      {(!plan.data.alertsFresh || plan.data.alerts.length > 0) && <p><strong>UNVERIFIED</strong> ·
+        {plan.data.alerts.length ? ' Official notices may affect this route.' : ' Alert coverage is incomplete.'}</p>}
+      {!!plan.data.alerts.length && <ul>{plan.data.alerts.map(alert => <li key={alert.id}>
+        <a href={alert.url} target="_blank" rel="noreferrer">{alert.text}</a>
+      </li>)}</ul>}
+      {final ? <>
+        <p>{remaining.length} viable first departures to {name(destination)}.</p>
+        <p>Time until destination Cosmic Silence <span className="journey-countdown">{countdown}</span></p>
+        {finalBus && <p><strong>Last bus on the final journey:</strong> {service(finalBus)} from {name(finalBus.from)} at {time.format(finalBus.depart)}.</p>}
+        <Journey journey={final} buffer={buffer} name={name} final />
+        {remaining.length > 1 && <details><summary>Alternative journeys ({remaining.length - 1})</summary>
+          {remaining.slice(0, -1).slice(-limit).map(journey => <Journey key={journey.legs[0].tripKey} journey={journey} buffer={buffer} name={name} />)}
+          {remaining.length - 1 > limit && <button type="button" onClick={() => setLimit(value => value + 5)}>More alternatives</button>}
+        </details>}
+      </> : <p><strong>{later.length ? 'STRANDFINITY' : 'COSMIC SILENCE'}</strong> ·
+        {later.length ? ' Vehicles can still be boarded, but the remaining departures cannot complete this journey.'
+          : ' No boardable departures remain at this origin in the current service night.'}</p>}
+      {final && later.length > 0 && <p><strong>STRANDFINITY</strong> · Later departures cannot reach the selected destination.</p>}
+      {!!failures.length && <details open={!final || undefined}><summary>Unavailable connections ({failures.length})</summary>
+        <ul className="journey-failures">{failures.map(failure => <li key={failure.tripKey}>
+          <strong>CONNECTION LOST</strong> · {service(failure)} at {time.format(failure.depart)}
+          <div>{failure.reason === 'missed' && failure.connection
+            ? <>Needs {service(failure.connection)} at {name(failure.connection.from)} by {time.format(failure.connection.depart)}.
+              Walking and the buffer leave a deficit of {minutes(failure.deficitMs ?? 0)} min.</>
+            : failure.reason === 'canceled' || failure.reason === 'skipped'
+              ? <>MARTA reports {failure.reason === 'canceled' ? 'a cancellation' : 'a skipped stop'} at {name(failure.station ?? origin)}.</>
+              : <>No onward trip reaches {name(destination)} from this departure.</>}</div>
+        </li>)}</ul>
+      </details>}
+      <p>Walking times estimate distance between nearby stops. Allow for crossings and platform access. Connections can leave without waiting.</p>
+    </> : <p><strong>UNVERIFIED</strong> · Published schedules do not cover this service night.</p>)}
+  </div>
+}

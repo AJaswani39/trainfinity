@@ -43,14 +43,15 @@ export class TrainMotion {
   private transitions = new Map<string, Transition>()
   private frame: number | undefined
 
-  update(marker: Marker, train: Train, smoothing: boolean, color: string) {
+  update(marker: Marker, train: Pick<Train, 'id' | 'latitude' | 'longitude' | 'line' | 'direction'>, smoothing: boolean,
+    color: string, busBearing?: { degrees: number | null }) {
     const previous = this.reports.get(train.id)
     const reported = latLng(train.latitude, train.longitude)
     const changed = !!previous && !samePosition(previous.reported, reported)
     const nearby = changed && previous.reported.distanceTo(reported) <= maxDistanceMetres
-    const heading = nearby ? bearing(previous.reported, reported)
+    const heading = busBearing?.degrees ?? (nearby ? bearing(previous.reported, reported)
       : !changed && previous?.direction === train.direction ? previous.heading
-      : cardinalHeadings.get(train.direction)
+      : cardinalHeadings.get(train.direction))
     this.reports.set(train.id, { reported, line: train.line, direction: train.direction, heading, smoothing })
 
     const element = marker.getElement()
@@ -64,7 +65,7 @@ export class TrainMotion {
     const from = marker.getLatLng()
     if (smoothing && previous?.smoothing && nearby && !samePosition(from, reported)
       && from.distanceTo(reported) <= maxDistanceMetres) {
-      const route = previous.line === train.line && samePosition(from, previous.reported)
+      const route = !busBearing && previous.line === train.line && samePosition(from, previous.reported)
         ? matchRailPath(train.line, [from.lat, from.lng], [reported.lat, reported.lng])
         : undefined
       this.transitions.set(train.id, { marker, from, to: reported, startedAt: performance.now(), route })

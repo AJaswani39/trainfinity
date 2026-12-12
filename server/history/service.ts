@@ -7,9 +7,10 @@ export class HistoryService {
   private unavailable = false
   private pending = new Map<number, { resolve: (value: unknown) => void; reject: (reason: Error) => void }>()
 
-  constructor(path: string, retentionDays: number, gapAfter: number, alertGapAfter?: number, alertRenewalWindow?: number) {
+  constructor(path: string, retentionDays: number, gapAfter: number, alertGapAfter?: number, alertRenewalWindow?: number,
+    storageBudgetBytes?: number) {
     this.worker = new Worker(new URL('./worker.mjs', import.meta.url), {
-      workerData: { path, retentionDays, gapAfter, alertGapAfter, alertRenewalWindow }, execArgv: [],
+      workerData: { path, retentionDays, gapAfter, alertGapAfter, alertRenewalWindow, storageBudgetBytes }, execArgv: [],
     })
     this.worker.on('message', ({ id, failed, result }: { id?: number; failed?: boolean; result?: unknown }) => {
       if (id === undefined) {
@@ -34,7 +35,7 @@ export class HistoryService {
     this.pending.clear()
   }
 
-  record(command: Extract<HistoryCommand, { kind: 'success' | 'failure' | 'alerts' | 'alert-conflicts' }>) {
+  record(command: Extract<HistoryCommand, { kind: 'success' | 'failure' | 'alerts' | 'alert-conflicts' | 'bus-positions' }>) {
     if (!this.unavailable) this.worker.postMessage({ command })
   }
 

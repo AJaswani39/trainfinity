@@ -61,7 +61,9 @@ export const RailNetwork = memo(function RailNetwork({ visible, showStations, sh
       </Pane>
       <div className="leaflet-bottom leaflet-left">
         <button className="leaflet-control recenter" title="Fit rail network" aria-label="Fit rail network"
-          onClick={() => map.fitBounds(networkBounds, { padding: [24, 24] })}><Maximize size={18} /></button>
+          onClick={() => map.fitBounds([
+            [networkBounds.getSouth(), networkBounds.getWest()], [networkBounds.getNorth(), networkBounds.getEast()],
+          ], { padding: [24, 24] })}><Maximize size={18} /></button>
       </div>
     </>
   )

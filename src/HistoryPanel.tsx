@@ -5,6 +5,7 @@ import { stationKey } from '../shared/stationNames.ts'
 import type { HistoryEvent, HistoryPage, HistoryStats } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { AlertDetails } from './AlertsPanel.tsx'
+import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
@@ -17,6 +18,12 @@ interface Filters {
   line: string
   destination: string
   date: string
+}
+
+function isFilters(value: unknown): value is Filters {
+  if (!value || typeof value !== 'object') return false
+  const record = value as Record<string, unknown>
+  return ['station', 'line', 'destination', 'date'].every(key => isSmallString(record[key]))
 }
 
 function search(filters: Filters) {
@@ -121,6 +128,7 @@ function HistoryOverview() {
       <p>{(stats.bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 0 })} KB on disk · {stats.retentionDays}-day retention</p>
       <p>{stats.departures.toLocaleString()} departure records · {stats.events.toLocaleString()} events</p>
       <p>{stats.positions.toLocaleString()} position observations across {stats.runs.toLocaleString()} train runs</p>
+      <p>{stats.busPositions.toLocaleString()} bus position observations</p>
       {stats.since !== null && <p>Earliest retained event <Time at={stats.since} /></p>}
       <details open={stats.gaps.some(gap => gap.end === null) || undefined}>
         <summary>Monitoring gaps ({stats.gaps.length}{stats.gaps.length === 100 ? '+' : ''})</summary>
@@ -136,8 +144,8 @@ function HistoryOverview() {
 
 export default memo(function HistoryPanel({ station, onPath }: { station?: string; onPath: (runId: number) => void }) {
   const initial = { station: station ?? '', line: '', destination: '', date: '' }
-  const [draft, setDraft] = useState<Filters>(initial)
-  const [filters, setFilters] = useState<Filters>(initial)
+  const [filters, setFilters] = useDisplayPreference('history/' + (station ?? 'all'), initial, isFilters)
+  const [draft, setDraft] = useState<Filters>(filters)
   const [events, setEvents] = useState<HistoryEvent[]>([])
   const [next, setNext] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)

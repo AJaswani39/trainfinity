@@ -15,7 +15,7 @@ const feedBase = 'https://gtfs-rt.itsmarta.com/TMGTFSRealTimeWebService/'
 export const alertFeedUrl = feedBase + 'alert/alerts.pb'
 export const tripFeedUrl = feedBase + 'tripupdate/tripupdates.pb'
 
-function officialLink(value?: string) {
+export function officialLink(value?: string) {
   if (!value) return serviceUpdates
   try {
     const url = new URL(value, website)
@@ -108,7 +108,7 @@ function classifyText(text: string): AlertCategory {
 const severityFor = (category: AlertCategory): AlertSeverity => category === 'cancellation' || category === 'station closure'
   ? 'severe' : category === 'delay' || category === 'skipped stop' ? 'warning' : 'info'
 
-function* walk(root: DefaultTreeAdapterTypes.Node) {
+export function* walk(root: DefaultTreeAdapterTypes.Node) {
   const stack = [root]
   while (stack.length) {
     const node = stack.pop()!
@@ -119,7 +119,7 @@ function* walk(root: DefaultTreeAdapterTypes.Node) {
   }
 }
 
-function attribute(node: DefaultTreeAdapterTypes.Node, name: string) {
+export function attribute(node: DefaultTreeAdapterTypes.Node, name: string) {
   return 'attrs' in node ? node.attrs.find(attr => attr.name === name)?.value : undefined
 }
 
@@ -127,35 +127,42 @@ function hasClass(node: DefaultTreeAdapterTypes.Node, name: string) {
   return attribute(node, 'class')?.split(/\s+/).includes(name)
 }
 
-function textContent(node: DefaultTreeAdapterTypes.Node) {
+export function textContent(node: DefaultTreeAdapterTypes.Node) {
   return [...walk(node)].map(part => 'value' in part && part.nodeName === '#text' ? part.value : '').join('')
     .replace(/\s+/g, ' ').trim()
 }
 
-export function parseWebsiteAlerts(html: string, now: number): RailAlert[] {
-  const markers = [...walk(parse(html))].filter(node => hasClass(node, 'mini-service-updates__trigger-label--train'))
-  if (markers.length !== 1) throw new Error('MARTA train alert section missing')
+export function websiteAlertRows(html: string, mode: 'train' | 'bus') {
+  const markers = [...walk(parse(html))].filter(node => hasClass(node, 'mini-service-updates__trigger-label--' + mode))
+  if (markers.length !== 1) throw new Error('MARTA ' + mode + ' alert section missing')
   let rail: DefaultTreeAdapterTypes.Node | null = markers[0]
   while (rail && !hasClass(rail, 'mini-service-updates__item')) rail = 'parentNode' in rail ? rail.parentNode : null
   if (!rail) throw new Error('MARTA train alert listing missing')
   const contents = [...walk(rail)]
   const rows = contents.filter(node => node.nodeName === 'li' && hasClass(node, 'mini-service-updates__alert'))
   const count = contents.find(node => hasClass(node, 'mini-service-updates__alert-number'))
-  if (!rows.length && !/no (?:service advisories|train alerts)/i.test(textContent(rail))
+  if (!rows.length && !/no (?:service advisories|train alerts|bus alerts)/i.test(textContent(rail))
     && (!count || textContent(count) !== '0')) {
-    throw new Error('MARTA train alert listing could not be validated')
+    throw new Error('MARTA ' + mode + ' alert listing could not be validated')
   }
-  const parsed = rows.map(row => {
+  return rows.flatMap(row => {
     const descriptions = [...walk(row)].filter(node => hasClass(node, 'mini-service-updates__alert-description'))
     const details = descriptions[0]
     const text = details ? textContent(details) : ''
-    if (!text) throw new Error('MARTA train notice text missing')
+    if (!text && /no (?:service advisories|bus alerts|train alerts)/i.test(textContent(row))) return []
+    if (!text) throw new Error('MARTA ' + mode + ' notice text missing')
     const expiry = descriptions.map(textContent).find(value => /^Expire at:/i.test(value))
-    const listingExpiresAt = (expiry && parseMartaEvent(expiry.replace(/^Expire at:\s*/i, ''), now)) || null
     const anchor = details && [...walk(details)].find(node => node.nodeName === 'a' && !!attribute(node, 'href'))
     const link = (anchor && attribute(anchor, 'href'))
       ?? text.match(/\b(?:www\.)?itsmarta\.com\/[a-z0-9._/-]+/i)?.[0]
     const url = officialLink(link?.startsWith('http') || link?.startsWith('/') ? link : link && 'https://' + link.replace(/\.$/, ''))
+    return { text, expiry, url }
+  })
+}
+
+export function parseWebsiteAlerts(html: string, now: number): RailAlert[] {
+  const parsed = websiteAlertRows(html, 'train').map(({ text, expiry, url }) => {
+    const listingExpiresAt = (expiry && parseMartaEvent(expiry.replace(/^Expire at:\s*/i, ''), now)) || null
     const category = classifyText(text)
     const serviceText = text.split(/\bbus (?:shuttle|bridge)\b/i)[0]
     const stations = mentions(serviceText)
@@ -196,7 +203,7 @@ export function parseWebsiteAlerts(html: string, now: number): RailAlert[] {
     ? { ...alert, id: alert.id + '/' + identity(alert.text) } : alert)
 }
 
-function english(text?: transit_realtime.ITranslatedString | null) {
+export function english(text?: transit_realtime.ITranslatedString | null) {
   const choices = text?.translation ?? []
   return (choices.find(item => item.language?.toLowerCase().startsWith('en')) ?? choices[0])?.text ?? ''
 }

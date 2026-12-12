@@ -44,6 +44,7 @@ export interface HistoryStats {
   departures: number
   events: number
   positions: number
+  busPositions: number
   runs: number
   retentionDays: number
   since: number | null

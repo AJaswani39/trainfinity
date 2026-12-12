@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Crosshair, X } from 'lucide-react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { directionNames, stationKey } from '../shared/stationNames.ts'
+import { isBoolean, isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import type { RailSnapshot } from '../shared/rail.ts'
 import { alertStatus, exactAlertCall, warnsAt } from '../shared/alerts.ts'
 import type { AlertSnapshot } from '../shared/alerts.ts'
@@ -56,14 +57,12 @@ interface BoardProps {
 export default function DepartureBoard({ station, snapshot, failed, alerts, onClose, onLocate, onPath }: BoardProps) {
   const [schedule, setSchedule] = useState<RailSchedule | null>(null)
   const [scheduleFailed, setScheduleFailed] = useState(false)
-  const [lineFilter, setLineFilter] = useState('')
-  const [history, setHistory] = useState(false)
+  const [lineFilter, setLineFilter] = useDisplayPreference('departure-line/' + station.id, '', isSmallString)
+  const [history, setHistory] = useDisplayPreference('departure-history/' + station.id, false, isBoolean)
   const [now, setNow] = useState(Date.now)
-  const board = useRef<HTMLElement>(null)
   const feedStale = failed || snapshot?.status === 'stale'
 
   useEffect(() => {
-    if (window.matchMedia('(max-width: 720px)').matches) board.current?.scrollIntoView({ block: 'nearest' })
     let mounted = true
     void loadSchedule().then(data => { if (mounted) setSchedule(data) }, () => { if (mounted) setScheduleFailed(true) })
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -93,7 +92,7 @@ export default function DepartureBoard({ station, snapshot, failed, alerts, onCl
   }
 
   return (
-    <section ref={board} className="panel departure-board" aria-labelledby="departure-title">
+    <section className="panel departure-board" aria-labelledby="departure-title">
       <div className="departure-heading">
         <div><h2 id="departure-title">Departures</h2><p>{station.name}</p></div>
         <button type="button" className="board-button" aria-label="Close departure board" onClick={onClose}><X size={18} /></button>

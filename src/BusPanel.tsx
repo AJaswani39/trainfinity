@@ -1,0 +1,93 @@
+import { useEffect, useState } from 'react'
+import type { BusBoard, BusCatalog, BusGeometry, BusSnapshot } from '../shared/bus.ts'
+import { atlantaZone } from '../shared/atlantaTime.ts'
+import { useBusResource } from './useBus.ts'
+import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
+
+const time = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+const routesCollator = new Intl.Collator('en', { numeric: true })
+
+function StopBoard({ id, catalog, close }: { id: string; catalog: BusCatalog; close: () => void }) {
+  const board = useBusResource<BusBoard>('/api/bus/stops/' + encodeURIComponent(id), 30_000)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(interval)
+  }, [])
+  const stop = catalog.stops[id]
+  if (!stop) return null
+  const departures = board?.data?.departures.filter(row => row.expected >= now) ?? []
+  return <section aria-label="Bus departures" className="bus-board">
+    <div className="bus-board-heading"><h3>{stop[0]}</h3><button type="button" onClick={close}>Close board</button></div>
+    {board?.failed ? <p role="status">Refresh failed. {board.data && 'Showing the last board.'}</p>
+      : !board && <p role="status">Loading bus departures…</p>}
+    {board?.data && <>
+      <p>{board.data.predictions.fresh && !board.failed
+        ? 'Trip-update feed refreshed at ' + (board.data.predictions.at ? time.format(board.data.predictions.at) : 'an unknown time') + '.'
+        : 'Live predictions unavailable. Published times are shown where available.'}</p>
+      {!board.data.covered && <p>Published schedules do not cover this service day.</p>}
+      {board.data.covered && !departures.length && <p>No departures listed in the next two hours.</p>}
+      {!!board.data.alerts.length && <details><summary>Official notices ({board.data.alerts.length})</summary>
+        <ul>{board.data.alerts.map(alert => <li key={alert.id}><a href={alert.url} target="_blank" rel="noreferrer">{alert.text}</a></li>)}</ul>
+      </details>}
+      <ul className="bus-departures">{departures.map(row => <li key={row.id}>
+        <strong>{row.status ? <s>{row.route} · {row.destination || 'Destination unavailable'}</s>
+          : row.route + ' · ' + (row.destination || 'Destination unavailable')}</strong>
+        <span>{row.status ? (row.status === 'canceled' ? 'CANCELLED' : 'SKIPPED STOP')
+          : time.format(row.expected) + ' · ' + (row.basis === 'prediction' ? 'Predicted'
+            : row.basis === 'delay estimate' ? 'Delay estimate' : 'Scheduled') + ' · ' + Math.ceil((row.expected - now) / 60_000) + ' min'}</span>
+        {(row.status || row.basis !== 'scheduled') && <span>Published {time.format(row.scheduled)}</span>}
+      </li>)}</ul>
+    </>}
+  </section>
+}
+
+export default function BusPanel({ catalog, snapshot, route, setRoute, geometry, stop, setStop, failed, catalogFailed, retryCatalog }: {
+  catalog?: BusCatalog; snapshot?: BusSnapshot; route: string; setRoute: (id: string) => void;
+  geometry?: BusGeometry; stop: string; setStop: (id: string) => void; failed: boolean;
+  catalogFailed: boolean; retryCatalog: () => void
+}) {
+  const [search, setSearch] = useDisplayPreference('bus-search', '', isSmallString)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const query = search.trim().toLowerCase()
+  const routes = Object.entries(catalog?.routes ?? {}).sort((a, b) => routesCollator.compare(a[1][0], b[1][0]))
+  const available = routes.filter(([id, [number, name]]) => id === route ||
+    !query || number.toLowerCase().includes(query) || name.toLowerCase().includes(query))
+  const mapBuses = snapshot?.vehicles.filter(vehicle => !route || vehicle.routeId === route).length
+  const notices = snapshot?.alerts.filter(alert => (!route || !alert.routes.length || alert.routes.includes(route))
+    && (alert.endsAt ?? Infinity) > now) ?? []
+  return <div className="bus-panel">
+    <div className="bus-panel-controls">
+    <p role="status">
+      {snapshot?.positions.at ? <>{snapshot.positions.fresh && !failed ? 'Vehicle feed current' : 'Vehicle feed stale'} · {mapBuses} reported
+        <br />Last feed update {time.format(snapshot.positions.at)}</>
+        : failed || snapshot ? 'Vehicle positions unavailable.' : 'Loading bus positions…'}
+    </p>
+    {catalogFailed && <p>Bus routes and stops unavailable. <button type="button" onClick={retryCatalog}>Retry</button></p>}
+    <div className="journey-controls">
+      <label>Search bus routes<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Route number or name" /></label>
+      <label>Bus route<select value={route} onChange={event => { setRoute(event.target.value); setStop('') }}>
+        <option value="">All routes</option>{available.map(([id, [number, name]]) => <option key={id} value={id}>{number} · {name}</option>)}
+      </select></label>
+      {route && geometry && catalog && <label>Bus stop on route<select value={stop} onChange={event => setStop(event.target.value)}>
+        <option value="">Choose a stop</option>{[...geometry.stops].sort((a, b) => (catalog.stops[a]?.[0] ?? '').localeCompare(catalog.stops[b]?.[0] ?? ''))
+          .map(id => <option key={id} value={id}>{catalog.stops[id]?.[0] ?? id}</option>)}
+      </select></label>}
+    </div>
+    {catalog && !available.length && <p>No routes match that search.</p>}
+    {snapshot && <details className="bus-notices">
+      <summary>MARTA bus service alerts ({notices.length})</summary>
+      {(failed || !snapshot.websiteAlerts.fresh || !snapshot.gtfsAlerts.fresh) && <p>Some alert sources could not be refreshed.</p>}
+      {!notices.length && snapshot.websiteAlerts.fresh && snapshot.gtfsAlerts.fresh && !failed &&
+        <p>No matching notices in the latest feeds.</p>}
+      <ul>{notices.map(alert => <li key={alert.id}><a href={alert.url} target="_blank" rel="noreferrer">{alert.text}</a></li>)}</ul>
+      <a href="https://itsmarta.com/bus-reroutes.aspx" target="_blank" rel="noreferrer">MARTA bus reroutes and delays</a>
+    </details>}
+    </div>
+    {stop && catalog && <StopBoard key={stop} id={stop} catalog={catalog} close={() => setStop('')} />}
+  </div>
+}

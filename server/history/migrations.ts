@@ -89,6 +89,12 @@ const migrations = [
   ) STRICT;
   CREATE UNIQUE INDEX lifecycle_open_gap ON lifecycle_gaps(source) WHERE end IS NULL;
   CREATE INDEX lifecycle_gap_retention ON lifecycle_gaps(end);`,
+  `CREATE TABLE bus_positions (
+    id INTEGER PRIMARY KEY, vehicle_id TEXT NOT NULL, observed_at INTEGER NOT NULL, route_id TEXT, trip_id TEXT,
+    service_date TEXT, latitude REAL NOT NULL, longitude REAL NOT NULL,
+    UNIQUE(vehicle_id, observed_at)
+  ) STRICT;
+  CREATE INDEX bus_position_retention ON bus_positions(observed_at,id);`,
 ]
 
 export function migrate(db: DatabaseSync) {

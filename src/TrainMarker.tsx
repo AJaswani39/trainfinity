@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { divIcon } from 'leaflet'
 import type { Marker as LeafletMarker } from 'leaflet'
 import { Marker, Popup, useMap } from 'react-leaflet'
@@ -24,7 +24,7 @@ interface TrainMarkerProps {
   onHistory: (id: string) => void
 }
 
-export function TrainMarker({ train, motion, smoothing, color, onSelect, locateRequest, onLocated, onHistory }: TrainMarkerProps) {
+export const TrainMarker = memo(function TrainMarker({ train, motion, smoothing, color, onSelect, locateRequest, onLocated, onHistory }: TrainMarkerProps) {
   const marker = useRef<LeafletMarker>(null)
   const map = useMap()
   const [initialPosition] = useState<[number, number]>(() => [train.latitude, train.longitude])
@@ -51,7 +51,7 @@ export function TrainMarker({ train, motion, smoothing, color, onSelect, locateR
 
   useEffect(() => {
     if (!locateRequest || !marker.current) return
-    map.getContainer().scrollIntoView({ block: 'nearest' })
+    map.getContainer().scrollIntoView({ block: 'nearest', inline: 'nearest' })
     map.setView(marker.current.getLatLng(), Math.max(14, map.getZoom()))
     marker.current.openPopup()
     onLocated(locateRequest)
@@ -67,4 +67,4 @@ export function TrainMarker({ train, motion, smoothing, color, onSelect, locateR
       </Popup>
     </Marker>
   )
-}
+})
