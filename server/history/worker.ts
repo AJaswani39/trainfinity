@@ -2,10 +2,13 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { HistoryDatabase } from './database.ts'
 import type { HistoryFilter } from './database.ts'
 import type { RailData } from '../../shared/rail.ts'
+import type { AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.ts'
 
 export type HistoryCommand =
   | { kind: 'success'; at: number; data: RailData }
   | { kind: 'failure'; at: number }
+  | { kind: 'alerts'; at: number; sources: Partial<Record<AlertSource, RailAlert[] | null>> }
+  | { kind: 'alert-conflicts'; at: number; conflicts: AlertConflict[] }
   | { kind: 'history'; filter: HistoryFilter; limit: number; ascending?: boolean }
   | { kind: 'path'; trainId: string; runId?: number; before?: number }
   | { kind: 'stats' }
@@ -18,6 +21,8 @@ parentPort?.on('message', ({ id, command }: { id?: number; command: HistoryComma
     switch (command.kind) {
       case 'success': database.success(command.at, command.data); break
       case 'failure': database.failure(command.at); break
+      case 'alerts': database.recordAlerts(command.at, command.sources); break
+      case 'alert-conflicts': database.recordAlertConflicts(command.at, command.conflicts); break
       case 'history': result = database.history(command.filter, command.limit, command.ascending); break
       case 'path': result = database.trainPath(command.trainId, command.runId, command.before); break
       case 'stats': result = database.stats(); break

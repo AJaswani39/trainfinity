@@ -5,6 +5,8 @@ import type { SQLInputValue } from 'node:sqlite'
 import { dayMs } from '../../shared/atlantaTime.ts'
 import { historyServiceDate } from '../../shared/historyDate.ts'
 import { stationKey } from '../../shared/stationNames.ts'
+import { alertSources, alertStatus } from '../../shared/alerts.ts'
+import type { AlertCall, AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.ts'
 import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, TrainPath, TrainRun } from '../../shared/history.ts'
 import type { RailArrival, RailData, Train } from '../../shared/rail.ts'
 import { railStations } from '../../src/railNetwork.ts'
@@ -75,7 +77,8 @@ const sameTrain = (run: Context, data: Pick<Train, 'line' | 'direction' | 'desti
 const eventSelect = `SELECT e.id, e.departure_id departureId, e.run_id runId, e.kind, e.certainty, e.source,
   e.at, e.target_at targetAt, e.previous_at previousAt, e.delay, e.previous_delay previousDelay,
   e.station, e.train_id trainId, e.service_date serviceDate, e.line, e.direction, e.destination,
-  COALESCE(d.first_seen, r.first_seen, e.at) firstSeen, COALESCE(d.last_seen, r.last_seen, e.at) lastSeen
+  COALESCE(d.first_seen, r.first_seen, e.at) firstSeen, COALESCE(d.last_seen, r.last_seen, e.at) lastSeen,
+  e.alert_data alertJson
   FROM events e LEFT JOIN departures d ON d.id = e.departure_id LEFT JOIN train_runs r ON r.id = e.run_id`
 
 export class HistoryDatabase {
@@ -364,6 +367,83 @@ export class HistoryDatabase {
       delay: row.delay, source: 'Monitor', certainty: 'inferred' })
   }
 
+  private alertEvent(kind: HistoryKind, at: number, alert: RailAlert, call?: AlertCall, conflict?: AlertConflict) {
+    const evidence = call ? { ...alert, calls: [call] } : alert
+    const key = call && JSON.stringify([kind, kind === 'Prediction-alert conflict' ? alert.id : '',
+      call.tripId, call.serviceDate, call.station, call.scheduledDeparture])
+    this.run(`INSERT OR IGNORE INTO events(kind,certainty,source,at,target_at,previous_at,station,train_id,service_date,
+      line,direction,destination,alert_data,alert_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    kind, conflict ? 'inferred' : 'observed', conflict ? 'Monitor' : 'MARTA', at,
+    call?.scheduledDeparture ?? null, conflict?.predictionAt ?? null,
+    call?.station ?? (alert.stations.length === 1 ? alert.stations[0] : null), conflict?.trainId ?? null,
+    call?.serviceDate ?? historyServiceDate(at), call?.line ?? alert.lines.join(', '), call?.direction ?? '',
+    call?.destination ?? '', JSON.stringify(evidence), key ?? null)
+  }
+
+  recordAlerts(at: number, samples: Partial<Record<AlertSource, RailAlert[] | null>>) {
+    this.batch(() => {
+      if (this.anotherMonitorOwnsLease(this.monitor(), at)) return
+      for (const source of alertSources) {
+        const alerts = samples[source]
+        if (alerts === undefined) continue
+        const latest = this.one<{ last_sample: number }>('SELECT last_sample FROM alert_monitors WHERE source=?', source)
+        if (latest && latest.last_sample >= at) continue
+        this.run(`INSERT INTO alert_monitors(source,last_sample) VALUES(?,?)
+          ON CONFLICT(source) DO UPDATE SET last_sample=excluded.last_sample`, source, at)
+        if (alerts === null) {
+          this.run('UPDATE service_alerts SET misses=0 WHERE source=? AND active=1 AND misses>0', source)
+          continue
+        }
+        const known = new Map(this.all<{ id: string; document: string; misses: number; active: number }>(
+          'SELECT id,document,misses,active FROM service_alerts WHERE source=?', source).map(row => [row.id, row]))
+        for (const alert of alerts) {
+          if (alert.source !== source) continue
+          const previous = known.get(alert.id)
+          known.delete(alert.id)
+          const document = JSON.stringify(alert)
+          if (!previous || !previous.active) this.alertEvent('Alert observed', at, alert)
+          else if (previous.document !== document
+            && JSON.stringify({ ...JSON.parse(previous.document), publishedAt: null }) !== JSON.stringify({ ...alert, publishedAt: null })) {
+            this.alertEvent('Alert modified', at, alert)
+          }
+          this.run(`INSERT INTO service_alerts(id,source,document,first_seen,last_seen) VALUES(?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET document=excluded.document,last_seen=excluded.last_seen,active=1,misses=0`,
+          alert.id, source, document, at, at)
+          for (const call of alert.calls) {
+            if (call.kind === 'cancellation' && alertStatus(alert, call.scheduledDeparture) === 'active') {
+              this.alertEvent('Confirmed cancellation', at, alert, call)
+            }
+          }
+        }
+        for (const row of known.values()) {
+          if (!row.active) continue
+          const alert = JSON.parse(row.document) as RailAlert
+          const status = alertStatus(alert, at)
+          if (status === 'expired') {
+            this.run('UPDATE service_alerts SET active=0 WHERE id=?', row.id)
+          } else if (alert.listingExpiresAt === null || alert.listingExpiresAt > at) {
+            if (row.misses >= 1) {
+              this.run('UPDATE service_alerts SET active=0 WHERE id=?', row.id)
+              this.alertEvent('Alert withdrawn', at, alert)
+            } else this.run('UPDATE service_alerts SET misses=misses+1 WHERE id=?', row.id)
+          }
+        }
+      }
+      this.prune(at)
+    })
+  }
+
+  recordAlertConflicts(at: number, conflicts: AlertConflict[]) {
+    this.batch(() => {
+      if (this.anotherMonitorOwnsLease(this.monitor(), at)) return
+      for (const conflict of conflicts) {
+        const item = this.one<{ document: string }>('SELECT document FROM service_alerts WHERE id=? AND active=1', conflict.alertId)
+        if (!item) continue
+        this.alertEvent('Prediction-alert conflict', at, JSON.parse(item.document) as RailAlert, conflict.call, conflict)
+      }
+    })
+  }
+
   private prune(at: number) {
     if (at < this.nextPrune) return
     const cutoff = at - this.settings.retentionDays * dayMs
@@ -372,6 +452,7 @@ export class HistoryDatabase {
     this.run('DELETE FROM positions WHERE at < ?', cutoff)
     this.run('DELETE FROM train_runs WHERE last_seen < ? AND NOT EXISTS (SELECT 1 FROM events WHERE run_id=train_runs.id)', cutoff)
     this.run('DELETE FROM gaps WHERE end < ?', cutoff)
+    this.run('DELETE FROM service_alerts WHERE last_seen < ?', cutoff)
     this.run('UPDATE gaps SET start=? WHERE start < ?', cutoff, cutoff)
     this.nextPrune = at + 3600_000
   }
@@ -380,14 +461,22 @@ export class HistoryDatabase {
     const clauses: string[] = []
     const params: SQLInputValue[] = []
     if (filter.departure) { clauses.push('e.departure_id=?'); params.push(filter.departure) }
-    if (filter.station) { clauses.push('e.station=?'); params.push(filter.station) }
-    if (filter.line) { clauses.push('e.line=?'); params.push(filter.line) }
+    if (filter.station) {
+      clauses.push("(e.station=? OR EXISTS (SELECT 1 FROM json_each(e.alert_data,'$.stations') WHERE value=?))")
+      params.push(filter.station, filter.station)
+    }
+    if (filter.line) {
+      clauses.push("(e.line=? OR EXISTS (SELECT 1 FROM json_each(e.alert_data,'$.lines') WHERE value=?))")
+      params.push(filter.line, filter.line)
+    }
     if (filter.destination) { clauses.push('instr(upper(e.destination),upper(?))>0'); params.push(filter.destination) }
     if (filter.date) { clauses.push('e.service_date=?'); params.push(filter.date) }
     if (filter.before) { clauses.push(ascending ? 'e.id > ?' : 'e.id < ?'); params.push(filter.before) }
     if (filter.through) { clauses.push('e.id <= ?'); params.push(filter.through) }
     const where = clauses.length ? ' WHERE ' + clauses.join(' AND ') : ''
-    const events = this.all<HistoryEvent>(eventSelect + where + (ascending ? ' ORDER BY e.id ASC' : ' ORDER BY e.id DESC') + ' LIMIT ?', ...params, limit + 1)
+    const events = this.all<HistoryEvent & { alertJson: string | null }>(
+      eventSelect + where + (ascending ? ' ORDER BY e.id ASC' : ' ORDER BY e.id DESC') + ' LIMIT ?', ...params, limit + 1)
+      .map(({ alertJson, ...event }) => alertJson ? { ...event, alert: JSON.parse(alertJson) as RailAlert } : event)
     const hasMore = events.length > limit
     if (hasMore) events.pop()
     return { events, next: hasMore ? events.at(-1)!.id : null }

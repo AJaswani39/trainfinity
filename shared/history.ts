@@ -1,6 +1,9 @@
+import type { RailAlert } from './alerts.ts'
+
 export type HistoryKind = 'Scheduled' | 'Prediction received' | 'Prediction updated' | 'Delay increased'
   | 'Delay decreased' | 'Prediction expired' | 'Prediction withdrawn' | 'Train last observed'
-  | 'Arrival inferred' | 'Arrival confirmed'
+  | 'Arrival inferred' | 'Arrival confirmed' | 'Alert observed' | 'Alert modified' | 'Alert withdrawn'
+  | 'Confirmed cancellation' | 'Prediction-alert conflict'
 
 export interface HistoryEvent {
   id: number
@@ -22,6 +25,7 @@ export interface HistoryEvent {
   destination: string
   firstSeen: number
   lastSeen: number
+  alert?: RailAlert
 }
 
 export interface HistoryPage {

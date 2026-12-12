@@ -4,6 +4,7 @@ import { atlantaZone } from '../shared/atlantaTime.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import type { HistoryEvent, HistoryPage, HistoryStats } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
+import { AlertDetails } from './AlertsPanel.tsx'
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
@@ -84,6 +85,7 @@ function HistoryEntry({ event, onPath }: { event: HistoryEvent; onPath: (runId: 
       <div><strong>{event.kind}</strong><Time at={event.at} /></div>
       <span>{name ? name + ' · ' : ''}{event.line} · {event.destination}{event.trainId ? ' · Train ' + event.trainId : ''}</span>
       <EventDescription event={event} />
+      {event.alert && <AlertDetails alert={event.alert} />}
       {event.runId !== null && <button type="button" className="board-button" onClick={() => onPath(event.runId!)}>Show train path</button>}
       {event.departureId !== null && (
         <details onToggle={change => setExpanded(change.currentTarget.open)}>

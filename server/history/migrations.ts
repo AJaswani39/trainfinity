@@ -58,6 +58,16 @@ const migrations = [
   `ALTER TABLE monitor_state ADD COLUMN owner_pid INTEGER;
     ALTER TABLE monitor_state ADD COLUMN lease_until INTEGER;`,
   'CREATE INDEX events_run ON events(run_id);',
+  `CREATE TABLE service_alerts (
+    id TEXT PRIMARY KEY, source TEXT NOT NULL, document TEXT NOT NULL, first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, misses INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE INDEX service_alerts_source ON service_alerts(source, active);
+  CREATE INDEX service_alerts_retention ON service_alerts(last_seen);
+  CREATE TABLE alert_monitors (source TEXT PRIMARY KEY, last_sample INTEGER NOT NULL) STRICT;
+  ALTER TABLE events ADD COLUMN alert_data TEXT;
+  ALTER TABLE events ADD COLUMN alert_key TEXT;
+  CREATE UNIQUE INDEX event_alert_key ON events(alert_key) WHERE alert_key IS NOT NULL;`,
 ]
 
 export function migrate(db: DatabaseSync) {

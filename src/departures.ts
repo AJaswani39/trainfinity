@@ -26,7 +26,7 @@ const stationsById = new Map(railStations.map(station => [station.id, station]))
 export const departureHorizonMs = 120 * 60_000
 const matchWindowMs = 75_000
 
-function serviceOnDay(schedule: RailSchedule, service: string, day: number) {
+export function serviceOnDay(schedule: RailSchedule, service: string, day: number) {
   const date = new Date(day)
   const code = date.toISOString().slice(0, 10).replaceAll('-', '')
   const override = schedule.exceptions[code + '/' + service]

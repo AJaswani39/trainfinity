@@ -38,7 +38,7 @@ function csvField(value: string | number | null) {
 }
 
 async function* exportEvents(history: HistoryService, query: HistoryFilter, through: number, csv: boolean) {
-  yield csv ? exportFields.join(',') + '\r\n' : '[\n'
+  yield csv ? exportFields.join(',') + ',alertId,alertText,alertUrl\r\n' : '[\n'
   let cursor: number | undefined
   let first = true
   if (through) {
@@ -47,7 +47,8 @@ async function* exportEvents(history: HistoryService, query: HistoryFilter, thro
         kind: 'history', filter: { ...query, before: cursor, through }, limit: 250, ascending: true,
       })
       for (const event of page.events) {
-        if (csv) yield exportFields.map(key => csvField(event[key])).join(',') + '\r\n'
+        if (csv) yield [...exportFields.map(key => csvField(event[key] as string | number | null)),
+          csvField(event.alert?.id ?? null), csvField(event.alert?.text ?? null), csvField(event.alert?.url ?? null)].join(',') + '\r\n'
         else yield (first ? '' : ',\n') + JSON.stringify(event)
         first = false
       }

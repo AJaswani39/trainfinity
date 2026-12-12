@@ -1,4 +1,4 @@
-# trainFinity v0.6 — Historyfinity
+# trainFinity v0.7 — Keenchhfinity
 
 Mapfinity displays MARTA rail coordinates on an interactive map of Atlanta. Select a marker to see the train ID, direction, and destination.
 
@@ -56,3 +56,15 @@ Each event identifies its source and whether it was observed or inferred. Withdr
 GTFS schedule events use the published service calendar. Live records use a 3 a.m. Atlanta cutoff where no GTFS association exists, so after-midnight trains are attributed to the preceding service day. Train IDs are separated into runs using line, direction, destination, service date, and observation continuity, including large coordinate jumps. Restart the backend after regenerating the GTFS caches so the history worker loads the new schedule.
 
 Run `npm run test:history` for persistence, migrations, event classification, and service-day regression checks.
+
+## Keenchhfinity
+
+The backend reads MARTA's official website Train Alerts section and its GTFS-Realtime Alerts and Trip Updates feeds. These public sources require no additional credentials. `MARTA_ALERT_TTL_SECONDS` sets the independent alert refresh interval and cache lifetime, defaulting to 120 seconds. Each source retains its last successful notices with a stale label when it is unavailable.
+
+Only dated trips or explicitly dated website departures with a unique static timetable association can change an individual board row to **CANCELLED** or **SKIPPED STOP**. A fresh prediction that still matches such a row is shown as a possible conflict. Line and station notices remain warnings. The overlay outlines named stations, highlights explicitly named corridors where the published shapes connect them, and marks route-wide notices without changing train visibility.
+
+MARTA's website alert listing supplies text and listing expiration, but may omit a publication timestamp and stable ID. An official article link provides a stable reference when available. Otherwise a text fingerprint identifies the notice and a rewritten notice may appear as a separate record. The listing expiration can precede the service window described in the notice. During live testing, the GTFS alert feed was empty and trip updates had no matches for the bundled rail trip IDs. The website published an upcoming Lindbergh Center service suspension.
+
+The GTFS generator also writes a backend-only trip index. Rebuild with `python scripts/build_rail_cache.py` when MARTA publishes a newer archive. The bundled timetable ends December 11, 2026, so alerts beyond its coverage can still display as notices even when trip matching is unavailable. Alert lifecycle events, confirmed cancellations, and possible conflicts use the same Historyfinity database and retention. Absence after two successful samples can withdraw a notice from history without assigning a service outcome. Failed requests do not count toward withdrawal.
+
+Run `npm run test:alerts` for source parsing, cancellation matching, conflicting predictions, and outage regression checks.

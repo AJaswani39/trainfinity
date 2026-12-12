@@ -1,5 +1,4 @@
 import { memo, useEffect, useState } from 'react'
-import { latLngBounds } from 'leaflet'
 import { X } from 'lucide-react'
 import { CircleMarker, Pane, Polyline, useMap } from 'react-leaflet'
 import { atlantaZone } from '../shared/atlantaTime.ts'
@@ -14,7 +13,11 @@ async function loadPath(request: TrainPathRequest, signal?: AbortSignal, before?
   const response = await fetch('/api/history/path?' + params, { signal })
   if (response.status === 404) return null
   if (!response.ok) throw Error('Train history unavailable')
-  return response.json() as Promise<TrainPath>
+  const path = await response.json() as TrainPath
+  return { ...path, points: path.points.filter(point => point
+    && Number.isFinite(point.latitude) && Math.abs(point.latitude) <= 90
+    && Number.isFinite(point.longitude) && Math.abs(point.longitude) <= 180
+    && Number.isFinite(point.at) && Math.abs(point.at) <= 8.64e15) }
 }
 
 const atlantaClock = new Intl.DateTimeFormat('en-US', {
@@ -34,10 +37,11 @@ export default memo(function TrainPathLayer({ request, onClose }: { request: Tra
       setPath(result)
       setFailed(false)
       if (result?.points.length) {
-        map.fitBounds(latLngBounds(result.points.map(point => [point.latitude, point.longitude])),
+        // Give the map plain coordinates so it constructs bounds using its own Leaflet instance.
+        map.fitBounds(result.points.map(point => [point.latitude, point.longitude]),
           { padding: [38, 38], maxZoom: 15 })
       }
-    }, () => {
+    }).catch(() => {
       if (!abort.signal.aborted) setFailed(true)
     })
     return () => abort.abort()

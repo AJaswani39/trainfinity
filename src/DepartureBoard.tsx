@@ -3,6 +3,9 @@ import { Crosshair, X } from 'lucide-react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { directionNames, stationKey } from '../shared/stationNames.ts'
 import type { RailSnapshot } from '../shared/rail.ts'
+import { alertStatus, exactAlertCall, warnsAt } from '../shared/alerts.ts'
+import type { AlertSnapshot } from '../shared/alerts.ts'
+import { AlertDetails } from './AlertsPanel.tsx'
 import scheduleUrl from './data/martaSchedule.json?url'
 import { departureHorizonMs, locateDeparture, reconcileDepartures, scheduledDepartures } from './departures.ts'
 import type { Departure, RailSchedule } from './departures.ts'
@@ -44,12 +47,13 @@ interface BoardProps {
   station: RailStation
   snapshot: RailSnapshot | null
   failed: boolean
+  alerts?: AlertSnapshot
   onClose: () => void
   onLocate: (trainId: string) => void
   onPath: (runId: number) => void
 }
 
-export default function DepartureBoard({ station, snapshot, failed, onClose, onLocate, onPath }: BoardProps) {
+export default function DepartureBoard({ station, snapshot, failed, alerts, onClose, onLocate, onPath }: BoardProps) {
   const [schedule, setSchedule] = useState<RailSchedule | null>(null)
   const [scheduleFailed, setScheduleFailed] = useState(false)
   const [lineFilter, setLineFilter] = useState('')
@@ -71,6 +75,8 @@ export default function DepartureBoard({ station, snapshot, failed, onClose, onL
 
   const minute = Math.floor(now / 60_000) * 60_000
   const arrivals = snapshot?.arrivals
+  const stationName = stationKey(station.name)
+  const stationAlerts = alerts?.alerts.filter(alert => alertStatus(alert, now) !== 'expired' && warnsAt(alert, stationName)) ?? []
   const departures = useMemo(() => {
     const key = stationKey(station.name)
     const stationArrivals = arrivals?.filter(row => row.station === key && stationKey(row.destination) !== key
@@ -111,6 +117,11 @@ export default function DepartureBoard({ station, snapshot, failed, onClose, onL
         {feedStale ? (snapshot ? 'Live feed stale. Times may change.' : 'Live feed unavailable.')
           : snapshot ? 'Live feed connected' : 'Waiting for live feed'}
       </p>
+      {stationAlerts.some(alert => alertStatus(alert, now) === 'active') && <div className="board-alerts">
+        <strong>MARTA service alerts at this station</strong>
+        {stationAlerts.filter(alert => alertStatus(alert, now) === 'active').map(alert =>
+          <AlertDetails key={alert.id} alert={alert} fresh={alerts?.sources[alert.source].fresh} />)}
+      </div>}
       <div className="departure-groups">
         {groups.size === 0 && <p>{!schedule && !scheduleFailed ? 'Loading scheduled times…' : 'No upcoming times available in the next two hours.'}</p>}
         {scheduleFailed && <p>Static schedule unavailable.</p>}
@@ -122,15 +133,30 @@ export default function DepartureBoard({ station, snapshot, failed, onClose, onL
                 const pred = row.prediction
                 const stale = !!pred && (feedStale || now - pred.observedAt > predictionFreshnessMs)
                 const expired = row.when <= now
-                const train = !expired && !stale && snapshot && !snapshot.positionsStale ? locateDeparture(row, snapshot.trains) : null
+                const effects = stationAlerts.filter(alert => warnsAt(alert, stationName, row.line)).flatMap(alert => {
+                  const call = exactAlertCall(alert, stationName, row, stationKey)
+                  const appliesAt = call?.scheduledDeparture ?? row.when
+                  if (alertStatus(alert, appliesAt) !== 'active' || (!call && alert.calls.length > 0)) return []
+                  return [{ alert, confirmed: alerts?.sources[alert.source].fresh ? call?.kind : undefined }]
+                })
+                const cancelled = effects.some(effect => effect.confirmed === 'cancellation')
+                const skipped = effects.some(effect => effect.confirmed === 'skipped stop')
+                const train = !cancelled && !skipped && !expired && !stale && snapshot && !snapshot.positionsStale
+                  ? locateDeparture(row, snapshot.trains) : null
                 const delay = pred?.delaySeconds
                 return (
-                  <li key={row.id} className={'departure-row' + (expired ? ' departure-expired' : '')}>
+                  <li key={row.id} className={'departure-row' + (expired ? ' departure-expired' : '') + (cancelled ? ' departure-cancelled' : '')}>
                     <div>
                       <div className="departure-summary">
                         <span><span className="line-dot" style={{ background: lineColors.get(row.line) ?? '#c3cbd9' }} />{row.line} Line</span>
-                        <strong className="departure-countdown" aria-label={expired ? 'Prediction or schedule time elapsed' : 'Minutes and seconds until listed time'}>{expired ? 'Elapsed' : countdown(row.when - now)}</strong>
+                        {cancelled || skipped ? <strong className="alert-badge">{cancelled ? 'CANCELLED' : 'SKIPPED STOP'}</strong>
+                          : <strong className="departure-countdown" aria-label={expired ? 'Prediction or schedule time elapsed' : 'Minutes and seconds until listed time'}>{expired ? 'Elapsed' : countdown(row.when - now)}</strong>}
                       </div>
+                      {effects.length > 0 && <div className="row-alerts">
+                        <span>{(cancelled || skipped) && pred && !stale ? 'Live prediction conflicts with this alert.'
+                          : cancelled || skipped ? 'Confirmed by MARTA.' : 'Service disruption notice.'}</span>
+                        {effects.map(({ alert }) => <AlertDetails key={alert.id} alert={alert} fresh={alerts?.sources[alert.source].fresh} />)}
+                      </div>}
                       <strong className="departure-destination">{row.destination}</strong>
                       <div className="departure-times">
                         {pred && <BoardTime label={stale ? 'Stale predicted arrival' : 'Live predicted arrival'} time={pred.arrivalAt} />}

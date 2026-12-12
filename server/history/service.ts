@@ -32,7 +32,7 @@ export class HistoryService {
     this.pending.clear()
   }
 
-  record(command: Extract<HistoryCommand, { kind: 'success' | 'failure' }>) {
+  record(command: Extract<HistoryCommand, { kind: 'success' | 'failure' | 'alerts' | 'alert-conflicts' }>) {
     if (!this.unavailable) this.worker.postMessage({ command })
   }
 

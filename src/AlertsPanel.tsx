@@ -1,0 +1,103 @@
+import { memo, useState } from 'react'
+import { AlertTriangle } from 'lucide-react'
+import { atlantaZone } from '../shared/atlantaTime.ts'
+import { alertSources, alertStatus } from '../shared/alerts.ts'
+import type { AlertCategory, AlertSnapshot, RailAlert } from '../shared/alerts.ts'
+import { stationKey } from '../shared/stationNames.ts'
+import { railStations } from './railNetwork.ts'
+
+const format = new Intl.DateTimeFormat('en-US', {
+  timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+})
+const stationNames = new Map(railStations.map(station => [stationKey(station.name), station.name]))
+const categories: Record<AlertCategory, string> = {
+  cancellation: 'Cancellations', delay: 'Delays', 'skipped stop': 'Skipped stops', 'station closure': 'Station closures',
+  disruption: 'General disruptions',
+}
+const severityLabels = { severe: 'Severe', warning: 'Warning', info: 'Information' }
+
+function DateText({ value }: { value: number }) {
+  return <time dateTime={new Date(value).toISOString()}>{format.format(value)}</time>
+}
+
+export function AlertDetails({ alert, fresh = true }: { alert: RailAlert; fresh?: boolean }) {
+  const stations = [...new Set([...alert.stations, ...alert.calls.map(call => call.station)])]
+  return (
+    <details className="official-alert">
+      <summary>Official alert{alert.title ? ' · ' + alert.title : ''}</summary>
+      <p>{alert.text || alert.title}</p>
+      <dl>
+        <dt>Source</dt><dd>{alert.source}{alert.sourceId ? ' · ' + alert.sourceId : ''}{fresh ? '' : ' · cached'}</dd>
+        <dt>Published</dt><dd>{alert.publishedAt !== null ? <DateText value={alert.publishedAt} /> : 'Time not supplied'}</dd>
+        {alert.periods.map((period, index) => <div key={index}>
+          <dt>Effective</dt><dd>{period.start !== null ? <DateText value={period.start} /> : 'Start not supplied'}</dd>
+          <dt>Service expiration</dt><dd>{period.end !== null ? <DateText value={period.end} /> : 'End not supplied'}</dd>
+        </div>)}
+        {alert.listingExpiresAt !== null && <><dt>Notice listing expires</dt><dd><DateText value={alert.listingExpiresAt} /></dd></>}
+        {alert.lines.length > 0 && <><dt>Rail lines</dt><dd>{alert.lines.join(', ')}</dd></>}
+        {stations.length > 0 && <><dt>Affected stations</dt><dd>{stations.map(station => stationNames.get(station) ?? station).join(', ')}</dd></>}
+        {alert.tripIds.length > 0 && <><dt>Trip IDs</dt><dd>{alert.tripIds.join(', ')}</dd></>}
+        {alert.category === 'cancellation' && alert.calls.length === 0 && (
+          <><dt>Trip association</dt><dd>No uniquely matched departure in the current timetable.</dd></>
+        )}
+      </dl>
+      <a href={alert.url} target="_blank" rel="noreferrer">View at MARTA</a>
+    </details>
+  )
+}
+
+export const AlertsPanel = memo(function AlertsPanel({ snapshot, unavailable, now }: {
+  snapshot?: AlertSnapshot; unavailable: boolean; now: number
+}) {
+  const [category, setCategory] = useState<AlertCategory | ''>('')
+  const [status, setStatus] = useState<'active' | 'upcoming' | 'expired'>('active')
+  const visible = (snapshot?.alerts ?? []).filter(alert => (!category || alert.category === category)
+    && alertStatus(alert, now) === status)
+  const groups = new Map<string, RailAlert[]>()
+  for (const alert of visible.sort((a, b) => Object.keys(severityLabels).indexOf(a.severity) - Object.keys(severityLabels).indexOf(b.severity))) {
+    const key = severityLabels[alert.severity] + ' · ' + (alert.lines.join(' / ') || 'Rail network')
+    const group = groups.get(key) ?? []
+    group.push(alert)
+    groups.set(key, group)
+  }
+  const failed = snapshot ? alertSources.filter(source => !snapshot.sources[source].fresh) : []
+  const upcoming = (snapshot?.alerts ?? []).filter(alert => alertStatus(alert, now) === 'upcoming').length
+  const conflicts = (snapshot?.conflicts ?? []).filter(conflict => visible.some(alert => alert.id === conflict.alertId))
+
+  return (
+    <section className="panel alerts-panel" aria-label="Keenchhfinity">
+      <h2><AlertTriangle size={17} /> Keenchhfinity</h2>
+      <div className="alert-filters">
+        <label>When<select aria-label="Alert status" value={status} onChange={e => setStatus(e.target.value as typeof status)}>
+          <option value="active">Active</option><option value="upcoming">Upcoming ({upcoming})</option><option value="expired">Expired</option>
+        </select></label>
+        <label>Type<select aria-label="Alert type" value={category} onChange={e => setCategory(e.target.value as typeof category)}>
+          <option value="">All alerts</option>
+          {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select></label>
+      </div>
+      {unavailable || failed.length ? <p role="status">{!snapshot || failed.length === alertSources.length
+        ? 'Alert feeds unavailable. Showing cached notices if available.'
+        : 'Some feeds are unavailable: ' + failed.join(', ') + '.'}</p>
+        : !snapshot && <p role="status">Loading MARTA alerts…</p>}
+      {groups.size === 0 && snapshot && failed.length < alertSources.length && <p>No {status} alerts match these filters.</p>}
+      <div className="alert-groups">
+        {[...groups].map(([group, alerts]) => <section key={group}>
+          <h3>{group}</h3>
+          {alerts.map(alert => <div className="alert-card" key={alert.id}>
+            <strong>{categories[alert.category]}</strong>
+            <p>{alert.title || alert.text}</p>
+            <AlertDetails alert={alert} fresh={snapshot?.sources[alert.source].fresh} />
+          </div>)}
+        </section>)}
+      </div>
+      {conflicts.length > 0 && <section className="alert-groups" aria-label="Prediction conflicts">
+        <h3>Possible prediction conflicts</h3>
+        <ul>{conflicts.map(conflict => <li key={conflict.alertId + '/' + conflict.call.tripId + '/' + conflict.call.station}>
+          {stationNames.get(conflict.call.station) ?? conflict.call.station} · {conflict.call.line}
+          {conflict.trainId ? ' · Train ' + conflict.trainId : ''} · prediction <DateText value={conflict.predictionAt} />
+        </li>)}</ul>
+      </section>}
+    </section>
+  )
+})

@@ -1,6 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { MapContainer, TileLayer, useMap, ZoomControl } from 'react-leaflet'
-import { Crosshair, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-react'
+import { AlertTriangle, Crosshair, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-react'
+import { alertStatus } from '../shared/alerts.ts'
+import { AlertOverlay } from './AlertOverlay.tsx'
+import { AlertsPanel } from './AlertsPanel.tsx'
+import { useServiceAlerts } from './useServiceAlerts.ts'
 import { refreshRail, useAppDispatch, useRail } from './store.ts'
 import { TrainMarker } from './TrainMarker.tsx'
 import { TrainMotion } from './trainMotion.ts'
@@ -41,6 +45,9 @@ export default function App() {
   const [stationId, setStationId] = useState<string | null>(null)
   const [locateRequest, setLocateRequest] = useState<{ id: string }>()
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [showAlertOverlay, setShowAlertOverlay] = useState(false)
+  const { snapshot: alerts, unavailable: alertsUnavailable, now: alertTime } = useServiceAlerts()
+  const activeAlerts = useMemo(() => alerts?.alerts.filter(alert => alertStatus(alert, alertTime) === 'active') ?? [], [alerts, alertTime])
   const [trainPath, setTrainPath] = useState<TrainPathRequest>()
   const showRun = useCallback((runId: number) => setTrainPath({ runId }), [])
   const showTrainHistory = useCallback((trainId: string) => setTrainPath({ trainId }), [])
@@ -102,6 +109,7 @@ export default function App() {
               <RecenterControl />
               <RailNetwork visible={visibleLines} showStations={showStations} showLabels={showLabels} onStationSelect={setStationId} />
               <SelectedRailRoute line={selectedLine} visible={visibleLines} />
+              {showAlertOverlay && <AlertOverlay alerts={activeAlerts} visible={visibleLines} showStations={showStations} />}
               {trainPath && <Suspense fallback={null}>
                 <TrainPathLayer key={'runId' in trainPath ? 'run/' + trainPath.runId : 'train/' + trainPath.trainId}
                   request={trainPath} onClose={closeTrainPath} />
@@ -118,7 +126,7 @@ export default function App() {
           </section>
           <aside aria-label="Rail feed details">
             {station && <Suspense fallback={<p className="panel">Loading departures…</p>}>
-              <DepartureBoard key={station.id} station={station} snapshot={snapshot} failed={failed}
+              <DepartureBoard key={station.id} station={station} snapshot={snapshot} failed={failed} alerts={alerts}
                 onClose={() => setStationId(null)} onLocate={id => setLocateRequest({ id })} onPath={showRun} />
             </Suspense>}
             <section className="panel">
@@ -136,6 +144,7 @@ export default function App() {
                 ? <time dateTime={positionsRefreshedAt}>{atlantaTime.format(new Date(positionsRefreshedAt))}</time>
                 : 'Awaiting data'}</dd></dl>
             </section>
+            <AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} />
             <details className="panel history-section" onToggle={event => setHistoryOpen(event.currentTarget.open)}>
               <summary>Historyfinity</summary>
               {historyOpen && <Suspense fallback={<p>Loading history…</p>}><HistoryPanel onPath={showRun} /></Suspense>}
@@ -157,6 +166,9 @@ export default function App() {
                     <input type="checkbox" checked={visibleLines.has(line.code)} onChange={() => toggleLine(line.code)} />
                     <span className="line-dot" style={{ background: line.color }} />{line.name} Line
                   </label>
+                  {activeAlerts.some(alert => alert.lines.includes(line.code)) && <span className="line-disruption" title="MARTA service alert">
+                    <AlertTriangle size={14} aria-hidden="true" /><span className="visually-hidden">Service alert</span>
+                  </span>}
                   <span className="line-count">{snapshot ? trains.filter(train => train.line === line.code).length : '—'}</span>
                 </li>
               ))}</ul>
@@ -165,6 +177,9 @@ export default function App() {
                 <label><input type="checkbox" checked={showStations} onChange={event => setShowStations(event.target.checked)} /> Show stations</label>
                 <label><input type="checkbox" checked={showLabels} disabled={!showStations} onChange={event => setShowLabels(event.target.checked)} /> Show names when zoomed in</label>
               </fieldset>
+              <label className="alert-overlay-toggle">
+                <input type="checkbox" checked={showAlertOverlay} onChange={event => setShowAlertOverlay(event.target.checked)} /> Show disruption overlay
+              </label>
             </section>
           </aside>
         </div>

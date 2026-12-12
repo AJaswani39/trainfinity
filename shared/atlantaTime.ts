@@ -32,6 +32,11 @@ export function serviceDayStart(day: number) {
   return possibleInstants(day + dayMs / 2)[0] - dayMs / 2
 }
 
+export function atlantaInstant(day: number, seconds: number) {
+  const matches = possibleInstants(day + seconds * 1000)
+  return matches.length === 1 ? matches[0] : undefined
+}
+
 function timeOfDay(value: string) {
   const match = /^(\d{1,2}):([0-5]\d):([0-5]\d)\s*(AM|PM)$/i.exec(value.trim())
   if (!match || +match[1] < 1 || +match[1] > 12) return undefined

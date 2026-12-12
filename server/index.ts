@@ -10,8 +10,8 @@ import { HistoryService } from './history/service.ts'
 const port = apiPort()
 if (existsSync('.env')) loadEnvFile('.env')
 
-function readInterval(name: string): number {
-  const seconds = Number(process.env[name] ?? 30)
+function readInterval(name: string, fallback = 30): number {
+  const seconds = Number(process.env[name] ?? fallback)
   if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 86_400) {
     throw new Error(name + ' must be an integer from 1 to 86400')
   }
@@ -26,7 +26,7 @@ if (!Number.isSafeInteger(retentionDays) || retentionDays < 1 || retentionDays >
 }
 const history = new HistoryService(resolve(process.env.HISTORY_DB_PATH || '.trainfinity/history.sqlite'), retentionDays,
   Math.max(ttl, poll * 1000) * 2 + 10_000)
-const app = createApp(fetchMartaRail, ttl, poll, history)
+const app = createApp(fetchMartaRail, ttl, poll, history, readInterval('MARTA_ALERT_TTL_SECONDS', 120) * 1000)
 app.use('/api', (_request, response) => response.sendStatus(404))
 app.use(express.static('dist'))
 const host = process.argv.includes('--loopback') ? '127.0.0.1' : undefined
