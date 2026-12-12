@@ -1,0 +1,212 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeftRight } from 'lucide-react'
+import { warnsAt } from '../shared/alerts.ts'
+import type { AlertSnapshot } from '../shared/alerts.ts'
+import { atlantaZone } from '../shared/atlantaTime.ts'
+import type { RailSnapshot } from '../shared/rail.ts'
+import type { RailTripIndex } from '../shared/railTrips.ts'
+import { stationKey } from '../shared/stationNames.ts'
+import scheduleUrl from './data/martaSchedule.json?url'
+import tripsUrl from './data/martaAlertIndex.json?url'
+import type { RailSchedule } from './departures.ts'
+import { planJourneys, transferMargins } from './journeyPlanner.ts'
+import type { JourneyFailure, PlannedJourney } from './journeyPlanner.ts'
+import { journeyEvidence, materializeJourneys, minuteMs, operatingDay } from './journeyTimetable.ts'
+import type { TimeBasis } from './journeyTimetable.ts'
+import { railStations } from './railNetwork.ts'
+
+const stations = new Map(railStations.map(station => [station.id, station.name]))
+const stationOptions = [...railStations].sort((a, b) => a.name.localeCompare(b.name))
+const stationName = (id: string) => stations.get(id) ?? id
+const labels: Record<TimeBasis, string> = { scheduled: 'Scheduled', prediction: 'Prediction', 'delay estimate': 'Delay carried forward' }
+const time = new Intl.DateTimeFormat('en-US', {
+  timeZone: atlantaZone, weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+})
+const pageSize = 6
+const bufferKey = 'trainfinity.transferBuffer.v1'
+type StaticData = [RailSchedule, RailTripIndex]
+let dataRequest: Promise<StaticData> | undefined
+
+async function read<T>(url: string): Promise<T> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(12_000) })
+  if (!response.ok) throw new Error('Timetable unavailable')
+  return response.json() as Promise<T>
+}
+
+function loadData() {
+  dataRequest ??= Promise.all([read<RailSchedule>(scheduleUrl), read<RailTripIndex>(tripsUrl)]).catch(error => {
+    dataRequest = undefined
+    throw error
+  })
+  return dataRequest
+}
+
+function duration(ms: number) {
+  const seconds = Math.max(0, Math.ceil(ms / 1000))
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(value => String(value).padStart(2, '0')).join(':')
+}
+
+const minutes = (ms: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(ms / minuteMs)
+
+function ClockTime({ at }: { at: number }) {
+  return <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time>
+}
+
+function Countdown({ until, now }: { until: number; now: number }) {
+  return <span className="journey-countdown">{duration(until - now)}</span>
+}
+
+function JourneyCard({ journey, buffer, final = false }: { journey: PlannedJourney; buffer: number; final?: boolean }) {
+  const margins = transferMargins(journey, buffer)
+  const tight = margins.some(transfer => transfer.margin <= 2 * minuteMs)
+  const atRisk = margins.some(transfer => transfer.threatened)
+  const scheduled = journey.legs.every(leg => leg.arrivalBasis === 'scheduled' && leg.departureBasis === 'scheduled')
+  return <article className="journey-card">
+    <div className="journey-badges">
+      {final && <strong>FINAL CONNECTION</strong>}
+      {final && (tight || atRisk) && <strong>DEATH GATE</strong>}
+      <strong>{atRisk ? 'AT RISK' : tight ? 'TIGHT' : 'SAFE'}</strong>
+    </div>
+    <p><ClockTime at={journey.depart} /> → <ClockTime at={journey.arrive} /> · {margins.length
+      ? margins.length + (margins.length === 1 ? ' transfer' : ' transfers') : 'Direct'}</p>
+    <p>{scheduled ? 'Scheduled feasibility and destination arrival' : 'Prediction-adjusted feasibility and estimated destination arrival'}</p>
+    <details open={final || undefined}>
+      <summary>Journey legs and transfer margins</summary>
+      <ol>{journey.legs.map((leg, index) => <li key={leg.from.id}>
+        <strong>{leg.trip.line} toward {leg.trip.destination}</strong>
+        <div>{stationName(leg.from.station)} · <ClockTime at={leg.depart} /> · {labels[leg.departureBasis]}</div>
+        <div>{stationName(leg.to.station)} · <ClockTime at={leg.arrive} /> · {labels[leg.arrivalBasis]}</div>
+        {margins[index] && <p>
+          Transfer at {stationName(margins[index].station)} · {minutes(margins[index].window)} min between trains · {minutes(margins[index].margin)} min above buffer
+          {margins[index].scheduledMargin !== margins[index].margin && ' · GTFS margin ' + minutes(margins[index].scheduledMargin) + ' min'}
+          {margins[index].scheduledMargin < 0 ? ' · Requires the predicted timing' : margins[index].threatened && ' · Delay has reduced the transfer margin'}
+        </p>}
+      </li>)}</ol>
+    </details>
+  </article>
+}
+
+function Failure({ failure }: { failure: JourneyFailure }) {
+  const { trip, station, depart, connection, alert, kind } = failure
+  return <li>
+    <strong>CONNECTION LOST</strong> · {trip.line} toward {trip.destination} · <ClockTime at={depart} />
+    <div>{kind === 'missed' && connection ? <>
+      At {stationName(station)}, {connection.trip.line} toward {connection.trip.destination} leaves at <ClockTime at={connection.depart} />.
+      The transfer is {minutes(-failure.margin!)} min short of the required buffer.
+    </> : kind === 'canceled' ? 'MARTA reports a cancellation at ' + stationName(station) + '.'
+      : kind === 'skipped' ? 'MARTA reports a skipped stop at ' + stationName(station) + '.'
+        : 'No complete onward rail path was found from this train. Its last eligible stop is ' + stationName(station) + '.'}</div>
+    {alert && <a href={alert.url} target="_blank" rel="noreferrer">MARTA alert</a>}
+  </li>
+}
+
+export default function JourneyPanel({ rail, alerts }: { rail?: RailSnapshot; alerts?: AlertSnapshot }) {
+  const [origin, setOrigin] = useState('')
+  const [destination, setDestination] = useState('')
+  const [buffer, setBuffer] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem(bufferKey) ?? 5)
+      return Number.isInteger(saved) && saved >= 1 && saved <= 30 ? saved : 5
+    } catch { return 5 }
+  })
+  const [now, setNow] = useState(Date.now)
+  const [data, setData] = useState<StaticData>()
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [limit, setLimit] = useState(pageSize)
+  useEffect(() => {
+    let active = true
+    void loadData().then(value => { if (active) setData(value) }, () => { if (active) setLoadFailed(true) })
+    return () => { active = false }
+  }, [attempt])
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const day = operatingDay(now)
+  const clockMinute = Math.floor(now / minuteMs) * minuteMs
+  const timetable = useMemo(() => data && materializeJourneys(data[1], data[0], stations, day), [data, day])
+  const evidence = useMemo(() => timetable?.covered ? journeyEvidence(timetable, stations, clockMinute, rail, alerts) : undefined,
+    [timetable, clockMinute, rail, alerts])
+  const result = useMemo(() => timetable && evidence && origin && destination && origin !== destination
+    ? planJourneys(timetable, origin, destination, buffer, evidence) : undefined, [timetable, evidence, origin, destination, buffer])
+  const remaining = result?.journeys.filter(journey => journey.depart > now) ?? []
+  const final = remaining.at(-1)
+  const last = result?.journeys.at(-1)
+  const otherDepartures = result?.departures.filter(departure => departure.depart > now) ?? []
+  const failures = result?.failures.filter(failure => failure.depart > now)
+    .sort((first, second) => Number(first.kind === 'no-onward') - Number(second.kind === 'no-onward') || first.depart - second.depart) ?? []
+  const relevantAlerts = evidence?.warnings.filter(alert => final?.legs.some(leg => {
+    if (alert.tripIds.length && !alert.tripIds.includes(leg.trip.tripId)) return false
+    const overlaps = !alert.periods.length || alert.periods.some(period =>
+      (period.start ?? -Infinity) <= leg.arrive && (period.end ?? Infinity) > leg.depart)
+    return overlaps && leg.trip.calls.slice(leg.trip.calls.indexOf(leg.from), leg.trip.calls.indexOf(leg.to) + 1)
+      .some(call => warnsAt(alert, stationKey(stationName(call.station)), leg.trip.line))
+  })) ?? []
+  const selection = origin && destination && origin !== destination
+  const selectOptions = stationOptions.map(station => <option key={station.id} value={station.id}>{station.name}</option>)
+
+  return <div className="journey-panel">
+    <div className="journey-controls">
+      <label>Origin<select value={origin} onChange={event => { setOrigin(event.target.value); setLimit(pageSize) }}>
+        <option value="">Choose a station</option>{selectOptions}
+      </select></label>
+      <button type="button" className="board-button" aria-label="Swap origin and destination" disabled={!origin || !destination}
+        onClick={() => { setOrigin(destination); setDestination(origin); setLimit(pageSize) }}>
+        <ArrowLeftRight size={15} aria-hidden="true" /> Reverse
+      </button>
+      <label>Destination<select value={destination} onChange={event => { setDestination(event.target.value); setLimit(pageSize) }}>
+        <option value="">Choose a station</option>{selectOptions}
+      </select></label>
+      <label>Minimum transfer buffer
+        <select value={buffer} onChange={event => {
+          const value = Number(event.target.value)
+          setBuffer(value)
+          setLimit(pageSize)
+          try { localStorage.setItem(bufferKey, String(value)) } catch { /* use the current selection */ }
+        }}>
+          {Array.from({ length: 30 }, (_, index) => index + 1).map(value => <option key={value} value={value}>{value} min</option>)}
+        </select>
+      </label>
+    </div>
+    {!data && !loadFailed && <p role="status">Loading MARTA timetable…</p>}
+    {loadFailed && <p role="status"><strong>UNVERIFIED</strong> · Timetable unavailable.
+      {' '}<button type="button" onClick={() => { setLoadFailed(false); setAttempt(attempt + 1) }}>Retry</button>
+    </p>}
+    {origin && destination && origin === destination && <p>Choose two different stations.</p>}
+    {selection && timetable && !timetable.covered && <p role="status"><strong>UNVERIFIED</strong> · No published timetable covers this service night.</p>}
+    {result && evidence && timetable && <>
+      <p className="journey-context">Atlanta service night {timetable.serviceDate} · through <ClockTime at={timetable.cutoff} /></p>
+      <p>{evidence.railFresh ? 'Live arrival feed available. Unmatched times use GTFS.' : 'Arrival predictions unavailable. Using scheduled times.'}
+        {!evidence.alertsFresh && ' Alert coverage is incomplete.'}</p>
+      {(!evidence.alertsFresh || relevantAlerts.length > 0) && <p><strong>UNVERIFIED</strong> ·
+        {relevantAlerts.length ? ' Official disruption notices may affect this route.' : ' Some disruptions may be missing.'}</p>}
+      {relevantAlerts.length > 0 && <ul>{relevantAlerts.map(alert => <li key={alert.id}>
+        <a href={alert.url} target="_blank" rel="noreferrer">{alert.title || alert.text}</a>
+      </li>)}</ul>}
+      {final ? <>
+        <p>{remaining.length} remaining viable {remaining.length === 1 ? 'departure' : 'departures'} to {stationName(destination)}.</p>
+        <p>Time until destination Cosmic Silence <Countdown until={final.depart} now={now} /></p>
+        <JourneyCard key={final.legs[0].from.id} journey={final} buffer={buffer} final />
+        <p>Transfers use the selected buffer. Connecting trains may leave as shown without waiting.</p>
+        {remaining.length > 1 && <details><summary>Alternative journeys ({remaining.length - 1})</summary>
+          {remaining.slice(0, -1).slice(0, limit).map(journey => <JourneyCard key={journey.legs[0].from.id} journey={journey} buffer={buffer} />)}
+          {remaining.length - 1 > limit && <button type="button" onClick={() => setLimit(limit + pageSize)}>More alternatives</button>}
+        </details>}
+      </> : <p role="status"><strong>{otherDepartures.length ? 'STRANDFINITY' : 'COSMIC SILENCE'}</strong> ·
+        {otherDepartures.length ? ' Trains can still be boarded, but none can complete this route with the current timetable and transfer buffer.'
+          : ' No boardable trains remain at this origin in the current service night.'}
+        {last && <> Last viable boarding time was <ClockTime at={last.depart} />.</>}
+      </p>}
+      {final && otherDepartures.some(departure => departure.depart > final.depart) &&
+        <p><strong>STRANDFINITY</strong> · Later trains leave {stationName(origin)}, but they cannot complete this route.</p>}
+      {failures.length > 0 && <details open={!final || undefined}>
+        <summary>Unavailable trains or connections ({failures.length})</summary>
+        <ul className="journey-failures">{failures.slice(0, limit).map((failure, index) => <Failure
+          key={failure.boarding.id + '/' + index} failure={failure} />)}</ul>
+        {failures.length > limit && <button type="button" onClick={() => setLimit(limit + pageSize)}>More connections</button>}
+      </details>}
+    </>}
+  </div>
+}

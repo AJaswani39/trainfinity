@@ -7,7 +7,8 @@ import { DatabaseSync } from 'node:sqlite'
 import type { RailArrival, Train } from '../../shared/rail.ts'
 import { HistoryDatabase } from './database.ts'
 
-const base = Date.parse('2027-01-13T04:59:50Z')
+// These prediction-only fixtures are outside the bundled GTFS coverage.
+const base = Date.parse('2020-01-13T04:59:50Z')
 const settings = { path: ':memory:', retentionDays: 30, gapAfter: 90_000 }
 const train: Train = { id: '401', line: 'RED', direction: 'N', destination: 'North Springs',
   latitude: 33.75387, longitude: -84.39157, observedAt: base }
@@ -28,9 +29,9 @@ test('deduplicates unchanged observations and groups a run across midnight', () 
     db.success(base + 40_000, { trains: [{ ...train, latitude: 33.757, observedAt: base + 40_000 }],
       arrivals: [{ ...prediction, observedAt: base + 40_000, arrivalAt: base + 70_000, delaySeconds: 35 }] })
     const path = db.trainPath(train.id)
-    assert.equal(path?.run.serviceDate, '2027-01-12')
+    assert.equal(path?.run.serviceDate, '2020-01-12')
     assert.equal(path?.points.length, 3)
-    const filter = { station: 'FIVE POINTS', date: '2027-01-12', line: 'RED', destination: 'North Springs' }
+    const filter = { station: 'FIVE POINTS', date: '2020-01-12', line: 'RED', destination: 'North Springs' }
     const first = db.history(filter, 2)
     const second = db.history({ ...filter, before: first.next ?? undefined }, 20)
     assert.deepEqual([...first.events, ...second.events].map(event => event.kind),

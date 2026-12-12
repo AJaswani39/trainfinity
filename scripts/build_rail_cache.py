@@ -102,7 +102,7 @@ def build(archive):
             station_id = stop["parent_station"] or row["stop_id"]
             stations_by_id[station_id].add(routes[trip["route_id"]])
             trip_stops[row["trip_id"]].append((int(row["stop_sequence"]), station_id,
-                row["arrival_time"], row["departure_time"], row["pickup_type"], row["stop_id"]))
+                row["arrival_time"], row["departure_time"], row["pickup_type"], row["stop_id"], row.get("drop_off_type", "")))
     if not stations_by_id:
         raise ValueError("No rail stations linked by stop_times.txt")
     stations = []
@@ -134,9 +134,9 @@ def build(archive):
         line = routes[trip["route_id"]]
         direction = ("EW" if line in ("BLUE", "GREEN") else "NS")[int(trip["direction_id"])]
         alert_trips[trip_id] = [line, direction, trip["service_id"], destination, trip["shape_id"],
-            [[sequence, platform, station, seconds(arrival), seconds(departure), pickup in ("", "0")]
-             for sequence, station, arrival, departure, pickup, platform in calls]]
-        for _, station, arrival, departure, pickup, _ in calls[:-1]:
+            [[sequence, platform, station, seconds(arrival), seconds(departure), pickup in ("", "0"), drop_off in ("", "0")]
+             for sequence, station, arrival, departure, pickup, platform, drop_off in calls]]
+        for _, station, arrival, departure, pickup, _, _ in calls[:-1]:
             if pickup not in ("", "0") or station == destination:
                 continue
             departure = seconds(departure)

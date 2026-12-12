@@ -9,6 +9,7 @@ import type { transit_realtime } from 'gtfs-realtime-bindings'
 import { alertStatus, exactAlertCall } from '../../shared/alerts.ts'
 import type { AlertSnapshot, RailAlert } from '../../shared/alerts.ts'
 import type { RailSnapshot } from '../../shared/rail.ts'
+import type { RailTripIndex } from '../../shared/railTrips.ts'
 import { stationKey } from '../../shared/stationNames.ts'
 import { HistoryDatabase } from '../history/database.ts'
 import { installAlertRoutes, findConflicts } from './service.ts'
@@ -16,8 +17,9 @@ import { parseGtfsAlerts, parseGtfsTrips, parseWebsiteAlerts } from './sources.t
 import { tripCalls, websiteCancellation } from './trips.ts'
 
 const rt = bindings.transit_realtime
-const date = '20261211'
-const identifiers = Object.keys(JSON.parse(readFileSync(new URL('../../src/data/martaAlertIndex.json', import.meta.url), 'utf8')).trips)
+const date = '20261212'
+const index = JSON.parse(readFileSync(new URL('../../src/data/martaAlertIndex.json', import.meta.url), 'utf8')) as RailTripIndex
+const identifiers = Object.keys(index.trips)
 const trip = identifiers.find(id => tripCalls(id, date, 'cancellation').length > 3)!
 const calls = tripCalls(trip, date, 'cancellation')
 const call = calls[0]
@@ -60,7 +62,8 @@ test('matches dated GTFS cancellations and skipped stops, leaving broad suspensi
   assert.equal(exactAlertCall({ ...cancelled, calls: [call, { ...call, tripId: 'ambiguous' }] }, call.station,
     { ...call, scheduledArrival: call.scheduledArrival ?? undefined }, stationKey), undefined)
   const { NO_SERVICE } = rt.Alert.Effect
-  const encoded = payload([{ id: 'line', alert: { effect: NO_SERVICE, informedEntity: [{ routeId: '29226' }] } },
+  const routeId = Object.keys(index.routes)[0]
+  const encoded = payload([{ id: 'line', alert: { effect: NO_SERVICE, informedEntity: [{ routeId }] } },
     { id: 'trip', alert: { effect: NO_SERVICE, informedEntity: [{ trip: { tripId: call.tripId, startDate: date } }] } }])
   const [line, trip] = parseGtfsAlerts(encoded, now)
   assert.equal(line.calls.length, 0)

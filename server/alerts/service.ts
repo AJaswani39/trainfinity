@@ -63,6 +63,7 @@ export function installAlertRoutes(app: Express, ttlMs: number, rail: () => Rail
     },
   }
   const bySource = new Map<AlertSource, RailAlert[]>()
+  const observedBySource = new Map<AlertSource, string[]>()
   let pending: Promise<void> | undefined
   let refreshAfter = 0
   let lastComparisonKey = ''
@@ -97,6 +98,7 @@ export function installAlertRoutes(app: Express, ttlMs: number, rail: () => Rail
           }
           const incoming = result.value
           const incomingIds = new Set(incoming.map(alert => alert.id))
+          observedBySource.set(source, [...incomingIds])
           // Keep already-published planned notices after their listing is scheduled to disappear.
           const retained = (bySource.get(source) ?? []).filter(alert => !incomingIds.has(alert.id) && (
             (alert.listingExpiresAt !== null && alert.listingExpiresAt <= at
@@ -108,6 +110,7 @@ export function installAlertRoutes(app: Express, ttlMs: number, rail: () => Rail
           snapshot.sources[source] = { fresh: true, refreshedAt: at }
         }
         snapshot.alerts = [...bySource.values()].flat()
+        snapshot.observedAlertIds = [...observedBySource.values()].flat()
         history?.record({ kind: 'alerts', at, sources: samples })
         lastComparisonKey = ''
         compare(at)

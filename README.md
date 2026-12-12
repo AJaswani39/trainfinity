@@ -1,4 +1,4 @@
-# trainFinity v0.8 — TTLfinity
+# trainFinity v0.9 — LastTrainfinity
 
 Mapfinity displays MARTA rail coordinates on an interactive map of Atlanta. Select a marker to see the train ID, direction, and destination.
 
@@ -27,7 +27,7 @@ The proxy uses the `/mcsmrail/itsmarta/railrealtimearrivals/developerservices/tr
 
 ## Static rail network
 
-Railfinity bundles a rail-only cache from the official MARTA static GTFS archive. Run `python scripts/build_rail_cache.py` to refresh it, or pass the path to a downloaded official archive. The cache records its source URL, archive checksum, and static calendar date range. It includes 38 parent stations and 22 trip shapes from the August 22–December 11, 2026 schedule. Station coordinates come from parent stop records, and serving lines come from scheduled rail trips and stop times. The generator reduces shape vertices with a 3 m tolerance while retaining the original GTFS coordinates for every kept vertex.
+Railfinity bundles a rail-only cache from the official MARTA static GTFS archive. Run `python scripts/build_rail_cache.py` to refresh it, or pass the path to a downloaded official archive. The cache records its source URL, archive checksum, and static calendar date range. It includes 38 parent stations and 24 trip shapes from the December 12, 2026–April 16, 2027 schedule. Station coordinates come from parent stop records, and serving lines come from scheduled rail trips and stop times. The generator reduces shape vertices with a 3 m tolerance while retaining the original GTFS coordinates for every kept vertex.
 
 Both colors stay visible where Red and Gold or Blue and Green share tracks. Line filters control route geometry and which stations are shown. Live train markers stay visible. A selected train highlights its visible line. Station labels appear from zoom level 14. The static network includes scheduled variants and may differ from current service during disruptions.
 
@@ -41,7 +41,7 @@ Select a station to open its Departurefinity board. Rows are grouped by directio
 
 MARTA publishes predicted arrivals (`NEXT_ARR`) and scheduled arrival rows, with a signed `DELAY` in seconds on some live rows. The feed supplies no predicted departure time or GTFS trip ID. Schedule matches use station, line, direction, destination, and a unique nearby time, adjusted by the reported delay when present. Ambiguous rows stay separate. The board omits arrivals terminating at the selected station and offers map location only for a fresh prediction that agrees with a drawn train's ID, line, direction, and destination.
 
-The same GTFS cache generator also builds the station timetable from `stop_times.txt`, the trip patterns, service calendar, and date exceptions. The browser loads the timetable on first station selection. GTFS times over 24 hours retain their original service day, including across midnight and daylight-saving transitions. The bundled archive's calendar ends December 11, 2026. Refresh both caches with `python scripts/build_rail_cache.py` when MARTA publishes a later archive.
+The same GTFS cache generator also builds the station timetable from `stop_times.txt`, the trip patterns, service calendar, and date exceptions. The browser loads the timetable on first station selection. GTFS times over 24 hours retain their original service day, including across midnight and daylight-saving transitions. Refresh the caches with `python scripts/build_rail_cache.py` when MARTA publishes a later archive.
 
 An elapsed time is removed from the board without assigning a service outcome.
 
@@ -65,7 +65,7 @@ Only dated trips or explicitly dated website departures with a unique static tim
 
 MARTA's website alert listing supplies text and listing expiration, but may omit a publication timestamp and stable ID. An official article link provides a stable reference when available. Otherwise a text fingerprint identifies the notice and a rewritten notice may appear as a separate record. The listing expiration can precede the service window described in the notice. During live testing, the GTFS alert feed was empty and trip updates had no matches for the bundled rail trip IDs. The website published an upcoming Lindbergh Center service suspension.
 
-The GTFS generator also writes a backend-only trip index. Rebuild with `python scripts/build_rail_cache.py` when MARTA publishes a newer archive. The bundled timetable ends December 11, 2026, so alerts beyond its coverage can still display as notices even when trip matching is unavailable. Alert lifecycle events, confirmed cancellations, and possible conflicts use the same Historyfinity database and retention. Absence after two successful samples can withdraw a notice from history without assigning a service outcome. Failed requests do not count toward withdrawal.
+The GTFS generator also writes a trip index used by the alert backend and journey planner. Alerts beyond timetable coverage can still display as notices even when trip matching is unavailable. Alert lifecycle events, confirmed cancellations, and possible conflicts use the same Historyfinity database and retention. Absence after two successful samples can withdraw a notice from history without assigning a service outcome. Failed requests do not count toward withdrawal.
 
 ### TTLfinity
 
@@ -74,5 +74,13 @@ Open **TTLfinity** next to Keenchhfinity to browse retained disruption incidents
 `MARTA_ALERT_RENEWAL_WINDOW_SECONDS` sets the maximum gap from a known expiration to a possible renewal. The default is 1800 seconds and the supported range is 1–86400. Matching requires exact normalized notice text and affected scope. Different IDs need matching effective windows to be grouped as duplicates. Renewals require a station or dated trip, nearby effective windows, a unique incident match, and sufficient monitoring coverage. Both links are shown as inferred. Confirmed extensions require later published deadlines for the same identifiable notice. Listing expiry and GTFS Trip Updates tracking windows are identified separately from published service windows.
 
 The existing SQLite migration and retention machinery handles lifecycle revisions, source timestamp fields and monitoring gaps. Recording starts with the first alert sample processed after the upgrade. The timeline timestamps reflect when trainFinity detected an event. Expiration and confirmed feed absence leave service restoration unverified.
+
+### LastTrainfinity
+
+Choose any two rail stations in **LastTrainfinity**. The planner shows the fastest complete itinerary per viable first train, the last viable boarding time, alternatives, and transfer margins after deducting the selected minimum buffer. The **Reverse** button swaps the stations and recalculates. **Destination Cosmic Silence** counts down to the route's final viable boarding time. **Strandfinity** indicates that trains still depart even though the remaining departures cannot complete the selected trip.
+
+The planner groups the service night from 03:00 to 03:00 Atlanta time and keeps each train on its published GTFS service date, including 24+ hour calls. Transfers are between trains serving the same parent station. The published archive has no transfer or pathway table, so the configurable buffer defaults to five minutes and applies equally at every station.
+
+The planner uses existing fresh rail and alert snapshots. Uniquely matched arrival predictions adjust feasibility. A matched arrival plus scheduled dwell estimates departure at that stop. A carried delay can make an onward connection less feasible without creating extra boarding time at stops lacking their own prediction. Fresh, dated trip cancellations and precise skipped stops can remove affected legs. Broader notices and incomplete feeds leave the route unverified. Journey planning and countdowns run locally without additional feed requests or history writes.
 
 Run `npm run test:alerts` for source parsing, cancellation matching, conflicting predictions, and outage regression checks.

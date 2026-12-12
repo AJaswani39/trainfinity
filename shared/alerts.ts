@@ -16,6 +16,14 @@ export interface AlertCall {
   scheduledDeparture: number
 }
 
+export interface AlertTripImpact {
+  tripId: string
+  serviceDate: string
+  kind: AlertCall['kind']
+  stopId?: string
+  sequence?: number
+}
+
 export interface RailAlert {
   id: string
   source: AlertSource
@@ -34,6 +42,7 @@ export interface RailAlert {
   /** Station pairs explicitly reported as a corridor, in normalized station names. */
   segments: [string, string][]
   calls: AlertCall[]
+  tripImpacts?: AlertTripImpact[]
   selectors?: { routeId?: string; stopId?: string; tripId?: string; serviceDate?: string }[]
   effectCode?: number
   causeCode?: number
@@ -58,6 +67,7 @@ export interface AlertSnapshot {
   alerts: RailAlert[]
   sources: Record<AlertSource, { fresh: boolean; refreshedAt: number | null }>
   conflicts: AlertConflict[]
+  observedAlertIds?: string[]
 }
 
 export function alertStatus(alert: RailAlert, at: number) {

@@ -18,6 +18,7 @@ const atlanta: [number, number] = [33.749, -84.388]
 const DepartureBoard = lazy(() => import('./DepartureBoard.tsx'))
 const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
 const TTLPanel = lazy(() => import('./TTLPanel.tsx'))
+const JourneyPanel = lazy(() => import('./JourneyPanel.tsx'))
 const TrainPathLayer = lazy(() => import('./TrainPathLayer.tsx'))
 const initialZoom = 11
 declare const __CARTO_KEY__: string
@@ -47,6 +48,7 @@ export default function App() {
   const [locateRequest, setLocateRequest] = useState<{ id: string }>()
   const [historyOpen, setHistoryOpen] = useState(false)
   const [ttlOpen, setTTLOpen] = useState(false)
+  const [journeyOpen, setJourneyOpen] = useState(false)
   const [showAlertOverlay, setShowAlertOverlay] = useState(false)
   const { snapshot: alerts, unavailable: alertsUnavailable, now: alertTime } = useServiceAlerts()
   const activeAlerts = useMemo(() => alerts?.alerts.filter(alert => alertStatus(alert, alertTime) === 'active') ?? [], [alerts, alertTime])
@@ -146,6 +148,12 @@ export default function App() {
                 ? <time dateTime={positionsRefreshedAt}>{atlantaTime.format(new Date(positionsRefreshedAt))}</time>
                 : 'Awaiting data'}</dd></dl>
             </section>
+            <details className="panel history-section" onToggle={event => setJourneyOpen(event.currentTarget.open)}>
+              <summary>LastTrainfinity</summary>
+              {journeyOpen && <Suspense fallback={<p>Loading journey planner…</p>}>
+                <JourneyPanel rail={failed ? undefined : snapshot ?? undefined} alerts={alerts} />
+              </Suspense>}
+            </details>
             <AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} />
             <details className="panel history-section ttl-section" onToggle={event => setTTLOpen(event.currentTarget.open)}>
               <summary>TTLfinity</summary>

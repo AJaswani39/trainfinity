@@ -5,13 +5,10 @@ import type { AlertCall, AlertPeriod } from '../../shared/alerts.ts'
 import { railStations } from '../../src/railNetwork.ts'
 import { serviceOnDay } from '../../src/departures.ts'
 import type { RailSchedule } from '../../src/departures.ts'
-
-type Stop = [sequence: number, stopId: string, stationId: string, arrival: number | null, departure: number | null, pickup: boolean]
-type Trip = [line: string, direction: string, service: string, destinationId: string, shapeId: string, stops: Stop[]]
-interface Index { routes: Record<string, string>; stops: Record<string, string>; trips: Record<string, Trip> }
+import type { RailTripIndex, RailTrip as Trip, RailTripStop as Stop } from '../../shared/railTrips.ts'
 
 const load = <T>(name: string) => JSON.parse(readFileSync(new URL('../../src/data/' + name + '.json', import.meta.url), 'utf8')) as T
-const index = load<Index>('martaAlertIndex')
+const index = load<RailTripIndex>('martaAlertIndex')
 export const schedule = load<RailSchedule>('martaSchedule')
 const byId = new Map(railStations.map(station => [station.id, station]))
 export const stationNames = new Map(railStations.map(station => [stationKey(station.name), station]))

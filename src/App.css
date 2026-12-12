@@ -134,6 +134,22 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .ttl-events { padding-inline-start: 20px; }
 .ttl-events li { margin-bottom: 6px; }
 .ttl-events pre { white-space: pre-wrap; }
+.journey-panel { margin-top: 10px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.journey-controls { display: grid; gap: 7px; }
+.journey-controls label { display: grid; gap: 3px; min-width: 0; }
+.journey-controls select { width: 100%; padding: 6px; color: inherit; background: #172332; border: 1px solid #334252; border-radius: 5px; font: inherit; }
+.journey-controls select option { background: #172332; }
+.journey-controls button { display: inline-flex; align-items: center; gap: 5px; justify-self: start; }
+.journey-controls button:disabled { opacity: .5; cursor: default; }
+.journey-context, .journey-panel time { color: #b8cada; }
+.journey-countdown { display: block; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: #f9ce83; }
+.journey-card { border-top: 1px solid #334252; padding: 9px 0; }
+.journey-card p { margin: 4px 0; }
+.journey-panel ol, .journey-panel ul { padding-inline-start: 18px; }
+.journey-panel li + li { margin-top: 7px; }
+.journey-badges { display: flex; flex-wrap: wrap; gap: 5px; }
+.journey-badges strong { border: 1px solid #45576b; border-radius: 4px; padding: 1px 5px; font-size: 10px; }
+.journey-failures strong { color: #ffcb80; }
 .official-alert { margin: 4px 0; overflow-wrap: anywhere; }
 .official-alert summary { color: #ffcf86; cursor: pointer; }
 .official-alert a { display: inline-block; margin-top: 4px; color: #8adace; }

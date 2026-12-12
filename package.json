@@ -1,7 +1,7 @@
 {
   "name": "trainfinity",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.9.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently --kill-others --names api,web \"node --watch --import tsx server/index.ts --loopback\" \"vite --bypass-lock\"",
@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "test:history": "node --import tsx --test server/history/database.test.ts server/history/lifecycle.test.ts",
     "test:alerts": "node --import tsx --test server/alerts/alerts.test.ts",
+    "test:journeys": "node --import tsx --test server/journeyPlanner.test.ts",
     "preview": "vite preview",
     "dev:server": "node --watch --import tsx server/index.ts --loopback",
     "dev:client": "vite",

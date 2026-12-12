@@ -232,6 +232,7 @@ export function parseGtfsAlerts(bytes: Uint8Array, now: number): RailAlert[] {
     const stations: string[] = []
     const tripIds: string[] = []
     const calls: AlertCall[] = []
+    const tripImpacts: NonNullable<RailAlert['tripImpacts']> = []
     const selectors: NonNullable<RailAlert['selectors']> = []
     let rail = false
     const noService = alert.effect === realtime.Alert.Effect.NO_SERVICE
@@ -258,7 +259,10 @@ export function parseGtfsAlerts(bytes: Uint8Array, now: number): RailAlert[] {
       if (!noService || !indexedLine || (routeId && indexedLine !== line) || (selector.stopId && !station)) continue
       const selectedStop = selector.stopId ? { stopId: selector.stopId } : undefined
       const kind = selectedStop ? 'skipped stop' : 'cancellation'
-      if (selector.trip?.startDate) calls.push(...tripCalls(tripId, selector.trip.startDate, kind, selectedStop))
+      if (selector.trip?.startDate) {
+        calls.push(...tripCalls(tripId, selector.trip.startDate, kind, selectedStop))
+        tripImpacts.push({ tripId, serviceDate: selector.trip.startDate, kind, stopId: selectedStop?.stopId })
+      }
       else if (periods.length === 1) calls.push(...tripCallsInPeriod(tripId, periods[0], selectedStop))
     }
     if (!rail) return []
@@ -275,7 +279,7 @@ export function parseGtfsAlerts(bytes: Uint8Array, now: number): RailAlert[] {
       publishedAt: null, listingExpiresAt: null, url: officialLink(english(alert.url)),
       periods, category, severity, lines: uniq(lines), stations: uniq(stations),
       sourceTimes: { activePeriods: rawPeriods(alert.activePeriod), impactPeriods: rawPeriods(alert.impactPeriod) },
-      tripIds: uniq(tripIds), segments: [], calls: uniqueCalls(calls), selectors,
+      tripIds: uniq(tripIds), segments: [], calls: uniqueCalls(calls), selectors, tripImpacts,
       effectCode: alert.effect ?? undefined, causeCode: alert.cause ?? undefined,
     }]
   })
@@ -310,12 +314,19 @@ export function parseGtfsTrips(bytes: Uint8Array, now: number): RailAlert[] {
     const stations = uniq(canceled ? calls.map(call => call.station) : [...calls.map(call => call.station),
       ...skipped.flatMap(stop => railStationFromStop(stop.stopId, true) ?? [])])
     const category = canceled ? 'cancellation' : 'skipped stop'
+    const tripImpacts: NonNullable<RailAlert['tripImpacts']> = indexedLine !== line ? [] : canceled
+      ? [{ tripId, serviceDate: date, kind: 'cancellation' }]
+      : skipped.flatMap(stop => {
+        const stopId = stop.stopId || undefined
+        const sequence = Object.hasOwn(stop, 'stopSequence') ? stop.stopSequence ?? undefined : undefined
+        return stopId || sequence !== undefined ? [{ tripId, serviceDate: date, kind: 'skipped stop', stopId, sequence }] : []
+      })
     return [{ id: 'trip/' + entity.id + '/' + date, source: 'GTFS trip updates', sourceId: entity.id,
       title: canceled ? 'Trip canceled' : 'Stops skipped', text: '', url: serviceUpdates,
       publishedAt: millis(update.timestamp), listingExpiresAt: null, periods: [{ start: serviceDayStart(serviceDay), end }],
       periodBasis: 'trip tracking',
       sourceTimes: Object.hasOwn(update, 'timestamp') && update.timestamp != null ? { updateTimestamp: String(update.timestamp) } : undefined,
-      category, severity: severityFor(category), lines: [line], stations, tripIds: [tripId], segments: [], calls,
+      category, severity: severityFor(category), lines: [line], stations, tripIds: [tripId], segments: [], calls, tripImpacts,
       selectors: [{ tripId, routeId: update.trip.routeId || undefined, serviceDate: date }] }]
   })
 }
