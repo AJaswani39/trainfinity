@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import type { BusCatalog } from '../shared/bus.ts'
 import busCatalogUrl from './data/martaBusCatalog.json?url'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
+import { fetchApi } from './transitApi.ts'
 
 async function read<T>(path: string, signal: AbortSignal, cache?: RequestCache) {
-  const response = await fetch(path, { signal, cache })
+  const response = await (path.startsWith('/api/') ? fetchApi(path, { signal, cache }) : fetch(path, { signal, cache }))
   if (!response.ok) throw new Error('MARTA bus data unavailable')
   return response.json() as Promise<T>
 }

@@ -6,6 +6,8 @@ import type { HistoryEvent, HistoryPage, HistoryStats } from '../shared/history.
 import { railLines, railStations } from './railNetwork.ts'
 import { AlertDetails } from './AlertsPanel.tsx'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
+import { androidBuild, apiUrl, fetchApi } from './transitApi.ts'
+import { isDisconnected, useConnectivity } from './connectivity.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
@@ -31,7 +33,7 @@ function search(filters: Filters) {
 }
 
 async function historyJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal })
+  const response = await fetchApi(url, { signal })
   if (!response.ok) throw new Error('History is unavailable')
   return response.json() as Promise<T>
 }
@@ -109,7 +111,10 @@ function HistoryEntry({ event, onPath }: { event: HistoryEvent; onPath: (runId: 
 function HistoryOverview() {
   const [stats, setStats] = useState<HistoryStats>()
   const [failed, setFailed] = useState(false)
+  const { status, epoch } = useConnectivity()
+  const disconnected = isDisconnected(status)
   useEffect(() => {
+    if (disconnected) return
     const abort = new AbortController()
     const refresh = () => {
       void historyJson<HistoryStats>('/api/history/stats', abort.signal)
@@ -119,7 +124,7 @@ function HistoryOverview() {
     refresh()
     const timer = window.setInterval(refresh, 30_000)
     return () => { abort.abort(); window.clearInterval(timer) }
-  }, [])
+  }, [disconnected, epoch])
 
   if (failed && !stats) return <p>Database statistics unavailable.</p>
   if (!stats) return <p>Loading database statistics…</p>
@@ -204,8 +209,8 @@ export default memo(function HistoryPanel({ station, onPath }: { station?: strin
         <button className="board-button" type="submit" disabled={loading}>Apply filters</button>
       </form>
       <div className="history-exports">
-        <a href={'/api/history/export?' + query + '&format=csv'}>Export CSV</a>
-        <a href={'/api/history/export?' + query + '&format=json'}>Export JSON</a>
+        <a href={apiUrl('/api/history/export?' + query + '&format=csv')} target={androidBuild ? '_blank' : undefined} rel="noreferrer">Export CSV</a>
+        <a href={apiUrl('/api/history/export?' + query + '&format=json')} target={androidBuild ? '_blank' : undefined} rel="noreferrer">Export JSON</a>
       </div>
       <p>Newest events first</p>
       {loading && <p role="status">Loading history…</p>}

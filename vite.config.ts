@@ -1,14 +1,20 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { fileURLToPath } from 'node:url'
 import { apiPort } from './server/port.ts'
+import { validateBackend } from './shared/backendOrigin.ts'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'CARTO_KEY')
   const cartoKey = (process.env.CARTO_KEY ?? env.CARTO_KEY ?? '').trim()
   const proxy = { '/api': 'http://127.0.0.1:' + apiPort() }
+  const native = mode === 'mobile'
+  const backend = native ? process.env.TRAINFINITY_ANDROID_BACKEND_URL?.trim() : undefined
+  const publicBackend = backend && validateBackend(backend)
+  if (backend && !publicBackend) throw new Error('TRAINFINITY_ANDROID_BACKEND_URL must be an HTTPS origin without credentials')
   return {
-    plugins: [react(), VitePWA({
+    plugins: [react(), !native && VitePWA({
       registerType: 'prompt',
       injectRegister: null,
       manifest: {
@@ -45,7 +51,16 @@ export default defineConfig(({ mode }) => {
         }],
       },
     })],
-    define: { __CARTO_KEY__: JSON.stringify(cartoKey) },
+    build: { outDir: native ? 'dist-mobile' : 'dist' },
+    resolve: { alias: native ? [{
+      find: 'virtual:pwa-register',
+      replacement: fileURLToPath(new URL('./src/noServiceWorker.ts', import.meta.url)),
+    }] : [] },
+    define: {
+      __CARTO_KEY__: JSON.stringify(cartoKey),
+      __ANDROID_BUILD__: JSON.stringify(native),
+      __ANDROID_BACKEND__: JSON.stringify(publicBackend || ''),
+    },
     server: { proxy },
     preview: { proxy },
   }

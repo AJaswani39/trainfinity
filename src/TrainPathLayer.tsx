@@ -4,13 +4,14 @@ import { CircleMarker, Pane, Polyline, useMap } from 'react-leaflet'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import type { TrainPath } from '../shared/history.ts'
 import type { Coordinate } from './railNetwork.ts'
+import { fetchApi } from './transitApi.ts'
 
 export type TrainPathRequest = { trainId: string } | { runId: number }
 
 async function loadPath(request: TrainPathRequest, signal?: AbortSignal, before?: number) {
   const params = new URLSearchParams('runId' in request ? { runId: String(request.runId) } : { trainId: request.trainId })
   if (before) params.set('before', String(before))
-  const response = await fetch('/api/history/path?' + params, { signal })
+  const response = await fetchApi('/api/history/path?' + params, { signal })
   if (response.status === 404) return null
   if (!response.ok) throw Error('Train history unavailable')
   const path = await response.json() as TrainPath

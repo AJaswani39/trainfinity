@@ -1,4 +1,6 @@
 import express from 'express'
+import cors from 'cors'
+import { androidOrigin } from '../shared/backendOrigin.ts'
 import type { RailData, RailSnapshot } from '../shared/rail.ts'
 import type { HistoryService } from './history/service.ts'
 import { installHistoryRoutes } from './history/routes.ts'
@@ -9,6 +11,8 @@ export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, poll
   alertsTtlMs?: number, busTtlMs?: number) {
   const app = express()
   app.disable('x-powered-by')
+  app.use('/api', cors({ origin: (origin, callback) => callback(null, origin === androidOrigin), methods: ['GET', 'HEAD'],
+    exposedHeaders: ['X-Rail-Poll-Seconds'] }))
   app.get('/api/health', (_request, response) => response.set('Cache-Control', 'no-store').status(204).end())
   let snapshot: RailSnapshot | undefined
   let refreshAfter = 0

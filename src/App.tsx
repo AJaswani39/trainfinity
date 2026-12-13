@@ -13,6 +13,8 @@ import type { BusGeometry, BusSnapshot } from '../shared/bus.ts'
 import { useBusCatalog, useBusResource } from './useBus.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { PwaControls } from './PwaControls.tsx'
+import { AndroidBackendPanel } from './AndroidBackendPanel.tsx'
+import { androidBuild } from './transitApi.ts'
 import { MobileDock, MobileSheetHeader } from './MobileWorkspace.tsx'
 import type { MobileView } from './MobileWorkspace.tsx'
 import { isBoolean, isSmallString, preferLightweightMotion, useCompactLayout, useDisplayPreference, useKeyboardViewport } from './useDisplayPreferences.ts'
@@ -41,7 +43,7 @@ export default function App() {
   const disconnected = isDisconnected(connection.status)
   const failed = disconnected || railFailed || !!snapshot && connection.epoch !== railEpoch
   const backendLabel = { checking: 'Checking backend', connected: 'Backend connected', offline: 'Offline',
-    'backend-unavailable': 'Backend offline' }[connection.status]
+    'backend-unavailable': 'Backend offline', 'backend-unconfigured': 'Set backend URL', paused: 'Updates paused' }[connection.status]
   const [motion] = useState(() => new TrainMotion())
   const [smooth, setSmooth] = useDisplayPreference('smooth', () => !preferLightweightMotion(), isBoolean)
   const [lines, setLines] = useDisplayPreference('lines', defaultLines, isLineSelection)
@@ -123,13 +125,32 @@ export default function App() {
     return () => window.removeEventListener('keydown', escape)
   }, [compact, mobileView, closeSheet])
   useEffect(() => {
-    if (!disconnected) void dispatch(refreshRail())
-  }, [dispatch, disconnected])
-  useEffect(() => {
     if (disconnected) return
-    const timer = window.setInterval(() => void dispatch(refreshRail()), pollSeconds * 1_000)
-    return () => window.clearInterval(timer)
-  }, [dispatch, pollSeconds, disconnected])
+    let abort: (() => void) | undefined
+    function refresh() {
+      if (abort) return
+      const task = dispatch(refreshRail())
+      abort = task.abort
+      void task.finally(() => { abort = undefined })
+    }
+    const initial = window.setTimeout(refresh, 0)
+    const timer = window.setInterval(refresh, pollSeconds * 1_000)
+    return () => { window.clearTimeout(initial); window.clearInterval(timer); abort?.() }
+  }, [dispatch, pollSeconds, disconnected, connection.epoch])
+  useEffect(() => {
+    if (!androidBuild) return
+    function back(event: Event) {
+      if (mobileView !== 'map' && compact) {
+        event.preventDefault()
+        closeSheet()
+      } else if (trainPath && !document.querySelector('.leaflet-popup')) {
+        event.preventDefault()
+        closeTrainPath()
+      }
+    }
+    window.addEventListener('trainfinity:android-back', back, true)
+    return () => window.removeEventListener('trainfinity:android-back', back, true)
+  }, [mobileView, compact, closeSheet, trainPath, closeTrainPath])
 
   const trains = snapshot?.trains ?? emptyTrains
   const station = railStations.find(item => item.id === stationId)
@@ -145,7 +166,7 @@ export default function App() {
         <div className="brand"><div className="brand-icon"><TrainFront size={23} /></div>train<span>Finity</span></div>
         <div className="topbar-tools">
           {disconnected && <span className="connection-badge" role="status">{backendLabel}</span>}
-          <PwaControls placement="header" />
+          {!androidBuild && <PwaControls placement="header" />}
           <div className="location"><MapPin size={15} /> Atlanta, GA</div>
         </div>
       </header>
@@ -267,7 +288,7 @@ export default function App() {
                 <input type="checkbox" checked={showAlertOverlay} onChange={event => setShowAlertOverlay(event.target.checked)} /> Show disruption overlay
               </label>
             </section>
-            <PwaControls placement="settings" />
+            {androidBuild ? <AndroidBackendPanel /> : <PwaControls placement="settings" />}
             </div>
           </aside>
         </div>

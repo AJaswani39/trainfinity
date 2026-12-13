@@ -1,0 +1,17 @@
+{
+  "appId": "com.trainfinity.app",
+  "appName": "trainFinity",
+  "webDir": "dist-mobile",
+  "server": {
+    "hostname": "app.trainfinity.local",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#0b1018",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": { "style": "DARK", "insetsHandling": "css" }
+  }
+}

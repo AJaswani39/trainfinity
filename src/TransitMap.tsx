@@ -37,7 +37,17 @@ function MapControls() {
       frame = requestAnimationFrame(() => map.invalidateSize({ animate: false, debounceMoveend: true }))
     })
     observer.observe(element)
-    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
+    function back(event: Event) {
+      if (event.defaultPrevented || !element.querySelector('.leaflet-popup')) return
+      event.preventDefault()
+      map.closePopup()
+    }
+    window.addEventListener('trainfinity:android-back', back)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      window.removeEventListener('trainfinity:android-back', back)
+    }
   }, [map])
   return <div className="leaflet-top leaflet-right">
     <button className="leaflet-control recenter" title="Center on Atlanta" aria-label="Center on Atlanta"

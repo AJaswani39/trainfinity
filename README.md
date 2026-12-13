@@ -110,3 +110,19 @@ Build the app with `npm run build` and serve it with the existing Express backen
 Use **Install trainFinity** in the app installation panel when the browser offers it. On **iPhone or iPad**, open the HTTPS URL in Safari, choose **Share → Add to Home Screen**, enable **Open as Web App** if offered, and tap **Add**. On **Android**, open the URL in Chrome and use the menu's **Install app** or **Add to Home screen** option. The first online visit lets the service worker prepare the offline shell. The **Update available** button activates a downloaded release and reloads when you choose it.
 
 Offline startup includes the layout, rail map geometry, rail schedules and planner trip data, and the static bus catalog. The worker precaches a fixed same-origin build manifest with a 10 MiB budget per release and cleans old assets on activation. Live feeds, history, bus geometry and boards, multimodal calculations, and third-party map tiles use the network. Vehicle positions already shown in an open tab are marked stale during a disconnection. Live positions are absent after a cold offline launch. Preferences remain in browser storage.
+
+### Mobilefinity for Android
+
+Install Node.js 22+, Android Studio, JDK 21 and Android SDK Platform 36. Configure `ANDROID_HOME` (or Android Studio's SDK path) and use JDK 21 for Gradle. Use an emulator or device with a current Android System WebView. Then run:
+
+```sh
+npm ci
+npm run mobile:sync
+npm run mobile:open
+```
+
+Select your emulator or USB-debugging device in Android Studio and click **Run**. For a command-line debug APK, run `npm run mobile:apk`. Gradle writes it to `android/app/build/outputs/apk/debug/app-debug.apk`. The native build uses `dist-mobile`; `npm run build` still produces the browser PWA in `dist`.
+
+Run the existing Express backend and expose its `/api` routes through an HTTPS origin your Android device can reach and trust. In the app, open **More → Android backend**, enter that origin, and choose **Save backend**. For a build-time default, set the public environment variable `TRAINFINITY_ANDROID_BACKEND_URL` before building. Both settings accept an HTTPS origin without a path or credentials. An HTTP localhost or emulator LAN address is insufficient. Keep the MARTA credential in the Express environment. The backend allows cross-origin API reads from the app's fixed WebView origin, `https://app.trainfinity.local`. Native assets ship in the APK and the native build does not register a service worker.
+
+For a device check, configure the backend and verify **Backend connected**, open a station or bus board, and pan and zoom the map. Back closes the open sheet, popup, or train path before using WebView history or minimizing the app. Send the app to the background and reopen it to check that polls resume, then force-stop and relaunch to check that preferences and the backend URL persist. The server continues recording history independently of the app.

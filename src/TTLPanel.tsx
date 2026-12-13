@@ -6,6 +6,8 @@ import { lifecycleStatuses } from '../shared/lifecycle.ts'
 import type { LifecycleEvent, LifecycleIncident, LifecycleNotice, LifecyclePage, LifecycleStatus } from '../shared/lifecycle.ts'
 import { AlertDetails } from './AlertsPanel.tsx'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
+import { fetchApi } from './transitApi.ts'
+import { isDisconnected, useConnectivity } from './connectivity.ts'
 
 const dates = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', year: 'numeric',
@@ -20,7 +22,7 @@ function duration(ms: number) {
 }
 
 async function read<T>(url: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) })
+  const response = await fetchApi(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) })
   if (!response.ok) throw new Error('Alert history unavailable')
   return response.json() as Promise<T>
 }
@@ -53,10 +55,13 @@ function NoticeTiming({ notice }: { notice: LifecycleNotice }) {
 }
 
 function Timeline({ incident }: { incident: number }) {
+  const { status, epoch } = useConnectivity()
+  const disconnected = isDisconnected(status)
   const [before, setBefore] = useState<number>()
   const [page, setPage] = useState<{ events: LifecycleEvent[]; next: number | null }>()
   const [error, setError] = useState(false)
   useEffect(() => {
+    if (disconnected) return
     const abort = new AbortController()
     const url = '/api/history/alert-lifecycle/timeline?incident=' + incident + (before ? '&before=' + before : '')
     async function load() {
@@ -70,7 +75,7 @@ function Timeline({ incident }: { incident: number }) {
     void load()
     const timer = window.setInterval(() => void load(), 60_000)
     return () => { abort.abort(); window.clearInterval(timer) }
-  }, [incident, before])
+  }, [incident, before, disconnected, epoch])
 
   return <>
     {error && <p role="status">Timeline refresh failed.</p>}
@@ -127,6 +132,8 @@ function Incident({ incident }: { incident: LifecycleIncident }) {
 }
 
 export default function TTLPanel() {
+  const { status: connection, epoch } = useConnectivity()
+  const disconnected = isDisconnected(connection)
   const [line, setLine] = useDisplayPreference('ttl-line', '', isSmallString)
   const [status, setStatus] = useDisplayPreference('ttl-status', '', (value): value is LifecycleStatus | '' =>
     value === '' || lifecycleStatuses.some(status => status === value))
@@ -135,6 +142,7 @@ export default function TTLPanel() {
   const [page, setPage] = useState<LifecyclePage>()
   const [error, setError] = useState(false)
   useEffect(() => {
+    if (disconnected) return
     const abort = new AbortController()
     const query = new URLSearchParams({ line, status, minutes: minimum, offset: String(offset) })
     async function load() {
@@ -148,7 +156,7 @@ export default function TTLPanel() {
     void load()
     const timer = window.setInterval(() => void load(), 60_000)
     return () => { abort.abort(); window.clearInterval(timer) }
-  }, [line, status, minimum, offset])
+  }, [line, status, minimum, offset, disconnected, epoch])
 
   function reset() { setOffset(0); setPage(undefined); setError(false) }
 

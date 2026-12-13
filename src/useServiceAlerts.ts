@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { alertSources } from '../shared/alerts.ts'
 import type { AlertSnapshot } from '../shared/alerts.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
+import { fetchApi } from './transitApi.ts'
 
 export function useServiceAlerts() {
   const { status, epoch } = useConnectivity()
@@ -15,7 +16,7 @@ export function useServiceAlerts() {
     const abort = new AbortController()
     async function refresh() {
       try {
-        const response = await fetch('/api/alerts', {
+        const response = await fetchApi('/api/alerts', {
           cache: 'no-store', signal: AbortSignal.any([abort.signal, AbortSignal.timeout(12_000)]),
         })
         if (!response.ok) throw Error('Alert feed unavailable')

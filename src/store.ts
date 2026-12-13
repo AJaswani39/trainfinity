@@ -2,10 +2,11 @@ import { configureStore, createAsyncThunk, createSlice } from '@reduxjs/toolkit'
 import { useDispatch, useSelector } from 'react-redux'
 import type { RailSnapshot } from '../shared/rail.ts'
 import { connectionSnapshot } from './connectivity.ts'
+import { fetchApi } from './transitApi.ts'
 
-export const refreshRail = createAsyncThunk('rail/refresh', async () => {
+export const refreshRail = createAsyncThunk('rail/refresh', async (_, { signal }) => {
   const epoch = connectionSnapshot().epoch
-  const response = await fetch('/api/rail', { cache: 'no-store', signal: AbortSignal.timeout(12_000) })
+  const response = await fetchApi('/api/rail', { signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) })
   const seconds = Number(response.headers.get('X-Rail-Poll-Seconds'))
   const pollSeconds = Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86_400 ? seconds : null
   const snapshot = response.ok ? await response.json() as RailSnapshot : null
