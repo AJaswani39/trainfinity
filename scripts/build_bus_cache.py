@@ -71,7 +71,8 @@ def build(archive, archive_hash):
     exceptions = {row["date"] + "/" + row["service_id"]: row["exception_type"] == "1"
                   for row in rows("calendar_dates") if row["service_id"] in services}
     stations = {row["stop_id"]: [row["stop_name"], float(row["stop_lat"]), float(row["stop_lon"]),
-                sorted(stop_routes[row["stop_id"]]), row.get("parent_station") or None]
+                sorted(stop_routes[row["stop_id"]]), row.get("parent_station") or None,
+                int(row.get("wheelchair_boarding") or "0")]
                 for row in rows("stops") if row["stop_id"] in stop_routes}
     metadata = {"source": SOURCE, "sha256": archive_hash}
     write("martaBusCatalog.json", {**metadata, "routes": routes, "stops": stations})

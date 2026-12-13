@@ -380,3 +380,10 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
       var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
   }
 }
+
+.location-origin { display: grid; gap: 8px; min-width: 0; }
+.location-origin select { width: 100%; min-width: 0; }
+.location-origin p { margin: 0; }
+.nearby-stops { list-style: none; padding: 0; margin: 8px 0; }
+.nearby-stops li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; }
+.nearby-stops li > div { overflow-wrap: anywhere; }

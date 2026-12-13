@@ -9,6 +9,7 @@
   },
   "android": {
     "backgroundColor": "#0b1018",
+    "loggingBehavior": "none",
     "allowMixedContent": false
   },
   "plugins": {

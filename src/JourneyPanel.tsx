@@ -16,6 +16,10 @@ import type { TimeBasis } from './journeyTimetable.ts'
 import { railStations } from './railNetwork.ts'
 import MultimodalPanel from './MultimodalPanel.tsx'
 import { isBoolean, isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
+import { LocationOrigin } from './LocationOrigin.tsx'
+import type { PlannerLocation } from './LocationOrigin.tsx'
+import { useBoardingOrigin } from './useBoardingOrigin.ts'
+import { boardingCutoff } from './location.ts'
 
 const stations = new Map(railStations.map(station => [station.id, station.name]))
 const stationOptions = [...railStations].sort((a, b) => a.name.localeCompare(b.name))
@@ -103,10 +107,12 @@ function Failure({ failure }: { failure: JourneyFailure }) {
   </li>
 }
 
-export default function JourneyPanel({ rail, alerts }: { rail?: RailSnapshot; alerts?: AlertSnapshot }) {
+export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSnapshot; alerts?: AlertSnapshot; location: PlannerLocation }) {
   const [includeBuses, setIncludeBuses] = useDisplayPreference('plan-bus', false, isBoolean)
-  const [origin, setOrigin] = useDisplayPreference('rail-origin', '', isSmallString)
+  const [manualOrigin, setOrigin] = useDisplayPreference('rail-origin', '', isSmallString)
   const [destination, setDestination] = useDisplayPreference('rail-destination', '', isSmallString)
+  const boarding = useBoardingOrigin(location.nearby, 'rail/' + destination, 'rail')
+  const origin = boarding.enabled ? boarding.choice?.id ?? '' : manualOrigin
   const [buffer, setBuffer] = useState(() => {
     try {
       const saved = Number(localStorage.getItem(bufferKey) ?? 5)
@@ -136,9 +142,10 @@ export default function JourneyPanel({ rail, alerts }: { rail?: RailSnapshot; al
     [timetable, clockMinute, rail, alerts])
   const result = useMemo(() => timetable && evidence && origin && destination && origin !== destination
     ? planJourneys(timetable, origin, destination, buffer, evidence) : undefined, [timetable, evidence, origin, destination, buffer])
-  const remaining = result?.journeys.filter(journey => journey.depart > now) ?? []
+  const remaining = result?.journeys.filter(journey => boardingCutoff(journey.depart, boarding.choice) > now) ?? []
   const final = remaining.at(-1)
   const last = result?.journeys.at(-1)
+  const walkWarning = boarding.choice && last && last.depart > now && boardingCutoff(last.depart, boarding.choice) <= now
   const otherDepartures = result?.departures.filter(departure => departure.depart > now) ?? []
   const failures = result?.failures.filter(failure => failure.depart > now)
     .sort((first, second) => Number(first.kind === 'no-onward') - Number(second.kind === 'no-onward') || first.depart - second.depart) ?? []
@@ -157,13 +164,14 @@ export default function JourneyPanel({ rail, alerts }: { rail?: RailSnapshot; al
       <option value="rail">Rail only</option><option value="multi">Rail and bus</option>
     </select>
   </label>
-  if (includeBuses) return <>{mode}<MultimodalPanel /></>
+  if (includeBuses) return <>{mode}<MultimodalPanel location={location} /></>
   return <>{mode}<div className="journey-panel">
     <div className="journey-controls">
-      <label>Origin<select value={origin} onChange={event => { setOrigin(event.target.value); setLimit(pageSize) }}>
+      <LocationOrigin {...location} {...boarding} />
+      {!boarding.enabled && <label>Origin<select value={manualOrigin} onChange={event => { setOrigin(event.target.value); setLimit(pageSize) }}>
         <option value="">Choose a station</option>{selectOptions}
-      </select></label>
-      <button type="button" className="board-button" aria-label="Swap origin and destination" disabled={!origin || !destination}
+      </select></label>}
+      <button type="button" className="board-button" aria-label="Swap origin and destination" disabled={boarding.enabled || !origin || !destination}
         onClick={() => { setOrigin(destination); setDestination(origin); setLimit(pageSize) }}>
         <ArrowLeftRight size={15} aria-hidden="true" /> Reverse
       </button>
@@ -196,16 +204,20 @@ export default function JourneyPanel({ rail, alerts }: { rail?: RailSnapshot; al
       {relevantAlerts.length > 0 && <ul>{relevantAlerts.map(alert => <li key={alert.id}>
         <a href={alert.url} target="_blank" rel="noreferrer">{alert.title || alert.text}</a>
       </li>)}</ul>}
+      {walkWarning && <p role="status"><strong>AT RISK</strong> · The final train leaves at <ClockTime at={last.depart} />,
+        but it is unlikely to be reachable from your current location in the estimated walking time.</p>}
       {final ? <>
         <p>{remaining.length} remaining viable {remaining.length === 1 ? 'departure' : 'departures'} to {stationName(destination)}.</p>
-        <p>Time until destination Cosmic Silence <Countdown until={final.depart} now={now} /></p>
+        <p>{boarding.choice ? 'Time to start the estimated walk' : 'Time until destination Cosmic Silence'}{' '}
+          <Countdown until={boardingCutoff(final.depart, boarding.choice)} now={now} /></p>
         <JourneyCard key={final.legs[0].from.id} journey={final} buffer={buffer} final />
         <p>Transfers use the selected buffer. Connecting trains may leave as shown without waiting.</p>
         {remaining.length > 1 && <details><summary>Alternative journeys ({remaining.length - 1})</summary>
           {remaining.slice(0, -1).slice(0, limit).map(journey => <JourneyCard key={journey.legs[0].from.id} journey={journey} buffer={buffer} />)}
           {remaining.length - 1 > limit && <button type="button" onClick={() => setLimit(limit + pageSize)}>More alternatives</button>}
         </details>}
-      </> : <p role="status"><strong>{otherDepartures.length ? 'STRANDFINITY' : 'COSMIC SILENCE'}</strong> ·
+      </> : walkWarning ? <p>No complete journey remains reachable with the estimated walk to this station.</p>
+      : <p role="status"><strong>{otherDepartures.length ? 'STRANDFINITY' : 'COSMIC SILENCE'}</strong> ·
         {otherDepartures.length ? ' Trains can still be boarded, but none can complete this route with the current timetable and transfer buffer.'
           : ' No boardable trains remain at this origin in the current service night.'}
         {last && <> Last viable boarding time was <ClockTime at={last.depart} />.</>}

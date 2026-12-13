@@ -7,7 +7,7 @@ import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 const time = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 const routesCollator = new Intl.Collator('en', { numeric: true })
 
-function StopBoard({ id, catalog, close }: { id: string; catalog: BusCatalog; close: () => void }) {
+export function StopBoard({ id, catalog, close }: { id: string; catalog: BusCatalog; close: () => void }) {
   const board = useBusResource<BusBoard>('/api/bus/stops/' + encodeURIComponent(id), 30_000)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {

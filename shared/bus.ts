@@ -1,5 +1,6 @@
 export type BusRoute = [number: string, name: string]
-export type BusStop = [name: string, latitude: number, longitude: number, routes: string[], parent: string | null]
+export type BusStop = [name: string, latitude: number, longitude: number, routes: string[], parent: string | null,
+  wheelchair?: number]
 export interface BusCatalog {
   routes: Record<string, BusRoute>
   stops: Record<string, BusStop>

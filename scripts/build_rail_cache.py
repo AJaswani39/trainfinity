@@ -113,6 +113,7 @@ def build(archive):
             "name": stop["stop_name"],
             "position": [float(stop["stop_lat"]), float(stop["stop_lon"])],
             "lines": [line for line in LINES if line in serving],
+            "wheelchair": int(stop.get("wheelchair_boarding") or "0"),
         })
 
     services = {trip["service_id"] for trip in trips.values()}

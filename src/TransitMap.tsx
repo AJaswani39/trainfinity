@@ -1,6 +1,6 @@
-import { lazy, memo, Suspense, useEffect, useState } from 'react'
-import { MapContainer, TileLayer, useMap, ZoomControl } from 'react-leaflet'
-import { Crosshair } from 'lucide-react'
+import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react'
+import { Circle, CircleMarker, MapContainer, Pane, TileLayer, Tooltip, useMap, ZoomControl } from 'react-leaflet'
+import { Crosshair, LocateFixed } from 'lucide-react'
 import type { BusCatalog, BusGeometry, BusSnapshot } from '../shared/bus.ts'
 import type { RailAlert } from '../shared/alerts.ts'
 import type { Train } from '../shared/rail.ts'
@@ -12,6 +12,8 @@ import { TrainMarker } from './TrainMarker.tsx'
 import type { TrainMotion } from './trainMotion.ts'
 import type { TrainPathRequest } from './TrainPathLayer.tsx'
 import { preferLightweightMotion } from './useDisplayPreferences.ts'
+import type { LocationFix } from './location.ts'
+import { shortDistance } from './location.ts'
 
 const atlanta: [number, number] = [33.749, -84.388]
 const zoom = 11
@@ -20,7 +22,7 @@ const TrainPathLayer = lazy(() => import('./TrainPathLayer.tsx'))
 const cartoTiles = 'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png'
 declare const __CARTO_KEY__: string
 
-function MapControls() {
+function MapControls({ locate, locating }: { locate: () => void; locating: boolean }) {
   const map = useMap()
   useEffect(() => {
     let frame = 0
@@ -52,7 +54,30 @@ function MapControls() {
   return <div className="leaflet-top leaflet-right">
     <button className="leaflet-control recenter" title="Center on Atlanta" aria-label="Center on Atlanta"
       onClick={() => map.setView(atlanta, zoom)}><Crosshair size={19} /></button>
+    <button className="leaflet-control recenter" title="Center on my location" aria-label="Center on my location"
+      disabled={locating} onClick={locate}><LocateFixed size={19} /></button>
   </div>
+}
+
+const accuracyStyle = { color: '#6fc6ff', weight: 1, fillOpacity: 0.12 }
+const fixStyle = { color: '#f0f8ff', weight: 2, fillColor: '#278fe5', fillOpacity: 1 }
+
+function DeviceLocation({ fix, following, focus }: { fix?: LocationFix; following: boolean; focus: number }) {
+  const map = useMap()
+  const centered = useRef(0)
+  useEffect(() => {
+    if (!fix || (!following && focus === centered.current)) return
+    if (focus !== centered.current) map.setView(fix.point, Math.max(map.getZoom(), fix.accuracy <= 250 ? 15 : 12), { animate: false })
+    else map.panTo(fix.point, { animate: false })
+    centered.current = focus
+  }, [map, fix, following, focus])
+  if (!fix) return null
+  return <Pane name="device-location" style={{ zIndex: 550 }}>
+    <Circle center={fix.point} radius={fix.accuracy} pathOptions={accuracyStyle} interactive={false} />
+    <CircleMarker center={fix.point} radius={8} pathOptions={fixStyle}>
+      <Tooltip direction="top">Your location · accuracy ±{shortDistance(fix.accuracy)}</Tooltip>
+    </CircleMarker>
+  </Pane>
 }
 
 interface Props {
@@ -80,6 +105,13 @@ interface Props {
   onLocated: (request: { id: string }) => void
   onHistory: (id: string) => void
   onClosePath: () => void
+  location?: LocationFix
+  positionFocus: number
+  following: boolean
+  privateMap: boolean
+  locating: boolean
+  locationNotice: string
+  onLocateDevice: () => void
 }
 
 export const TransitMap = memo(function TransitMap(props: Props) {
@@ -87,13 +119,14 @@ export const TransitMap = memo(function TransitMap(props: Props) {
   return <section id="transit-map" className="map-panel" aria-label="Atlanta transit map">
     <MapContainer center={atlanta} zoom={zoom} minZoom={3} maxZoom={20} zoomControl={false} trackResize={false}
       zoomAnimation={animateMap} markerZoomAnimation={animateMap} fadeAnimation={animateMap}>
-      {__CARTO_KEY__ && !props.offline && <TileLayer
+      {__CARTO_KEY__ && !props.offline && !props.privateMap && <TileLayer
         url={cartoTiles + '?key=' + encodeURIComponent(__CARTO_KEY__)}
         maxNativeZoom={19}
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, &copy; <a href="https://carto.com/attribution/">CARTO</a>'
       />}
       <ZoomControl position="bottomright" />
-      <MapControls />
+      <MapControls locate={props.onLocateDevice} locating={props.locating} />
+      <DeviceLocation fix={props.location} following={props.following} focus={props.positionFocus} />
       <RailNetwork visible={props.visible} showStations={props.showStations} showLabels={props.showLabels} onStationSelect={props.onStationSelect} />
       <SelectedRailRoute line={props.selectedLine} visible={props.visible} />
       {props.overlay && <AlertOverlay alerts={props.overlay} visible={props.visible} showStations={props.showStations} />}
@@ -110,7 +143,9 @@ export const TransitMap = memo(function TransitMap(props: Props) {
         onLocated={props.onLocated} onHistory={props.onHistory}
         smoothing={props.smooth && props.connected} stale={!props.connected} color={lineColors.get(train.line) ?? '#c3cbd9'} />)}
     </MapContainer>
-    {props.offline ? <p className="basemap-message" role="status">Basemap tiles unavailable offline.</p>
+    {props.locationNotice ? <p className="basemap-message" role="status">{props.locationNotice}</p>
+      : props.privateMap ? <p className="basemap-message">External basemap paused for location privacy.</p>
+      : props.offline ? <p className="basemap-message" role="status">Basemap tiles unavailable offline.</p>
       : !__CARTO_KEY__ && <p className="basemap-message" role="status">Basemap unavailable. Set CARTO_KEY to load map tiles.</p>}
   </section>
 })

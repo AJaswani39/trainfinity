@@ -1,18 +1,24 @@
 import { App } from '@capacitor/app'
 import { setAppForeground } from './connectivity.ts'
+import { setLocationForeground } from './useDeviceLocation.ts'
+
+function updateForeground(active: boolean) {
+  setLocationForeground(active)
+  setAppForeground(active)
+}
 
 export async function initializeAndroid() {
   let initializedByEvent = false
   await App.addListener('appStateChange', ({ isActive }) => {
     initializedByEvent = true
-    setAppForeground(isActive)
+    updateForeground(isActive)
   })
   await App.addListener('pause', () => {
     initializedByEvent = true
-    setAppForeground(false)
+    updateForeground(false)
   })
   const state = await App.getState()
-  if (!initializedByEvent) setAppForeground(state.isActive)
+  if (!initializedByEvent) updateForeground(state.isActive)
 
   await App.addListener('backButton', ({ canGoBack }) => {
     if (!window.dispatchEvent(new Event('trainfinity:android-back', { cancelable: true }))) return

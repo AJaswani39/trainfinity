@@ -4,6 +4,10 @@ import type { MultimodalResult, TransitJourney, TransitLeg } from '../shared/bus
 import { railStations } from './railNetwork.ts'
 import { useBusCatalog, useBusResource } from './useBus.ts'
 import { isSmallString, isTransferBuffer, useDisplayPreference } from './useDisplayPreferences.ts'
+import { LocationOrigin } from './LocationOrigin.tsx'
+import type { PlannerLocation } from './LocationOrigin.tsx'
+import { useBoardingOrigin } from './useBoardingOrigin.ts'
+import { boardingCutoff } from './location.ts'
 
 const time = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -80,7 +84,7 @@ function Journey({ journey, buffer, name, final = false }: {
   </article>
 }
 
-export default function MultimodalPanel() {
+export default function MultimodalPanel({ location }: { location: PlannerLocation }) {
   const catalog = useBusCatalog(true)
   const options = useMemo(() => [
     ...railStations.map(station => ({ id: 'rail/' + station.id, name: station.name })),
@@ -88,8 +92,10 @@ export default function MultimodalPanel() {
   ], [catalog.data])
   const names = useMemo(() => new Map(options.map(option => [option.id, option.name])), [options])
   const name = (id: string) => names.get(id) ?? id
-  const [origin, setOrigin] = useDisplayPreference('multimodal-origin', '', isSmallString)
+  const [manualOrigin, setOrigin] = useDisplayPreference('multimodal-origin', '', isSmallString)
   const [destination, setDestination] = useDisplayPreference('multimodal-destination', '', isSmallString)
+  const boarding = useBoardingOrigin(location.nearby, destination)
+  const origin = boarding.enabled ? boarding.choice ? boarding.choice.mode + '/' + boarding.choice.id : '' : manualOrigin
   const [buffer, setBuffer] = useDisplayPreference('multimodal-buffer', 5, isTransferBuffer)
   const [limit, setLimit] = useState(5)
   const [swap, setSwap] = useState(0)
@@ -101,19 +107,23 @@ export default function MultimodalPanel() {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [])
-  const remaining = plan?.data?.journeys.filter(journey => journey.depart > now) ?? []
+  const remaining = plan?.data?.journeys.filter(journey => boardingCutoff(journey.depart, boarding.choice) > now) ?? []
   const final = remaining.at(-1)
+  const last = plan?.data?.journeys.at(-1)
+  const walkWarning = boarding.choice && last && last.depart > now && boardingCutoff(last.depart, boarding.choice) <= now
   const finalBus = final?.legs.findLast(leg => leg.mode === 'bus')
   const departures = plan?.data?.laterBoardings.filter(boarding => boarding.depart > now) ?? []
   const later = final ? departures.filter(boarding => boarding.depart > final.depart) : departures
   const failures = plan?.data?.failures.filter(failure => failure.depart > now) ?? []
-  const seconds = Math.max(0, Math.ceil(((final?.depart ?? now) - now) / 1000))
+  const seconds = Math.max(0, Math.ceil((boardingCutoff(final?.depart ?? now, boarding.choice) - now) / 1000))
   const countdown = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map(value => String(value).padStart(2, '0')).join(':')
   return <div className="journey-panel">
     <div className="journey-controls">
-      <StopSearch key={'origin/' + swap} label="Journey origin" value={origin} options={options} onSelect={id => { setOrigin(id); setLimit(5) }} />
-      <button type="button" className="board-button" disabled={!origin || !destination} onClick={() => {
+      <LocationOrigin {...location} {...boarding} />
+      {!boarding.enabled && <StopSearch key={'origin/' + swap} label="Journey origin" value={manualOrigin} options={options}
+        onSelect={id => { setOrigin(id); setLimit(5) }} />}
+      <button type="button" className="board-button" disabled={boarding.enabled || !origin || !destination} onClick={() => {
         setOrigin(destination); setDestination(origin); setSwap(value => value + 1); setLimit(5)
       }}>Reverse journey</button>
       <StopSearch key={'destination/' + swap} label="Journey destination" value={destination} options={options}
@@ -137,17 +147,21 @@ export default function MultimodalPanel() {
       {!!plan.data.alerts.length && <ul>{plan.data.alerts.map(alert => <li key={alert.id}>
         <a href={alert.url} target="_blank" rel="noreferrer">{alert.text}</a>
       </li>)}</ul>}
+      {walkWarning && <p role="status"><strong>AT RISK</strong> · The {plan.failed ? 'last calculated' : 'final'} departure is at{' '}
+        {time.format(last.depart)}, but it is unlikely to be reachable from your current location in the estimated walking time.</p>}
       {final ? <>
         <p>{remaining.length} {plan.failed ? 'previously calculated' : 'viable'} first departures to {name(destination)}.</p>
         {plan.failed ? <p>Previously calculated final departure <time>{time.format(final.depart)}</time>.</p>
-          : <p>Time until destination Cosmic Silence <span className="journey-countdown">{countdown}</span></p>}
+          : <p>{boarding.choice ? 'Time to start the estimated walk' : 'Time until destination Cosmic Silence'}{' '}
+            <span className="journey-countdown">{countdown}</span></p>}
         {finalBus && <p><strong>Last bus on the final journey:</strong> {service(finalBus)} from {name(finalBus.from)} at {time.format(finalBus.depart)}.</p>}
         <Journey journey={final} buffer={buffer} name={name} final />
         {remaining.length > 1 && <details><summary>Alternative journeys ({remaining.length - 1})</summary>
           {remaining.slice(0, -1).slice(-limit).map(journey => <Journey key={journey.legs[0].tripKey} journey={journey} buffer={buffer} name={name} />)}
           {remaining.length - 1 > limit && <button type="button" onClick={() => setLimit(value => value + 5)}>More alternatives</button>}
         </details>}
-      </> : <p><strong>{later.length ? 'STRANDFINITY' : 'COSMIC SILENCE'}</strong> ·
+      </> : walkWarning ? <p>No complete journey remains reachable with the estimated walk to this stop.</p>
+      : <p><strong>{later.length ? 'STRANDFINITY' : 'COSMIC SILENCE'}</strong> ·
         {later.length ? ' Vehicles can still be boarded, but the remaining departures cannot complete this journey.'
           : ' No boardable departures remain at this origin in the current service night.'}</p>}
       {final && later.length > 0 && <p><strong>STRANDFINITY</strong> · Later departures cannot reach the selected destination.</p>}

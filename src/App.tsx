@@ -16,6 +16,9 @@ import { PwaControls } from './PwaControls.tsx'
 import { AndroidBackendPanel } from './AndroidBackendPanel.tsx'
 import { androidBuild } from './transitApi.ts'
 import { MobileDock, MobileSheetHeader } from './MobileWorkspace.tsx'
+import { useDeviceLocation } from './useDeviceLocation.ts'
+import { findNearby, nearbyRadii } from './location.ts'
+import type { BoardingStop } from './location.ts'
 import type { MobileView } from './MobileWorkspace.tsx'
 import { isBoolean, isSmallString, preferLightweightMotion, useCompactLayout, useDisplayPreference, useKeyboardViewport } from './useDisplayPreferences.ts'
 import './App.css'
@@ -30,6 +33,12 @@ const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
 const TTLPanel = lazy(() => import('./TTLPanel.tsx'))
 const JourneyPanel = lazy(() => import('./JourneyPanel.tsx'))
 const BusPanel = lazy(() => import('./BusPanel.tsx'))
+const BusStopBoard = lazy(() => import('./BusPanel.tsx').then(module => ({ default: module.StopBoard })))
+const LocationPanel = lazy(() => import('./LocationPanel.tsx').then(module => ({ default: module.LocationPanel })))
+const railBoardingStops: BoardingStop[] = railStations.map(station => ({
+  id: station.id, name: station.name, point: station.position, mode: 'rail', wheelchair: station.wheelchair,
+}))
+const validRadius = (value: unknown): value is number => nearbyRadii.some(radius => radius === value)
 const TransitMap = lazy(() => import('./TransitMap.tsx').then(module => ({ default: module.TransitMap })))
 const atlantaTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
@@ -65,7 +74,21 @@ export default function App() {
   const [sheetExpanded, setSheetExpanded] = useState(false)
   const [stopMode, setStopMode] = useState<'rail' | 'bus'>('rail')
   const sheetContent = useRef<HTMLDivElement>(null)
-  const busCatalog = useBusCatalog(busEnabled)
+  const location = useDeviceLocation()
+  const { locate } = location
+  const [nearbyRadius, setNearbyRadius] = useDisplayPreference<number>('nearby-radius', 1000, validRadius)
+  const busCatalog = useBusCatalog(busEnabled || !!location.fix || !!busStop)
+  const boardingStops = useMemo<BoardingStop[]>(() => [
+    ...railBoardingStops,
+    ...Object.entries(busCatalog.data?.stops ?? {}).map(([id, stop]): BoardingStop => ({
+      id, name: stop[0], point: [stop[1], stop[2]], mode: 'bus', wheelchair: stop[5],
+    })),
+  ], [busCatalog.data])
+  const nearby = useMemo(() => location.fix ? findNearby(location.fix, boardingStops, nearbyRadius) : [],
+    [location.fix, boardingStops, nearbyRadius])
+  const locateDevice = useCallback(() => void locate(true), [locate])
+  const locateForPlanner = useCallback(() => void locate(), [locate])
+  const closeBusStop = useCallback(() => setBusStop(''), [])
   const bus = useBusResource<BusSnapshot>(busEnabled ? '/api/bus' : null, 30_000)
   const busGeometry = useBusResource<BusGeometry>(busEnabled && busRoute ? '/api/bus/routes/' + encodeURIComponent(busRoute) : null, 60_000)
   const [showAlertOverlay, setShowAlertOverlay] = useDisplayPreference('alert-overlay', false, isBoolean)
@@ -94,6 +117,10 @@ export default function App() {
       if (compact) selectView('stops')
     }
   }, [compact, selectView])
+  const selectNearbyBoard = useCallback((id: string, mode: 'rail' | 'bus') => {
+    if (mode === 'rail') selectStation(id)
+    else selectBusStop(id)
+  }, [selectStation, selectBusStop])
   const showRun = useCallback((runId: number) => {
     setTrainPath({ runId })
     if (compact) closeSheet()
@@ -188,7 +215,9 @@ export default function App() {
             overlay={showAlertOverlay ? activeAlerts : undefined} path={trainPath} busEnabled={busEnabled} busCatalog={busCatalog.data}
             bus={bus?.data} busRoute={busRoute} busGeometry={busGeometry?.data} busFailed={!!bus?.failed}
             locateRequest={locateRequest} onStationSelect={selectStation} onBusStopSelect={selectBusStop}
-            onLocated={finishLocate} onTrainSelect={selectTrain} onHistory={showTrainHistory} onClosePath={closeTrainPath} />
+            onLocated={finishLocate} onTrainSelect={selectTrain} onHistory={showTrainHistory} onClosePath={closeTrainPath}
+            location={location.fix} positionFocus={location.focus} following={location.following} privateMap={location.privateMap}
+            locating={location.busy} locationNotice={location.message} onLocateDevice={locateDevice} />
           </Suspense>
           <MobileDock view={mobileView} onSelect={selectView} />
           <aside id="transit-sheet" className="transit-sheet" data-view={mobileView} data-expanded={sheetExpanded}
@@ -209,8 +238,17 @@ export default function App() {
               <DepartureBoard key={station.id} station={station} snapshot={snapshot} failed={failed} alerts={alerts}
                 onClose={() => setStationId(null)} onLocate={id => { setLocateRequest({ id }); if (compact) closeSheet() }} onPath={showRun} />
             </Suspense></div>}
-            {!(stopMode === 'bus' ? busEnabled && busStop : station) &&
+            {!(stopMode === 'bus' ? busStop : station) &&
               <p className="panel mobile-stops-empty" data-panel="stops">Choose a station above or select a bus stop on the map.</p>}
+            {!busEnabled && busStop && busCatalog.data && <div className="panel" data-panel="stops">
+              <Suspense fallback={<p>Loading bus departures…</p>}>
+                <BusStopBoard key={busStop} id={busStop} catalog={busCatalog.data} close={closeBusStop} />
+              </Suspense>
+            </div>}
+            <Suspense fallback={null}>
+              <LocationPanel location={location} nearby={nearby} radius={nearbyRadius} setRadius={setNearbyRadius}
+                onBoard={selectNearbyBoard} busMissing={busCatalog.failed} />
+            </Suspense>
             <section className="panel" data-panel="more">
               <h2><Radio size={17} /> MARTA rail feed</h2>
               <p className="backend-state" role="status">{backendLabel}{connection.latencyMs !== undefined && ` · ${connection.latencyMs} ms`}</p>
@@ -244,7 +282,8 @@ export default function App() {
               onToggle={event => setJourneyOpen(event.currentTarget.open)}>
               <summary>LastTrainfinity</summary>
               {journeyOpen && <Suspense fallback={<p>Loading journey planner…</p>}>
-                <JourneyPanel rail={failed ? undefined : snapshot ?? undefined} alerts={alerts} />
+                <JourneyPanel rail={failed ? undefined : snapshot ?? undefined} alerts={alerts}
+                  location={{ nearby, locate: locateForPlanner, locating: location.busy, hasFix: !!location.fix, message: location.message }} />
               </Suspense>}
             </details>
             <div className="sheet-group" data-panel="more"><AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} /></div>
