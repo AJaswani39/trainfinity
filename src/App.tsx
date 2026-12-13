@@ -67,6 +67,8 @@ export default function App() {
   const [journeyOpen, setJourneyOpen] = useState(false)
   const [busEnabled, setBusEnabled] = useDisplayPreference('bus-enabled', false, isBoolean)
   const [busRoute, setBusRoute] = useDisplayPreference('bus-route', '', isSmallString)
+  const [showBusStops, setShowBusStops] = useDisplayPreference('bus-stops', () => busEnabled, isBoolean)
+  const [busStopsRouteOnly, setBusStopsRouteOnly] = useDisplayPreference('bus-stop-route-only', () => !!busRoute, isBoolean)
   const [busStop, setBusStop] = useState('')
   const compact = useCompactLayout()
   useKeyboardViewport(compact)
@@ -77,7 +79,7 @@ export default function App() {
   const location = useDeviceLocation()
   const { locate } = location
   const [nearbyRadius, setNearbyRadius] = useDisplayPreference<number>('nearby-radius', 1000, validRadius)
-  const busCatalog = useBusCatalog(busEnabled || !!location.fix || !!busStop)
+  const busCatalog = useBusCatalog(busEnabled || showBusStops || !!location.fix || !!busStop)
   const boardingStops = useMemo<BoardingStop[]>(() => [
     ...railBoardingStops,
     ...Object.entries(busCatalog.data?.stops ?? {}).map(([id, stop]): BoardingStop => ({
@@ -213,6 +215,7 @@ export default function App() {
           <TransitMap trains={trains} motion={motion} smooth={smooth} connected={status === 'connected'} offline={offline}
             visible={visibleLines} showStations={showStations} showLabels={showLabels} selectedLine={selectedLine}
             overlay={showAlertOverlay ? activeAlerts : undefined} path={trainPath} busEnabled={busEnabled} busCatalog={busCatalog.data}
+            showBusStops={showBusStops} busStopsRouteOnly={busStopsRouteOnly}
             bus={bus?.data} busRoute={busRoute} busGeometry={busGeometry?.data} busFailed={!!bus?.failed}
             locateRequest={locateRequest} onStationSelect={selectStation} onBusStopSelect={selectBusStop}
             onLocated={finishLocate} onTrainSelect={selectTrain} onHistory={showTrainHistory} onClosePath={closeTrainPath}
@@ -240,7 +243,7 @@ export default function App() {
             </Suspense></div>}
             {!(stopMode === 'bus' ? busStop : station) &&
               <p className="panel mobile-stops-empty" data-panel="stops">Choose a station above or select a bus stop on the map.</p>}
-            {!busEnabled && busStop && busCatalog.data && <div className="panel" data-panel="stops">
+            {!busEnabled && !showBusStops && busStop && busCatalog.data && <div className="panel" data-panel="stops">
               <Suspense fallback={<p>Loading bus departures…</p>}>
                 <BusStopBoard key={busStop} id={busStop} catalog={busCatalog.data} close={closeBusStop} />
               </Suspense>
@@ -265,16 +268,19 @@ export default function App() {
                 ? <time dateTime={positionsRefreshedAt}>{atlantaTime.format(new Date(positionsRefreshedAt))}</time>
                 : 'Awaiting data'}</dd></dl>
             </section>
-            <section className="panel bus-sheet-panel" data-panel={busEnabled && busStop ? 'more stops' : 'more'} aria-label="Busfinity">
+            <section className="panel bus-sheet-panel" data-panel={(busEnabled || showBusStops) && busStop ? 'more stops' : 'more'} aria-label="Busfinity">
               <div className="bus-sheet-controls">
               <h2>Busfinity</h2>
               <label className="bus-toggle"><input type="checkbox" checked={busEnabled}
-                onChange={event => { setBusEnabled(event.target.checked); if (!event.target.checked) setBusStop('') }} /> Show live buses</label>
+                onChange={event => setBusEnabled(event.target.checked)} /> Show live buses</label>
+              <label className="bus-toggle"><input type="checkbox" checked={showBusStops}
+                onChange={event => setShowBusStops(event.target.checked)} /> Show bus stops</label>
               </div>
-              {busEnabled && <Suspense fallback={<p>Loading Busfinity…</p>}>
+              {(busEnabled || showBusStops) && <Suspense fallback={<p>Loading Busfinity…</p>}>
                 <BusPanel catalog={busCatalog.data} snapshot={bus?.data} route={busRoute} setRoute={setBusRoute}
                   geometry={busGeometry?.data} stop={busStop} setStop={selectBusStop} failed={!!bus?.failed}
-                  catalogFailed={busCatalog.failed} retryCatalog={busCatalog.retry} />
+                  catalogFailed={busCatalog.failed} retryCatalog={busCatalog.retry} live={busEnabled}
+                  showStops={showBusStops} stopsRouteOnly={busStopsRouteOnly} setStopsRouteOnly={setBusStopsRouteOnly} />
                 {busGeometry?.failed && <p role="status">Bus route geometry could not be refreshed.</p>}
               </Suspense>}
             </section>

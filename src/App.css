@@ -172,9 +172,10 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .bus-departures { display: grid; gap: 6px; max-height: 335px; overflow: auto; list-style: none; padding: 0; }
 .bus-departures li { border-bottom: 1px solid #263344; padding: 3px 0; display: grid; }
 .bus-stop-marker { display: grid; place-items: center; }
-.bus-stop-marker span { display: block; width: 10px; height: 10px; background: #b99cf1; border: 2px solid #1a1229; border-radius: 2px; }
+.bus-stop-marker span { display: block; width: 10px; height: 10px; background: rgba(185, 156, 241, .88); border: 2px solid #1a1229; border-radius: 2px; }
 .bus-marker .train-dot { border-radius: 4px; }
-.bus-cluster { border: 2px solid #d6c4ff; background: #32274b; color: #fff; font-size: 12px; border-radius: 50%; display: grid; place-items: center; }
+.bus-cluster { border: 2px solid rgba(214, 196, 255, .85); background: rgba(50, 39, 75, .88); color: #fff; font-size: 12px; border-radius: 50%; display: grid; place-items: center; }
+.bus-cluster-compact { border-color: rgba(214, 196, 255, .72); background: rgba(50, 39, 75, .8); font-size: 11px; }
 .bus-fit { padding: 5px 8px; border-radius: 4px; border: 1px solid #815bb7; background: #211634; color: #fff; cursor: pointer; }
 .transit-stop-search ul { display: grid; gap: 3px; margin: 3px 0; padding: 0; list-style: none; max-height: 230px; overflow: auto; }
 .transit-stop-search li button { width: 100%; text-align: left; }

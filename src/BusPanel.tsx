@@ -44,10 +44,12 @@ export function StopBoard({ id, catalog, close }: { id: string; catalog: BusCata
   </section>
 }
 
-export default function BusPanel({ catalog, snapshot, route, setRoute, geometry, stop, setStop, failed, catalogFailed, retryCatalog }: {
+export default function BusPanel({ catalog, snapshot, route, setRoute, geometry, stop, setStop, failed, catalogFailed, retryCatalog,
+  live, showStops, stopsRouteOnly, setStopsRouteOnly }: {
   catalog?: BusCatalog; snapshot?: BusSnapshot; route: string; setRoute: (id: string) => void;
   geometry?: BusGeometry; stop: string; setStop: (id: string) => void; failed: boolean;
-  catalogFailed: boolean; retryCatalog: () => void
+  catalogFailed: boolean; retryCatalog: () => void; live: boolean; showStops: boolean;
+  stopsRouteOnly: boolean; setStopsRouteOnly: (value: boolean) => void
 }) {
   const [search, setSearch] = useDisplayPreference('bus-search', '', isSmallString)
   const [now, setNow] = useState(Date.now)
@@ -64,24 +66,29 @@ export default function BusPanel({ catalog, snapshot, route, setRoute, geometry,
     && (alert.endsAt ?? Infinity) > now) ?? []
   return <div className="bus-panel">
     <div className="bus-panel-controls">
-    <p role="status">
+    {live && <p role="status">
       {snapshot?.positions.at ? <>{snapshot.positions.fresh && !failed ? 'Vehicle feed current' : 'Vehicle feed stale'} · {mapBuses} reported
         <br />Last feed update {time.format(snapshot.positions.at)}</>
         : failed || snapshot ? 'Vehicle positions unavailable.' : 'Loading bus positions…'}
-    </p>
+    </p>}
     {catalogFailed && <p>Bus routes and stops unavailable. <button type="button" onClick={retryCatalog}>Retry</button></p>}
     <div className="journey-controls">
       <label>Search bus routes<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Route number or name" /></label>
       <label>Bus route<select value={route} onChange={event => { setRoute(event.target.value); setStop('') }}>
         <option value="">All routes</option>{available.map(([id, [number, name]]) => <option key={id} value={id}>{number} · {name}</option>)}
       </select></label>
+      {showStops && <>
+        <label className="bus-toggle"><input type="checkbox" checked={stopsRouteOnly} disabled={!route}
+          onChange={event => setStopsRouteOnly(event.target.checked)} /> Stops on selected route only</label>
+        {stopsRouteOnly && !route && <p>Select a bus route to limit stops to that route.</p>}
+      </>}
       {route && geometry && catalog && <label>Bus stop on route<select value={stop} onChange={event => setStop(event.target.value)}>
         <option value="">Choose a stop</option>{[...geometry.stops].sort((a, b) => (catalog.stops[a]?.[0] ?? '').localeCompare(catalog.stops[b]?.[0] ?? ''))
           .map(id => <option key={id} value={id}>{catalog.stops[id]?.[0] ?? id}</option>)}
       </select></label>}
     </div>
     {catalog && !available.length && <p>No routes match that search.</p>}
-    {snapshot && <details className="bus-notices">
+    {live && snapshot && <details className="bus-notices">
       <summary>MARTA bus service alerts ({notices.length})</summary>
       {(failed || !snapshot.websiteAlerts.fresh || !snapshot.gtfsAlerts.fresh) && <p>Some alert sources could not be refreshed.</p>}
       {!notices.length && snapshot.websiteAlerts.fresh && snapshot.gtfsAlerts.fresh && !failed &&

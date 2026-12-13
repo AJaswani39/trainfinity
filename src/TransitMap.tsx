@@ -93,6 +93,8 @@ interface Props {
   overlay?: RailAlert[]
   path?: TrainPathRequest
   busEnabled: boolean
+  showBusStops: boolean
+  busStopsRouteOnly: boolean
   busCatalog?: BusCatalog
   bus?: BusSnapshot
   busRoute: string
@@ -134,9 +136,10 @@ export const TransitMap = memo(function TransitMap(props: Props) {
         <TrainPathLayer key={'runId' in props.path ? 'run/' + props.path.runId : 'train/' + props.path.trainId}
           request={props.path} onClose={props.onClosePath} />
       </Suspense>}
-      {props.busEnabled && <Suspense fallback={null}>
+      {(props.busEnabled || props.showBusStops) && <Suspense fallback={null}>
         <BusMap catalog={props.busCatalog} snapshot={props.bus} route={props.busRoute} geometry={props.busGeometry}
-          smooth={props.smooth} onStop={props.onBusStopSelect} failed={props.busFailed} />
+          smooth={props.smooth} onStop={props.onBusStopSelect} failed={props.busFailed}
+          showVehicles={props.busEnabled} showStops={props.showBusStops} stopsRouteOnly={props.busStopsRouteOnly} />
       </Suspense>}
       {props.trains.map(train => <TrainMarker key={train.id} train={train} motion={props.motion} onSelect={props.onTrainSelect}
         locateRequest={props.locateRequest?.id === train.id ? props.locateRequest : undefined}
