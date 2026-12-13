@@ -42,8 +42,8 @@ export default function App() {
   const offline = connection.status === 'offline'
   const disconnected = isDisconnected(connection.status)
   const failed = disconnected || railFailed || !!snapshot && connection.epoch !== railEpoch
-  const backendLabel = { checking: 'Checking backend', connected: 'Backend connected', offline: 'Offline',
-    'backend-unavailable': 'Backend offline', 'backend-unconfigured': 'Set backend URL', paused: 'Updates paused' }[connection.status]
+  const backendLabel = { checking: 'Checking backend', connected: 'Backend connected', offline: 'Device offline',
+    'backend-unavailable': 'Backend unreachable', 'backend-unconfigured': 'Set backend URL', paused: 'Updates paused' }[connection.status]
   const [motion] = useState(() => new TrainMotion())
   const [smooth, setSmooth] = useDisplayPreference('smooth', () => !preferLightweightMotion(), isBoolean)
   const [lines, setLines] = useDisplayPreference('lines', defaultLines, isLineSelection)
@@ -158,7 +158,7 @@ export default function App() {
   const stale = !!snapshot && (failed || snapshot.status === 'stale' || snapshot.positionsStale)
   const positionsRefreshedAt = snapshot?.lastSuccessfulPositionRefresh ?? (snapshot?.positionsStale ? undefined : snapshot?.lastSuccessfulRefresh)
   const status = stale ? 'stale' : failed ? 'offline' : snapshot ? 'connected' : 'loading'
-  const statusLabel = { stale: 'Showing stale data', offline: 'Feed unavailable', connected: 'Live feed', loading: 'Connecting' }[status]
+  const statusLabel = { stale: 'Showing stale data', offline: disconnected ? 'Live feed paused' : 'MARTA rail feed unavailable', connected: 'Live feed', loading: 'Connecting' }[status]
 
   return (
     <>
@@ -213,7 +213,7 @@ export default function App() {
               <p className="panel mobile-stops-empty" data-panel="stops">Choose a station above or select a bus stop on the map.</p>}
             <section className="panel" data-panel="more">
               <h2><Radio size={17} /> MARTA rail feed</h2>
-              <p className="backend-state" role="status">{backendLabel}</p>
+              <p className="backend-state" role="status">{backendLabel}{connection.latencyMs !== undefined && ` · ${connection.latencyMs} ms`}</p>
               <div className="feed-state" role="status">
                 <span className={'status ' + status}><span />{statusLabel}</span>
                 <p>{{

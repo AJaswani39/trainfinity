@@ -126,3 +126,42 @@ Select your emulator or USB-debugging device in Android Studio and click **Run**
 Run the existing Express backend and expose its `/api` routes through an HTTPS origin your Android device can reach and trust. In the app, open **More → Android backend**, enter that origin, and choose **Save backend**. For a build-time default, set the public environment variable `TRAINFINITY_ANDROID_BACKEND_URL` before building. Both settings accept an HTTPS origin without a path or credentials. An HTTP localhost or emulator LAN address is insufficient. Keep the MARTA credential in the Express environment. The backend allows cross-origin API reads from the app's fixed WebView origin, `https://app.trainfinity.local`. Native assets ship in the APK and the native build does not register a service worker.
 
 For a device check, configure the backend and verify **Backend connected**, open a station or bus board, and pan and zoom the map. Back closes the open sheet, popup, or train path before using WebView history or minimizing the app. Send the app to the background and reopen it to check that polls resume, then force-stop and relaunch to check that preferences and the backend URL persist. The server continues recording history independently of the app.
+
+## Backendfinity on a private Tailscale network
+
+Express listens on `127.0.0.1` by default. Only processes on the Windows host can connect directly. Tailscale Serve can proxy the service over private HTTPS and enforce your tailnet access policy. The Android app uses its existing WebView CORS origin, and the browser/PWA use same-origin requests.
+
+1. Install [Tailscale for Windows](https://tailscale.com/download/windows) on the backend PC and [Tailscale for Android](https://tailscale.com/download/android) on your phone. Sign in to the same tailnet on both devices. Start the VPN on Android and approve the VPN prompt. Approve the devices in the admin console if your tailnet requires device approval.
+2. Enable MagicDNS and HTTPS certificates for the tailnet. Before serving trainFinity, limit access to TCP port 443 on the Windows host. In a shared tailnet, use a [Tailscale grant](https://tailscale.com/docs/features/access-control/grants) from the phone's Tailscale IP to the Windows PC's Tailscale IP. Review any broad grants or legacy ACLs that already allow access, as rules are additive. This example uses placeholder Tailscale IPs from the Machines page:
+
+   ```jsonc
+   {
+     "grants": [
+       { "src": ["100.64.0.10"], "dst": ["100.64.0.20"], "ip": ["tcp:443"] }
+     ]
+   }
+   ```
+
+   Merge the grant into your current policy. For devices using Tailscale IPv6, add the phone address to `src` and the PC address to `dst`. Keep rules for unrelated services and remove or narrow broader rules that grant access to this host on port 443. Express CORS controls browser reads. The tailnet policy controls device access.
+3. On Windows, build and start Express from the project directory:
+
+   ```powershell
+   npm run build
+   npm start
+   ```
+
+   Keep this terminal open. Keep `MARTA_API_KEY` in the server's root `.env`. Leave the PC awake while using the app remotely.
+4. In an **Administrator** PowerShell window, run the following. Replace `3001` with the port printed by Express if you configured a different one.
+
+   ```powershell
+   tailscale serve --bg http://127.0.0.1:3001
+   tailscale serve status
+   ```
+
+   Use the `https://<pc>.<tailnet>.ts.net` origin printed by Serve. Leave router port forwarding off and use Serve for private access. You can remove this Serve listener with `tailscale serve --https=443 off`.
+5. On Android, open **More → Backendfinity**, enter the HTTPS origin, tap **Save backend**, then **Test connection**. The timing is the app's round trip to Express. You can also open the same origin in Android Chrome to use the browser or install the PWA. Check mobile access on cellular with Wi-Fi off and Tailscale still connected. Check that a device excluded by policy cannot reach the service.
+6. To check recovery, stop Express while the app is open and look for **Backend unreachable**. Start Express again and confirm that backend status recovers and transit data refreshes automatically. The app retries after 2, 4, 8, 16 and 32 seconds, then at most once a minute until it reconnects. Testing manually or changing networks can trigger an immediate check.
+
+`GET /api/health` returns an empty HTTP 204 with `Cache-Control: no-store`. It checks Express reachability without calling MARTA or opening a database query. **Backend reachable** can appear while a MARTA feed is down. Android keeps packaged static rail schedules available when offline. A PWA includes those schedules once its service worker has finished installation. Backend-only bus boards and multimodal calculations still require a backend connection.
+
+Tailscale handles certificate issuance and verification uses the device's normal trust store. The HTTPS machine name is recorded in public certificate transparency logs even though the service stays private. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) · [Tailscale HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates)

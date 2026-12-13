@@ -36,9 +36,9 @@ const history = new HistoryService(resolve(process.env.HISTORY_DB_PATH || '.trai
 const app = createApp(fetchMartaRail, ttl, poll, history, alertsTtl, busTtl)
 app.use('/api', (_request, response) => response.sendStatus(404))
 app.use(express.static('dist'))
-const host = process.argv.includes('--loopback') ? '127.0.0.1' : undefined
+const host = '127.0.0.1'
 app.listen({ port, host }, (error?: Error) => {
-  const address = host ?? 'all interfaces'
+  const address = host
   if (error) {
     const code = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN'
     console.error('trainFinity API could not bind to %s on port %d (%s)', address, port, code)

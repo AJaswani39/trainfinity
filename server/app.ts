@@ -12,8 +12,8 @@ export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, poll
   const app = express()
   app.disable('x-powered-by')
   app.use('/api', cors({ origin: (origin, callback) => callback(null, origin === androidOrigin), methods: ['GET', 'HEAD'],
-    exposedHeaders: ['X-Rail-Poll-Seconds'] }))
-  app.get('/api/health', (_request, response) => response.set('Cache-Control', 'no-store').status(204).end())
+    exposedHeaders: ['X-Rail-Poll-Seconds', 'X-Trainfinity-Health'] }))
+  app.get('/api/health', (_request, response) => response.set({ 'Cache-Control': 'no-store', 'X-Trainfinity-Health': '1' }).status(204).end())
   let snapshot: RailSnapshot | undefined
   let refreshAfter = 0
   let refresh: Promise<void> | undefined

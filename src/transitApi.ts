@@ -5,6 +5,7 @@ declare const __ANDROID_BACKEND__: string
 
 export const androidBuild = __ANDROID_BUILD__
 export const backendChangeEvent = 'trainfinity:backend-change'
+export const apiTransportErrorEvent = 'trainfinity:api-transport-error'
 const storageKey = 'trainfinity.android.backend'
 
 function readBackend() {
@@ -35,7 +36,13 @@ export function apiUrl(path: string) {
   return androidBuild ? backend && backend + path : path
 }
 
-export function fetchApi(path: string, options?: RequestInit) {
+export async function fetchApi(path: string, options?: RequestInit) {
   const url = apiUrl(path)
-  return url ? fetch(url, { cache: 'no-store', ...options }) : Promise.reject(new Error('Set the Android backend URL'))
+  if (!url) throw new Error('Set the Android backend URL')
+  try {
+    return await fetch(url, { cache: 'no-store', ...options })
+  } catch (error) {
+    if (path !== '/api/health' && !options?.signal?.aborted) window.dispatchEvent(new Event(apiTransportErrorEvent))
+    throw error
+  }
 }

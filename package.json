@@ -4,7 +4,7 @@
   "version": "0.10.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently --kill-others --names api,web \"node --watch --import tsx server/index.ts --loopback\" \"vite --bypass-lock\"",
+    "dev": "concurrently --kill-others --names api,web \"node --watch --import tsx server/index.ts\" \"vite --bypass-lock\"",
     "build": "tsc -b && vite build",
     "mobile:build": "tsc -b && vite build --mode mobile",
     "mobile:sync": "npm run mobile:build && cap sync android",
@@ -15,9 +15,9 @@
     "test:alerts": "node --import tsx --test server/alerts/alerts.test.ts",
     "test:journeys": "node --import tsx --test server/journeyPlanner.test.ts",
     "test:bus": "node --import tsx --test server/bus.test.ts",
-    "test:mobile": "node --import tsx --test server/mobile.test.ts",
+    "test:mobile": "node --import tsx --test server/mobile.test.ts scripts/connectivity.test.mjs",
     "preview": "vite preview",
-    "dev:server": "node --watch --import tsx server/index.ts --loopback",
+    "dev:server": "node --watch --import tsx server/index.ts",
     "dev:client": "vite",
     "start": "tsx server/index.ts"
   },
