@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
-import { boardingCutoff, boardingOptions, findNearby, fixLifetime, locationError, readFix, straightLineMeters } from '../src/location.ts'
+import { boardingCutoff, boardingOptions, findNearby, fixLifetime, locationError, readFix, shouldRefreshNearby, straightLineMeters } from '../src/location.ts'
 
 const now = 2_000_000
 const raw = { coords: { latitude: 33.75387, longitude: -84.39157, accuracy: 24 }, timestamp: now }
@@ -31,6 +31,19 @@ test('finds official rail and bus stops inside the selected radius and honors wh
   const filtered = boardingOptions(nearby, 'rail/510015', true)
   assert.ok(filtered.length)
   assert.ok(filtered.every(stop => stop.wheelchair === 1 && stop.id !== '510015'))
+})
+
+test('refreshes nearby results only after a significant move and preserves serving lines and routes', () => {
+  const fix = readFix(raw, now)
+  const shifted = delta => readFix({ ...raw, coords: { ...raw.coords, latitude: raw.coords.latitude + delta } }, now)
+  assert.equal(shouldRefreshNearby(undefined, fix), true)
+  assert.equal(shouldRefreshNearby(fix, undefined), true)
+  assert.equal(shouldRefreshNearby(fix, shifted(0.0002)), false)
+  assert.equal(shouldRefreshNearby(fix, shifted(0.001)), true)
+  const [rail] = findNearby(fix, [{ id: 'r', name: 'Rail', mode: 'rail', point: [raw.coords.latitude, raw.coords.longitude], lines: ['RED', 'GOLD'] }], 500)
+  assert.deepEqual(rail.lines, ['RED', 'GOLD'])
+  const [bus] = findNearby(fix, [{ id: 'b', name: 'Bus', mode: 'bus', point: [raw.coords.latitude, raw.coords.longitude], routes: ['1', '2'] }], 500)
+  assert.deepEqual(bus.routes, ['1', '2'])
 })
 
 test('the estimated initial walk can make a final departure unreachable without changing a manual origin', () => {

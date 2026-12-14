@@ -17,8 +17,8 @@ import { AndroidBackendPanel } from './AndroidBackendPanel.tsx'
 import { androidBuild } from './transitApi.ts'
 import { MobileDock, MobileSheetHeader } from './MobileWorkspace.tsx'
 import { useDeviceLocation } from './useDeviceLocation.ts'
-import { findNearby, nearbyRadii } from './location.ts'
-import type { BoardingStop } from './location.ts'
+import { findNearby, nearbyRadii, shouldRefreshNearby } from './location.ts'
+import type { BoardingStop, LocationFix, Point } from './location.ts'
 import type { MobileView } from './MobileWorkspace.tsx'
 import { isBoolean, isSmallString, preferLightweightMotion, useCompactLayout, useDisplayPreference, useKeyboardViewport } from './useDisplayPreferences.ts'
 import './App.css'
@@ -37,6 +37,7 @@ const BusStopBoard = lazy(() => import('./BusPanel.tsx').then(module => ({ defau
 const LocationPanel = lazy(() => import('./LocationPanel.tsx').then(module => ({ default: module.LocationPanel })))
 const railBoardingStops: BoardingStop[] = railStations.map(station => ({
   id: station.id, name: station.name, point: station.position, mode: 'rail', wheelchair: station.wheelchair,
+  lines: station.lines,
 }))
 const validRadius = (value: unknown): value is number => nearbyRadii.some(radius => radius === value)
 const TransitMap = lazy(() => import('./TransitMap.tsx').then(module => ({ default: module.TransitMap })))
@@ -62,6 +63,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [stationId, setStationId] = useState<string | null>(null)
   const [locateRequest, setLocateRequest] = useState<{ id: string }>()
+  const [stopFocus, setStopFocus] = useState<{ point: Point }>()
   const [historyOpen, setHistoryOpen] = useState(false)
   const [ttlOpen, setTTLOpen] = useState(false)
   const [journeyOpen, setJourneyOpen] = useState(false)
@@ -84,10 +86,13 @@ export default function App() {
     ...railBoardingStops,
     ...Object.entries(busCatalog.data?.stops ?? {}).map(([id, stop]): BoardingStop => ({
       id, name: stop[0], point: [stop[1], stop[2]], mode: 'bus', wheelchair: stop[5],
+      routes: stop[3].map(routeId => busCatalog.data?.routes[routeId]?.[0] ?? routeId),
     })),
   ], [busCatalog.data])
-  const nearby = useMemo(() => location.fix ? findNearby(location.fix, boardingStops, nearbyRadius) : [],
-    [location.fix, boardingStops, nearbyRadius])
+  const [nearbyFix, setNearbyFix] = useState<LocationFix>()
+  if (shouldRefreshNearby(nearbyFix, location.fix)) setNearbyFix(location.fix)
+  const nearby = useMemo(() => nearbyFix ? findNearby(nearbyFix, boardingStops, nearbyRadius) : [],
+    [nearbyFix, boardingStops, nearbyRadius])
   const locateDevice = useCallback(() => void locate(true), [locate])
   const locateForPlanner = useCallback(() => void locate(), [locate])
   const closeBusStop = useCallback(() => setBusStop(''), [])
@@ -123,6 +128,13 @@ export default function App() {
     if (mode === 'rail') selectStation(id)
     else selectBusStop(id)
   }, [selectStation, selectBusStop])
+  const centerNearbyStop = useCallback((point: Point) => {
+    setStopFocus({ point })
+    if (compact) closeSheet()
+  }, [compact, closeSheet])
+  const finishStopFocus = useCallback((request: { point: Point }) => {
+    setStopFocus(current => current === request ? undefined : current)
+  }, [])
   const showRun = useCallback((runId: number) => {
     setTrainPath({ runId })
     if (compact) closeSheet()
@@ -217,7 +229,8 @@ export default function App() {
             overlay={showAlertOverlay ? activeAlerts : undefined} path={trainPath} busEnabled={busEnabled} busCatalog={busCatalog.data}
             showBusStops={showBusStops} busStopsRouteOnly={busStopsRouteOnly}
             bus={bus?.data} busRoute={busRoute} busGeometry={busGeometry?.data} busFailed={!!bus?.failed}
-            locateRequest={locateRequest} onStationSelect={selectStation} onBusStopSelect={selectBusStop}
+            locateRequest={locateRequest} stopFocus={stopFocus} onStopFocused={finishStopFocus}
+            onStationSelect={selectStation} onBusStopSelect={selectBusStop}
             onLocated={finishLocate} onTrainSelect={selectTrain} onHistory={showTrainHistory} onClosePath={closeTrainPath}
             location={location.fix} positionFocus={location.focus} following={location.following} privateMap={location.privateMap}
             locating={location.busy} locationNotice={location.message} onLocateDevice={locateDevice} />
@@ -250,7 +263,7 @@ export default function App() {
             </div>}
             <Suspense fallback={null}>
               <LocationPanel location={location} nearby={nearby} radius={nearbyRadius} setRadius={setNearbyRadius}
-                onBoard={selectNearbyBoard} busMissing={busCatalog.failed} />
+                onBoard={selectNearbyBoard} onCenter={centerNearbyStop} busMissing={busCatalog.failed} />
             </Suspense>
             <section className="panel" data-panel="more">
               <h2><Radio size={17} /> MARTA rail feed</h2>

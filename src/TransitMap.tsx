@@ -12,7 +12,7 @@ import { TrainMarker } from './TrainMarker.tsx'
 import type { TrainMotion } from './trainMotion.ts'
 import type { TrainPathRequest } from './TrainPathLayer.tsx'
 import { preferLightweightMotion } from './useDisplayPreferences.ts'
-import type { LocationFix } from './location.ts'
+import type { LocationFix, Point } from './location.ts'
 import { shortDistance } from './location.ts'
 
 const atlanta: [number, number] = [33.749, -84.388]
@@ -80,6 +80,16 @@ function DeviceLocation({ fix, following, focus }: { fix?: LocationFix; followin
   </Pane>
 }
 
+function StopFocus({ request, onDone }: { request?: { point: Point }; onDone: (request: { point: Point }) => void }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!request) return
+    map.setView(request.point, Math.max(map.getZoom(), 15))
+    onDone(request)
+  }, [map, request, onDone])
+  return null
+}
+
 interface Props {
   trains: Train[]
   motion: TrainMotion
@@ -101,6 +111,8 @@ interface Props {
   busGeometry?: BusGeometry
   busFailed: boolean
   locateRequest?: { id: string }
+  stopFocus?: { point: Point }
+  onStopFocused: (request: { point: Point }) => void
   onStationSelect: (id: string) => void
   onBusStopSelect: (id: string) => void
   onTrainSelect: (id: string, opened: boolean) => void
@@ -129,6 +141,7 @@ export const TransitMap = memo(function TransitMap(props: Props) {
       <ZoomControl position="bottomright" />
       <MapControls locate={props.onLocateDevice} locating={props.locating} />
       <DeviceLocation fix={props.location} following={props.following} focus={props.positionFocus} />
+      <StopFocus request={props.stopFocus} onDone={props.onStopFocused} />
       <RailNetwork visible={props.visible} showStations={props.showStations} showLabels={props.showLabels} onStationSelect={props.onStationSelect} />
       <SelectedRailRoute line={props.selectedLine} visible={props.visible} />
       {props.overlay && <AlertOverlay alerts={props.overlay} visible={props.visible} showStations={props.showStations} />}

@@ -17,6 +17,8 @@ export interface BoardingStop {
   mode: 'rail' | 'bus'
   point: Point
   wheelchair?: number
+  lines?: string[]
+  routes?: string[]
 }
 
 export interface NearbyStop extends BoardingStop {
@@ -26,6 +28,7 @@ export interface NearbyStop extends BoardingStop {
 
 export const fixLifetime = 120_000
 export const nearbyRadii = [250, 500, 1000, 2000] as const
+export const nearbyRefreshMeters = 50
 const radians = Math.PI / 180
 
 export function readFix({ coords, timestamp }: DevicePosition, now: number): LocationFix | undefined {
@@ -50,6 +53,12 @@ export function findNearby(fix: LocationFix, stops: BoardingStop[], radius: numb
     const walkMs = Math.ceil(((meters * 1.3 + fix.accuracy) / 1.2 + 60) / 60) * 60_000
     return [{ ...stop, meters, walkMs }]
   }).sort((a, b) => a.meters - b.meters || a.id.localeCompare(b.id))
+}
+
+export function shouldRefreshNearby(previous: LocationFix | undefined, next: LocationFix | undefined) {
+  if (!next) return previous !== undefined
+  if (!previous) return true
+  return straightLineMeters(previous.point, next.point) >= nearbyRefreshMeters
 }
 
 export function boardingCutoff(departure: number, stop?: NearbyStop) {

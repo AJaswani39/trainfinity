@@ -388,3 +388,6 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .nearby-stops { list-style: none; padding: 0; margin: 8px 0; }
 .nearby-stops li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; }
 .nearby-stops li > div { overflow-wrap: anywhere; }
+.nearby-lines { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-inline-start: 8px; }
+.nearby-lines > span { display: inline-flex; align-items: center; gap: 4px; }
+.nearby-actions { display: flex; flex-wrap: wrap; gap: 6px; }
