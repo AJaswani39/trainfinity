@@ -26,6 +26,21 @@ export interface NearbyStop extends BoardingStop {
   walkMs: number
 }
 
+export type LocationConfidence = 'high' | 'medium' | 'low'
+
+export function locationConfidence(accuracyMeters: number): LocationConfidence {
+  if (!Number.isFinite(accuracyMeters) || accuracyMeters < 0) return 'low'
+  if (accuracyMeters <= 50) return 'high'
+  if (accuracyMeters <= 250) return 'medium'
+  return 'low'
+}
+
+export function locationConfidenceLabel(accuracyMeters: number) {
+  if (locationConfidence(accuracyMeters) === 'high') return 'GPS confidence: high'
+  if (locationConfidence(accuracyMeters) === 'medium') return 'GPS confidence: medium'
+  return 'GPS confidence: low — verify nearby boarding stops'
+}
+
 export const fixLifetime = 120_000
 export const nearbyRadii = [250, 500, 1000, 2000] as const
 export const nearbyRefreshMeters = 50

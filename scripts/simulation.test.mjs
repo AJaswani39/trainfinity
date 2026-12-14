@@ -32,3 +32,14 @@ test('clock exports remain development-gated and do not persist location or hist
   assert.equal(typeof useSimulationClock, 'function')
   disableSimulation()
 })
+
+test('handles DST spring gaps and fall ambiguity without choosing an arbitrary instant', () => {
+  assert.equal(parseAtlantaDateTime('2026-03-08T02:30'), undefined)
+  const spring = parseAtlantaDateTime('2026-03-08T03:00')
+  assert.ok(spring)
+  assert.equal(formatAtlantaDateTime(spring), '2026-03-08T03:00')
+  assert.equal(parseAtlantaDateTime('2026-11-01T01:30'), undefined)
+  const fall = parseAtlantaDateTime('2026-11-01T02:00')
+  assert.ok(fall)
+  assert.equal(formatAtlantaDateTime(fall), '2026-11-01T02:00')
+})

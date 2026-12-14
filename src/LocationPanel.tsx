@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import type { RailArrival } from '../shared/rail.ts'
-import { shortDistance, wheelchairLabel, nearbyRadii } from './location.ts'
+import { locationConfidenceLabel, shortDistance, wheelchairLabel, nearbyRadii } from './location.ts'
 import type { NearbyStop, Point } from './location.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { departureHorizonMs, reconcileDepartures, scheduledDepartures } from './departures.ts'
@@ -83,7 +83,8 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
     </div>
     {location.message && <p role="status">{location.message}</p>}
     {location.fix && <>
-      <p>Location accuracy ±{shortDistance(location.fix.accuracy)}. Distances are straight-line distances from your location.</p>
+      <p>{locationConfidenceLabel(location.fix.accuracy)} · accuracy ±{shortDistance(location.fix.accuracy)}.
+        {' '}Distances are straight-line distances from your location.</p>
       {busMissing && <p>Bus stop catalog is unavailable.</p>}
       {!nearby.length && <p>No stops found within this radius.</p>}
       {(['rail', 'bus'] as const).map(mode => {

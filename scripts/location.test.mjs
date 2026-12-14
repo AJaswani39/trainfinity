@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
-import { boardingCutoff, boardingOptions, findNearby, fixLifetime, locationError, readFix, shouldRefreshNearby, straightLineMeters } from '../src/location.ts'
+import { boardingCutoff, boardingOptions, findNearby, fixLifetime, locationConfidence, locationConfidenceLabel,
+  locationError, readFix, shouldRefreshNearby, straightLineMeters } from '../src/location.ts'
 
 const now = 2_000_000
 const raw = { coords: { latitude: 33.75387, longitude: -84.39157, accuracy: 24 }, timestamp: now }
@@ -57,4 +58,14 @@ test('the estimated initial walk can make a final departure unreachable without 
   assert.ok(boardingCutoff(departure, nearby) <= now)
   const [withApproximateFix] = findNearby(readFix({ ...raw, coords: { ...raw.coords, accuracy: 500 } }, now), [stop], 500)
   assert.ok(withApproximateFix.walkMs > nearby.walkMs)
+})
+
+test('reports location confidence without discarding an approximate fix', () => {
+  assert.equal(locationConfidence(24), 'high')
+  assert.equal(locationConfidence(120), 'medium')
+  assert.equal(locationConfidence(500), 'low')
+  assert.equal(locationConfidence(-1), 'low')
+  assert.match(locationConfidenceLabel(500), /verify nearby boarding stops/)
+  assert.ok(findNearby(readFix({ ...raw, coords: { ...raw.coords, accuracy: 500 } }, now),
+    [{ id: 'test', name: 'Test', mode: 'rail', point: [raw.coords.latitude, raw.coords.longitude] }], 500).length)
 })

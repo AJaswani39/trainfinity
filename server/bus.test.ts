@@ -50,6 +50,31 @@ test('uses dated protobuf trip updates, matches exact stop calls and leaves NO_D
   assert.equal(calls[3].skipped, true)
 })
 
+test('rejects ambiguous and implausible bus stop predictions instead of applying them', () => {
+  const calls: [number, string, number, number, number][] = [
+    [0, 'A', 0, 0, 1], [1, 'B', 300, 300, 3], [2, 'C', 600, 600, 3],
+  ]
+  const duplicateSequence: BusTripUpdate = { tripId: 't', routeId: '10', serviceDate: '20261212',
+    observedAt: at(0), canceled: false, calls: [
+      { sequence: 1, stopId: 'B', skipped: false, noData: false, arrival: at(301), departure: at(301),
+        arrivalDelay: null, departureDelay: null },
+      { sequence: 1, stopId: 'B', skipped: false, noData: false, arrival: at(302), departure: at(302),
+        arrivalDelay: null, departureDelay: null },
+    ] }
+  const ambiguous = timedCalls(calls, at(0), duplicateSequence)
+  assert.equal(ambiguous[1].arrivalBasis, 'scheduled')
+  assert.equal(ambiguous[1].departureBasis, 'scheduled')
+
+  const impossible: BusTripUpdate = { tripId: 't', routeId: '10', serviceDate: '20261212',
+    observedAt: at(0), canceled: false, calls: [
+      { sequence: 1, stopId: 'B', skipped: false, noData: false, arrival: at(180), departure: at(180),
+        arrivalDelay: null, departureDelay: null },
+    ] }
+  const rejected = timedCalls(calls, at(0), impossible)
+  assert.equal(rejected[1].arrivalBasis, 'scheduled')
+  assert.equal(rejected[1].departure, at(5))
+})
+
 test('parses empty official listings and date-bounded route advisories without inferring cancellations', () => {
   const empty = `<div class="mini-service-updates__item"><b class="mini-service-updates__trigger-label--bus">Bus Alerts</b>
     <li class="mini-service-updates__alert"><p>No service advisories at this time</p></li></div>`
