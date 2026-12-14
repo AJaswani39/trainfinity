@@ -83,6 +83,7 @@ function Journey({ journey, buffer, name, final = false, liveFresh = true, alert
   const watchedLegs: WatchedLeg[] = legs.map(leg => ({
     tripKey: leg.tripKey, mode: leg.mode, route: leg.route,
     from: name(leg.from), to: name(leg.to), depart: leg.depart, arrive: leg.arrive,
+    fromId: leg.from, toId: leg.to,
     departureBasis: leg.departureBasis, arrivalBasis: leg.arrivalBasis,
   }))
   const signature = watchSignature('multimodal', watchedLegs)
@@ -174,7 +175,7 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
     origin: stop.mode + '/' + stop.id,
     walkMs: stop.walkMs,
   })) : []
-  const path = origin && destination && origin !== destination
+  const path = !disruptions.backendOffline && origin && destination && origin !== destination
     ? '/api/bus/journeys?' + new URLSearchParams({
       origin,
       destination,
@@ -236,6 +237,7 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
           const watchedLegs: WatchedLeg[] = journey.legs.map(leg => ({
             tripKey: leg.tripKey, mode: leg.mode, route: leg.route,
             from: name(leg.from), to: name(leg.to), depart: leg.depart, arrive: leg.arrive,
+            fromId: leg.from, toId: leg.to,
             departureBasis: leg.departureBasis, arrivalBasis: leg.arrivalBasis,
           }))
           const walkMs = journey.originWalkMs ?? 0
@@ -285,7 +287,7 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
     return () => window.clearInterval(timer)
   }, [])
   const remaining = plan?.data?.journeys.filter(journey =>
-    journey.depart - (journey.originWalkMs ?? boarding.choice?.walkMs ?? 0) > now) ?? []
+    journey.depart - (journey.originWalkMs ?? boarding.choice?.walkMs ?? 0) >= now) ?? []
   const final = remaining.at(-1)
   const last = plan?.data?.journeys.at(-1)
   const walkWarning = boarding.choice && last && last.depart > now
@@ -348,9 +350,12 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
           {remaining.length - 1 > limit && <button type="button" onClick={() => setLimit(value => value + 5)}>More alternatives</button>}
         </details>}
       </> : walkWarning ? <p>No complete journey remains reachable with the estimated walk to this stop.</p>
-      : <p><strong>{later.length ? 'STRANDFINITY' : 'COSMIC SILENCE'}</strong> ·
-        {later.length ? ' Vehicles can still be boarded, but the remaining departures cannot complete this journey.'
-          : ' No boardable departures remain at this origin in the current service night.'}</p>}
+      : <p><strong>{plan.data.activeScheduledTrips === 0 ? 'UNVERIFIED'
+        : later.length ? 'STRANDFINITY' : 'COSMIC SILENCE'}</strong> ·
+        {plan.data.activeScheduledTrips === 0
+          ? ' No active published trips were found for this service night. End of service is unverified.'
+          : later.length ? ' Vehicles can still be boarded, but the remaining departures cannot complete this journey.'
+            : ' No boardable departures remain at this origin in the current service night.'}</p>}
       {final && later.length > 0 && <p><strong>STRANDFINITY</strong> · Later departures cannot reach the selected destination.</p>}
       {!!failures.length && <details open={!final || undefined}><summary>Unavailable connections ({failures.length})</summary>
         <ul className="journey-failures">{failures.map(failure => <li key={failure.tripKey}>

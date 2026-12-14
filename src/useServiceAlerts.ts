@@ -3,10 +3,12 @@ import { alertSources } from '../shared/alerts.ts'
 import type { AlertSnapshot } from '../shared/alerts.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchApi } from './transitApi.ts'
+import { useDisruptions } from './store.ts'
 
 export function useServiceAlerts() {
   const { status, epoch } = useConnectivity()
-  const disconnected = isDisconnected(status)
+  const disruptions = useDisruptions()
+  const disconnected = isDisconnected(status) || disruptions.backendOffline
   const [sample, setSample] = useState<{ snapshot?: AlertSnapshot; epoch: number; failed: boolean }>()
   const [now, setNow] = useState(Date.now)
   useEffect(() => {

@@ -3,7 +3,7 @@ import { AlertTriangle, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-reac
 import { alertStatus } from '../shared/alerts.ts'
 import { AlertsPanel } from './AlertsPanel.tsx'
 import { useServiceAlerts } from './useServiceAlerts.ts'
-import { refreshRail, useAppDispatch, useRail } from './store.ts'
+import { refreshRail, useAppDispatch, useDisruptions, useRail } from './store.ts'
 import { TrainMotion } from './trainMotion.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import type { RailLine } from './railNetwork.ts'
@@ -56,8 +56,9 @@ export default function App() {
   const dispatch = useAppDispatch()
   const { snapshot, pending, failed: railFailed, pollSeconds, epoch: railEpoch } = useRail()
   const connection = useConnectivity()
-  const offline = connection.status === 'offline'
-  const disconnected = isDisconnected(connection.status)
+  const disruptions = useDisruptions()
+  const offline = connection.status === 'offline' || disruptions.backendOffline
+  const disconnected = isDisconnected(connection.status) || disruptions.backendOffline
   const failed = disconnected || railFailed || !!snapshot && connection.epoch !== railEpoch
   const backendLabel = { checking: 'Checking backend', connected: 'Backend connected', offline: 'Device offline',
     'backend-unavailable': 'Backend unreachable', 'backend-unconfigured': 'Set backend URL', paused: 'Updates paused' }[connection.status]
@@ -111,8 +112,8 @@ export default function App() {
   const locateDevice = useCallback(() => void locate(true), [locate])
   const locateForPlanner = useCallback(() => void locate(), [locate])
   const closeBusStop = useCallback(() => setBusStop(''), [])
-  const bus = useBusResource<BusSnapshot>(busEnabled && !simulation.enabled ? '/api/bus' : null, 30_000)
-  const busGeometry = useBusResource<BusGeometry>(busEnabled && busRoute && !simulation.enabled ? '/api/bus/routes/' + encodeURIComponent(busRoute) : null, 60_000)
+  const bus = useBusResource<BusSnapshot>(busEnabled && !simulation.enabled && !disconnected ? '/api/bus' : null, 30_000)
+  const busGeometry = useBusResource<BusGeometry>(busEnabled && busRoute && !simulation.enabled && !disconnected ? '/api/bus/routes/' + encodeURIComponent(busRoute) : null, 60_000)
   const [showAlertOverlay, setShowAlertOverlay] = useDisplayPreference('alert-overlay', false, isBoolean)
   const { snapshot: alerts, unavailable: alertsUnavailable, now: alertTime } = useServiceAlerts()
   const activeAlerts = useMemo(() => alerts?.alerts.filter(alert => alertStatus(alert, alertTime) === 'active') ?? [], [alerts, alertTime])

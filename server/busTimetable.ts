@@ -126,12 +126,25 @@ export class BusTimetable {
           const end = base + (last[3] ?? last[2] ?? 0) * 1000
           if (!services.has(service)) continue
           const candidate = byTrip.get(code + '/' + id)
-          const update = candidate && (!candidate.routeId || candidate.routeId === route) ? candidate : undefined
+          const publicRoute = this.catalog.routes[route][0]
+          const update = candidate && (!candidate.routeId
+            || candidate.routeId === route || candidate.routeId === publicRoute) ? candidate : undefined
+          const consecutive = [...byTrip.values()].find(item =>
+            item.consecutiveCount && item.routeId === publicRoute)
+          let effectiveUpdate = update
+          if (consecutive) {
+            const selectedIndex = runs.findIndex(run => run[0] === consecutive.tripId)
+            const currentIndex = runs.findIndex(run => run[0] === id)
+            if (selectedIndex >= 0 && currentIndex >= selectedIndex
+              && currentIndex < selectedIndex + consecutive.consecutiveCount!) {
+              effectiveUpdate = { ...consecutive, tripId: id, canceled: true, calls: [] }
+            }
+          }
           // Permit the same deviation here that the trip-update validator accepts for a stop call.
-          const slack = update ? 2 * 3600_000 : 0
+          const slack = effectiveUpdate ? 2 * 3600_000 : 0
           if (base >= to + slack || end < from - slack) continue
           yield { key: 'bus/' + code + '/' + id, mode: 'bus', route: this.catalog.routes[route][0], destination,
-            calls: timedCalls(calls, base, update), canceled: update?.canceled }
+            calls: timedCalls(calls, base, effectiveUpdate), canceled: effectiveUpdate?.canceled }
         }
       }
     }
@@ -149,15 +162,28 @@ export class BusTimetable {
           const scheduled = base + stopCall[3]! * 1000
           if (!services.has(service)) continue
           const candidate = byTrip.get(code + '/' + id)
-          const update = candidate && (!candidate.routeId || candidate.routeId === route) ? candidate : undefined
-          const slack = update ? 2 * 3600_000 : 0
+          const publicRoute = this.catalog.routes[route][0]
+          const update = candidate && (!candidate.routeId
+            || candidate.routeId === route || candidate.routeId === publicRoute) ? candidate : undefined
+          const consecutive = [...byTrip.values()].find(item =>
+            item.consecutiveCount && item.routeId === publicRoute)
+          let effectiveUpdate = update
+          if (consecutive) {
+            const selectedIndex = runs.findIndex(run => run[0] === consecutive.tripId)
+            const currentIndex = runs.findIndex(run => run[0] === id)
+            if (selectedIndex >= 0 && currentIndex >= selectedIndex
+              && currentIndex < selectedIndex + consecutive.consecutiveCount!) {
+              effectiveUpdate = { ...consecutive, tripId: id, canceled: true, calls: [] }
+            }
+          }
+          const slack = effectiveUpdate ? 2 * 3600_000 : 0
           if (scheduled < now - slack || scheduled >= future + slack) continue
-          const timing = update && timedCalls(calls, base, update)[calls.indexOf(stopCall)]
+          const timing = effectiveUpdate && timedCalls(calls, base, effectiveUpdate)[calls.indexOf(stopCall)]
           const expected = timing?.departure ?? scheduled
           if (expected < now || expected >= future) continue
           departures.push({ id: code + '/' + id + '/' + stopCall[0], destination, scheduled, expected,
-            route: this.catalog.routes[route][0], basis: timing?.departureBasis ?? 'scheduled',
-            status: update?.canceled ? 'canceled' : timing?.skipped ? 'skipped' : undefined })
+            route: publicRoute, basis: timing?.departureBasis ?? 'scheduled',
+            status: effectiveUpdate?.canceled ? 'canceled' : timing?.skipped ? 'skipped' : undefined })
         }
       }
     }
@@ -193,6 +219,7 @@ export function timedCalls(calls: RelativeCall[], base: number, update?: BusTrip
     if (entry.sequence !== null) bySequence.set(entry.sequence, bySequence.has(entry.sequence) ? null : entry)
     else if (entry.stopId && !repeated.has(entry.stopId)) byStop.set(entry.stopId, byStop.has(entry.stopId) ? null : entry)
   }
+  const globalUpdate = update.calls.find(entry => entry.sequence === null && !entry.stopId)
   let previous = -Infinity
   let delay = 0
   return calls.map(([sequence, stop, arr, dep, flags]) => {
@@ -201,8 +228,12 @@ export function timedCalls(calls: RelativeCall[], base: number, update?: BusTrip
     const candidate = bySequence.has(sequence) ? bySequence.get(sequence) : byStop.get(stop)
     const matched = candidate && (!candidate.stopId || candidate.stopId === stop) ? candidate : undefined
     if (matched?.noData) delay = 0
-    let arrival = matched && !matched.noData && !matched.skipped ? appliedTime(scheduledArrival, matched.arrival, matched.arrivalDelay) : null
-    let departure = matched && !matched.noData && !matched.skipped ? appliedTime(scheduledDeparture, matched.departure, matched.departureDelay) : null
+    let arrival = matched && !matched.noData && !matched.skipped ? appliedTime(scheduledArrival, matched.arrival, matched.arrivalDelay)
+      : !matched && globalUpdate && globalUpdate.arrivalDelay != null
+        ? appliedTime(scheduledArrival, null, globalUpdate.arrivalDelay) : null
+    let departure = matched && !matched.noData && !matched.skipped ? appliedTime(scheduledDeparture, matched.departure, matched.departureDelay)
+      : !matched && globalUpdate && globalUpdate.departureDelay != null
+        ? appliedTime(scheduledDeparture, null, globalUpdate.departureDelay) : null
     if (arrival !== null && arrival < previous) arrival = null
     if (departure !== null && departure < Math.max(previous, arrival ?? -Infinity)) departure = null
     const arrivalBasis = arrival !== null ? 'prediction' : scheduledArrival !== null &&

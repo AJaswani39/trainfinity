@@ -92,6 +92,14 @@ const rescue = createSlice({
       return { state: 'NO VIABLE ALTERNATIVE FOUND', reason: '', alternatives: [], searching: false, ...action.payload }
     },
   },
+  extraReducers: builder => {
+    builder.addCase(stopWatching, () => ({
+      state: 'NO VIABLE ALTERNATIVE FOUND',
+      reason: '',
+      alternatives: [],
+      searching: false,
+    }))
+  },
 })
 
 export const { updateRescue } = rescue.actions

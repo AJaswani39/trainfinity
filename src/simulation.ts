@@ -61,7 +61,21 @@ export function parseAtlantaDateTime(value: string): number | undefined {
   const date = new Date(wallDay)
   if (date.getUTCFullYear() !== Number(year) || date.getUTCMonth() !== Number(month) - 1 ||
     date.getUTCDate() !== Number(day) || Number(hour) > 23 || Number(minute) > 59) return undefined
-  return atlantaInstant(wallDay, (Number(hour) * 3600 + Number(minute) * 60))
+  const unique = atlantaInstant(wallDay, (Number(hour) * 3600 + Number(minute) * 60))
+  if (unique !== undefined) return unique
+  const wall = `${year}-${month}-${day}T${hour}:${minute}`
+  const candidates: number[] = []
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  })
+  for (let offset = -360; offset <= 360; offset++) {
+    const instant = wallDay + (Number(hour) * 3600 + Number(minute) * 60) * 1000
+      + offset * 60_000
+    const parts = Object.fromEntries(formatter.formatToParts(instant).map(part => [part.type, part.value]))
+    if (`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}` === wall) candidates.push(instant)
+  }
+  return [...new Set(candidates)].sort((a, b) => a - b)[0]
 }
 
 export function formatAtlantaDateTime(now: number) {

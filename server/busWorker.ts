@@ -5,6 +5,8 @@ import type { AlertSnapshot } from '../shared/alerts.ts'
 import { warnsAt } from '../shared/alerts.ts'
 import type { BusAlert, BusStatus, BusTripUpdate, BusVehicle, MultimodalResult, TransitFailure, TransitJourney } from '../shared/bus.ts'
 import type { RailSnapshot } from '../shared/rail.ts'
+import type { RailAlert } from '../shared/alerts.ts'
+import type { DisruptionState } from '../src/disruptionSimulator.ts'
 import type { RailTripIndex } from '../shared/railTrips.ts'
 import { journeyEvidence, materializeJourneys, operatingDay } from '../src/journeyTimetable.ts'
 import type { JourneyEvidence, JourneyTimetable } from '../src/journeyTimetable.ts'
@@ -28,6 +30,7 @@ export type BusCommand =
   | { kind: 'board'; stop: string; evidence: DepartureEvidence }
   | { kind: 'journeys'; origin: string; destination: string; buffer: number; evidence: DepartureEvidence;
     origins?: { origin: string; walkMs: number }[];
+    disruptions?: DisruptionState;
     rail?: RailSnapshot; railAlerts?: AlertSnapshot; busAlertsFresh: boolean }
 
 const timetable = new BusTimetable()
@@ -67,12 +70,67 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
   if (!railDay || railDay.day !== day) railDay = { day, value: materializeJourneys(railIndex, schedule, railNames, day) }
   const covered = timetable.covered(day) && railDay.value.covered
   const railTimetable = railDay.value
-  const evidence = journeyEvidence(railTimetable, railNames, now, rail, railAlerts)
+  const evidence = (() => {
+    const base = journeyEvidence(railTimetable, railNames, now, rail, railAlerts)
+    const adjusted = {
+      ...base,
+      timing: new Map(base.timing),
+      blocked: new Map(base.blocked),
+      departureBlocked: new Map(base.departureBlocked),
+      canceled: new Map(base.canceled),
+      railFresh: command.disruptions?.stalePredictions || command.disruptions?.backendOffline
+        ? false : base.railFresh,
+      alertsFresh: command.disruptions?.alertExpired || command.disruptions?.backendOffline
+        ? false : base.alertsFresh,
+    }
+    for (const disruption of command.disruptions?.trips ?? []) {
+      if (disruption.mode !== 'rail') continue
+      const trip = railTimetable.trips.find(candidate => candidate.id === disruption.tripKey
+        || candidate.tripId === disruption.tripKey)
+      if (!trip) continue
+      if (disruption.canceled) {
+        adjusted.canceled.set(trip.id, {
+          id: 'simulation/' + disruption.id, source: 'GTFS trip updates', sourceId: disruption.id,
+          title: 'SIMULATED cancellation', text: 'Simulated cancellation', url: '',
+          publishedAt: null, listingExpiresAt: null, periods: [], category: 'cancellation',
+          severity: 'warning', stations: [], lines: [trip.line], tripIds: [trip.tripId],
+          calls: [], segments: [], tripImpacts: [],
+        } satisfies RailAlert)
+      }
+      for (const call of trip.calls) {
+        const existing = adjusted.timing.get(call.id)
+        const timing = existing ?? { arrival: call.arrival, departure: call.departure, basis: 'scheduled' as const }
+        if (disruption.arrivalDelayMs || disruption.departureDelayMs) {
+          adjusted.timing.set(call.id, {
+            arrival: timing.arrival === null ? null : timing.arrival + disruption.arrivalDelayMs,
+            departure: timing.departure === null ? null : timing.departure + disruption.departureDelayMs,
+            basis: 'prediction',
+          })
+        }
+        if (disruption.shortTurnStation
+          && (call.station === disruption.shortTurnStation
+            || railNames.get(call.station) === disruption.shortTurnStation)) {
+          const index = trip.calls.indexOf(call)
+          for (const later of trip.calls.slice(index + 1)) {
+            adjusted.blocked.set(later.id, {
+              id: 'simulation/short/' + later.id, source: 'GTFS trip updates', sourceId: disruption.id,
+              title: 'SIMULATED short-turn', text: 'Simulated short-turn', url: '',
+              publishedAt: null, listingExpiresAt: null, periods: [], category: 'disruption',
+              severity: 'warning', stations: [], lines: [trip.line], tripIds: [trip.tripId],
+              calls: [], segments: [], tripImpacts: [],
+            } satisfies RailAlert)
+          }
+        }
+      }
+    }
+    return adjusted
+  })()
   const result = { covered, serviceDate, cutoff, calculatedAt: now,
     predictionsFresh: predictions.fresh, alertsFresh: command.busAlertsFresh && evidence.alertsFresh,
     railPredictionsFresh: evidence.railFresh,
     journeys: [], laterBoardings: [], failures: [], alerts: [],
-    originalScheduledDepart: 0, revisedFinalDepart: 0, promotionReason: 'No confirmed schedule change' } satisfies MultimodalResult
+    originalScheduledDepart: 0, revisedFinalDepart: 0, promotionReason: 'No confirmed schedule change',
+    activeScheduledTrips: 0 } satisfies MultimodalResult
   if (!covered || !locations.has(origin) || !locations.has(destination) || origin === destination) return result
 
   const from = Math.max(start, Math.floor((now - 90 * 60_000) / 900_000) * 900_000)
@@ -80,6 +138,7 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
     yield* railTrips(railTimetable, useRail)
     yield* timetable.trips(day, from, cutoff, busUpdates)
   }
+  const activeScheduledTrips = [...trips([])].length
   const hasUpdates = updates.length || evidence.timing.size || evidence.canceled.size || evidence.blocked.size || evidence.departureBlocked.size
   const buffer = command.buffer * 60_000
   const candidates = command.origins?.length ? command.origins : [{ origin, walkMs: 0 }]
@@ -101,7 +160,7 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
     const scheduledFinal = [...scheduledReferencePlan.values()].at(-1)?.depart ?? 0
     originalScheduledDepart = Math.max(originalScheduledDepart, scheduledFinal)
     for (const journey of plan.journeys) {
-      if (journey.depart - candidate.walkMs <= now) continue
+      if (journey.depart - candidate.walkMs < now) continue
       const tagged = { ...journey, origin: candidate.origin, originWalkMs: candidate.walkMs }
       const duplicate = journeys.some(existing => existing.origin === tagged.origin
         && existing.legs.map(leg => leg.tripKey).join('|') === tagged.legs.map(leg => leg.tripKey).join('|')
@@ -146,7 +205,8 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
     revisedFinalDepart: final?.depart ?? 0,
     promotionReason: cancellationCount === 1 ? '1 confirmed cancellation'
       : cancellationCount > 1 ? `${cancellationCount} confirmed consecutive cancellations`
-        : 'No confirmed schedule change' }
+        : 'No confirmed schedule change',
+    activeScheduledTrips }
 }
 
 function handle(command: BusCommand) {

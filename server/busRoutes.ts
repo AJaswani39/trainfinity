@@ -70,6 +70,9 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
   rail: () => RailSnapshot | undefined, railAlerts: () => AlertSnapshot | undefined, history?: HistoryService) {
   const catalog = readBusCatalog()
   const catalogPath = fileURLToPath(new URL('../src/data/martaBusCatalog.json', import.meta.url))
+  const disruptionSimulationAllowed =
+    process.env.TRAINFINITY_DISRUPTION_SIMULATION === 'true'
+    || process.env.NODE_ENV === 'development'
   const railIds = new Set(railStations.map(station => station.id))
   const jobs = new BusJobs()
   const router = new BusJobs()
@@ -94,7 +97,8 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
         const serviceDate = parts.length >= 3
           ? parts[1] : new Date(now).toISOString().slice(0, 10).replaceAll('-', '')
         return {
-          tripId, routeId: null, serviceDate, observedAt: now,
+          tripId, routeId: disruption.route, serviceDate, observedAt: now,
+          consecutiveCount: disruption.consecutiveCount,
           canceled: disruption.canceled,
           calls: [{
             sequence: null,
@@ -152,7 +156,17 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
     if (!Object.hasOwn(catalog.stops, request.params.stop)) { response.sendStatus(404); return }
     const simulated = request.query.simulation === '1'
     const now = simulated && typeof request.query.now === 'string' ? Number(request.query.now) : undefined
+    if (simulated && !disruptionSimulationAllowed) {
+      response.status(400).json({ message: 'Disruption simulation is unavailable in production.' })
+      return
+    }
     if (simulated && (!Number.isSafeInteger(now) || now! < 0)) { response.status(400).json({ message: 'Invalid simulation time.' }); return }
+    if (simulated && typeof request.query.disruptionState === 'string' && !disruptionState(request.query.disruptionState)) {
+      response.status(400).json({ message: 'Invalid simulated disruption state.' }); return
+    }
+    if (simulated && typeof request.query.disruptionState === 'string' && !disruptionState(request.query.disruptionState)) {
+      response.status(400).json({ message: 'Invalid simulated disruption state.' }); return
+    }
     try {
       response.set('Cache-Control', 'no-store')
         .json(await jobs.request({ kind: 'board', stop: request.params.stop,
@@ -170,6 +184,19 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
     try {
       const parsed = JSON.parse(value)
       if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.trips)) return undefined
+      if (typeof parsed.stalePredictions !== 'boolean' || typeof parsed.backendOffline !== 'boolean'
+        || typeof parsed.alertExpired !== 'boolean' || !Array.isArray(parsed.events)) return undefined
+      if (!parsed.trips.every((trip: unknown) => {
+        if (!trip || typeof trip !== 'object') return false
+        const item = trip as Record<string, unknown>
+        return typeof item.id === 'string' && (item.mode === 'rail' || item.mode === 'bus')
+          && typeof item.tripKey === 'string' && typeof item.route === 'string'
+          && typeof item.canceled === 'boolean'
+          && typeof item.departureDelayMs === 'number' && Number.isFinite(item.departureDelayMs)
+          && item.departureDelayMs >= 0 && item.departureDelayMs <= 3600000
+          && typeof item.arrivalDelayMs === 'number' && Number.isFinite(item.arrivalDelayMs)
+          && item.arrivalDelayMs >= 0 && item.arrivalDelayMs <= 3600000
+      })) return undefined
       return parsed as DisruptionState
     } catch { return undefined }
   }
@@ -179,6 +206,10 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
     const buffer = Number(request.query.buffer ?? 5)
     const simulated = request.query.simulation === '1'
     const now = simulated && typeof request.query.now === 'string' ? Number(request.query.now) : undefined
+    if (simulated && !disruptionSimulationAllowed) {
+      response.status(400).json({ message: 'Disruption simulation is unavailable in production.' })
+      return
+    }
     if (simulated && (!Number.isSafeInteger(now) || now! < 0)) { response.status(400).json({ message: 'Invalid simulation time.' }); return }
     let origins: { origin: string; walkMs: number }[] | undefined
     if (typeof request.query.origins === 'string') {
@@ -200,18 +231,20 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
       return
     }
     try {
-      const data = await evidence(simulated, now, disruptionState(request.query.disruptionState))
+      const disruption = disruptionState(request.query.disruptionState)
+      const data = await evidence(simulated, now, disruption)
       const currentRail = rail()
       const currentAlerts = railAlerts()
       const busAlertsFresh = data.websiteAlerts.fresh && data.gtfsAlerts.fresh
       const bucket = Math.floor(data.now / 20_000)
       if (bucket !== planBucket || cachedPlans.size >= 12) { planBucket = bucket; cachedPlans.clear() }
       const key = JSON.stringify([origin, destination, buffer, data.predictions, data.websiteAlerts, data.gtfsAlerts,
-        currentRail?.lastSuccessfulRefresh, currentRail?.status, currentAlerts?.sources, origins])
+        currentRail?.lastSuccessfulRefresh, currentRail?.status, currentAlerts?.sources, origins,
+        data.updates, disruption])
       let plan = cachedPlans.get(key)
       if (!plan) {
         plan = router.request<MultimodalResult>({ kind: 'journeys', origin, destination, buffer, origins, evidence: data,
-          rail: currentRail, railAlerts: currentAlerts, busAlertsFresh }).catch(error => { cachedPlans.delete(key); throw error })
+          disruptions: disruption, rail: currentRail, railAlerts: currentAlerts, busAlertsFresh }).catch(error => { cachedPlans.delete(key); throw error })
         cachedPlans.set(key, plan)
       }
       response.set('Cache-Control', 'no-store').json(await plan)

@@ -42,6 +42,7 @@ export interface BusTripUpdate {
   observedAt: number
   canceled: boolean
   calls: BusCallUpdate[]
+  consecutiveCount?: number
 }
 export interface BusCallUpdate {
   sequence: number | null
@@ -123,4 +124,5 @@ export interface MultimodalResult {
   originalScheduledDepart: number
   revisedFinalDepart: number
   promotionReason: string
+  activeScheduledTrips: number
 }

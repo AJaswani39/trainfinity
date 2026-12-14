@@ -256,6 +256,7 @@ test('Watchfinity distinguishes viable, stale, and stranded states', () => {
   assert.equal(assessWatchState(watchedFixture({ feasible: false, cosmicSilence: true }), at(0), true), 'COSMIC SILENCE')
   assert.equal(assessWatchState(watchedFixture(), at(0), false), 'UNVERIFIED')
   assert.equal(assessWatchState(watchedFixture(), at(0), true, true), 'UNVERIFIED')
+  assert.equal(assessWatchState(watchedFixture({ revisedFinalDepart: at(-1) }), at(0), true), 'STRANDFINITY')
 })
 
 test('Watchfinity detects IDM and death gate boundaries', () => {

@@ -75,6 +75,22 @@ test('rejects ambiguous and implausible bus stop predictions instead of applying
   assert.equal(rejected[1].departure, at(5))
 })
 
+test('applies a synthetic bus delay without a stop or sequence match', () => {
+  const calls: [number, string, number, number, number][] = [
+    [0, 'A', 0, 0, 1], [1, 'B', 300, 300, 3], [2, 'C', 600, 600, 3],
+  ]
+  const synthetic: BusTripUpdate = { tripId: 't', routeId: '10', serviceDate: '20261212',
+    observedAt: at(0), canceled: false, calls: [
+      { sequence: null, stopId: null, skipped: false, noData: false, arrival: null, departure: null,
+        arrivalDelay: 300, departureDelay: 300 },
+    ] }
+  const timed = timedCalls(calls, at(0), synthetic)
+  assert.equal(timed[0].departure, at(5))
+  assert.equal(timed[1].departure, at(10))
+  assert.equal(timed[2].departure, at(15))
+  assert.equal(timed[0].departureBasis, 'prediction')
+})
+
 test('parses empty official listings and date-bounded route advisories without inferring cancellations', () => {
   const empty = `<div class="mini-service-updates__item"><b class="mini-service-updates__trigger-label--bus">Bus Alerts</b>
     <li class="mini-service-updates__alert"><p>No service advisories at this time</p></li></div>`

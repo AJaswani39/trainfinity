@@ -17,7 +17,9 @@ export interface RescueAlternative {
 }
 
 export function hasBacktracking(journey: WatchedJourney) {
-  const stops = journey.legs.flatMap((leg, index) => index === 0 ? [leg.from, leg.to] : [leg.to])
+  const stops = journey.legs.flatMap((leg, index) => index === 0
+    ? [leg.fromId ?? leg.from, leg.toId ?? leg.to]
+    : [leg.toId ?? leg.to])
   return new Set(stops).size !== stops.length
 }
 

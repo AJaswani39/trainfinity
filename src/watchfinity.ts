@@ -13,6 +13,8 @@ export interface WatchedLeg {
   route: string
   from: string
   to: string
+  fromId?: string
+  toId?: string
   depart: number
   arrive: number
   departureBasis: 'scheduled' | 'prediction' | 'delay estimate'
@@ -159,6 +161,7 @@ export function assessWatchState(journey: WatchedJourney, now: number,
   if (simulation) return 'UNVERIFIED'
   if (!connected) return 'UNVERIFIED'
   if (!journey.feasible) return journey.cosmicSilence ? 'COSMIC SILENCE' : 'STRANDFINITY'
+  if (journey.revisedFinalDepart <= now) return 'STRANDFINITY'
   if (!journey.liveFresh || !journey.alertsFresh) return 'UNVERIFIED'
   if (journey.transfers.some(transfer => transfer.threatened || transfer.marginMs <= 2 * 60_000)) return 'IDM'
   const next = nextWatchedDeparture(journey, now)

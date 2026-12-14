@@ -92,6 +92,7 @@ function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = t
   const legs: WatchedLeg[] = journey.legs.map(leg => ({
     tripKey: leg.trip.id, mode: 'rail', route: leg.trip.line,
     from: stationName(leg.from.station), to: stationName(leg.to.station),
+    fromId: leg.from.id, toId: leg.to.id,
     depart: leg.depart, arrive: leg.arrive,
     departureBasis: leg.departureBasis, arrivalBasis: leg.arrivalBasis,
   }))
@@ -149,10 +150,10 @@ function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = t
         <strong>{leg.trip.line} toward {leg.trip.destination}</strong>
         <div>{stationName(leg.from.station)} · <ClockTime at={leg.depart} /> · {labels[leg.departureBasis]}</div>
         <div>{stationName(leg.to.station)} · <ClockTime at={leg.arrive} /> · {labels[leg.arrivalBasis]}</div>
-        {margins[index] && <p>
-          Transfer at {stationName(margins[index].station)} · {minutes(margins[index].window)} min between trains · {minutes(margins[index].margin)} min above buffer
-          {margins[index].scheduledMargin !== margins[index].margin && ' · GTFS margin ' + minutes(margins[index].scheduledMargin) + ' min'}
-          {margins[index].scheduledMargin < 0 ? ' · Requires the predicted timing' : margins[index].threatened && ' · Delay has reduced the transfer margin'}
+        {margins[index - 1] && <p>
+          Transfer at {stationName(margins[index - 1].station)} · {minutes(margins[index - 1].window)} min between trains · {minutes(margins[index - 1].margin)} min above buffer
+          {margins[index - 1].scheduledMargin !== margins[index - 1].margin && ' · GTFS margin ' + minutes(margins[index - 1].scheduledMargin) + ' min'}
+          {margins[index - 1].scheduledMargin < 0 ? ' · Requires the predicted timing' : margins[index - 1].threatened && ' · Delay has reduced the transfer margin'}
         </p>}
       </li>)}</ol>
     </details>
@@ -219,18 +220,28 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
       railFresh: disruptions.stalePredictions || disruptions.backendOffline ? false : base.railFresh,
       alertsFresh: disruptions.alertExpired || disruptions.backendOffline ? false : base.alertsFresh,
     }
-    if (disruptions.alertExpired || disruptions.backendOffline) adjusted.warnings = []
+    if (disruptions.alertExpired || disruptions.backendOffline) {
+      adjusted.warnings = []
+      adjusted.canceled = new Map()
+      adjusted.blocked = new Map()
+      adjusted.departureBlocked = new Map()
+    }
     for (const disruption of disruptions.trips) {
       if (disruption.mode !== 'rail') continue
       const trip = timetable.trips.find(candidate => candidate.id === disruption.tripKey
         || candidate.tripId === disruption.tripKey)
       if (!trip) continue
-      if (disruption.canceled) {
-        adjusted.canceled.set(trip.id, { id: 'simulation/' + disruption.id, text: 'Simulated cancellation',
-          title: 'SIMULATED cancellation', source: 'GTFS trip updates', sourceId: disruption.id,
-          url: '', publishedAt: null, listingExpiresAt: null, periods: [],           category: 'cancellation',
-          severity: 'warning', stations: [], lines: [trip.line], tripIds: [trip.tripId],
-          calls: [], segments: [], tripImpacts: [] })
+      const consecutive = disruption.consecutiveCount ?? 1
+      const tripIndex = timetable.trips.findIndex(candidate => candidate.id === trip.id)
+      for (const candidate of timetable.trips.slice(tripIndex, tripIndex + consecutive)
+        .filter(candidate => candidate.line === trip.line)) {
+        if (disruption.canceled) {
+          adjusted.canceled.set(candidate.id, { id: 'simulation/' + disruption.id, text: 'Simulated cancellation',
+            title: 'SIMULATED cancellation', source: 'GTFS trip updates', sourceId: disruption.id,
+            url: '', publishedAt: null, listingExpiresAt: null, periods: [], category: 'cancellation',
+            severity: 'warning', stations: [], lines: [candidate.line], tripIds: [candidate.tripId],
+            calls: [], segments: [], tripImpacts: [] })
+        }
       }
       for (const call of trip.calls) {
         const existing = adjusted.timing.get(call.id)
@@ -242,7 +253,8 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
             basis: 'prediction',
           })
         }
-        if (disruption.shortTurnStation && call.station === disruption.shortTurnStation) {
+        if (disruption.shortTurnStation && (call.station === disruption.shortTurnStation
+          || stations.get(call.station) === disruption.shortTurnStation)) {
           const index = trip.calls.indexOf(call)
           for (const later of trip.calls.slice(index + 1)) {
             adjusted.blocked.set(later.id, { id: 'simulation/short/' + later.id, text: 'Simulated short-turn',
@@ -350,7 +362,7 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
     }, 300)
     return () => window.clearTimeout(timeout)
   }, [result, evidence, timetable, watched?.signature, dispatch])
-  const remaining = result?.journeys.filter(journey => boardingCutoff(journey.depart, boarding.choice) > now) ?? []
+  const remaining = result?.journeys.filter(journey => boardingCutoff(journey.depart, boarding.choice) >= now) ?? []
   const final = remaining.at(-1)
   const last = result?.journeys.at(-1)
   const walkWarning = boarding.choice && last && last.depart > now && boardingCutoff(last.depart, boarding.choice) <= now
@@ -420,7 +432,7 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
           <Countdown until={boardingCutoff(final.depart, boarding.choice)} now={now} /></p>
         <JourneyCard key={final.legs[0].from.id} journey={final} buffer={buffer} walkMs={boarding.choice?.walkMs ?? 0}
           liveFresh={evidence?.railFresh ?? false} alertsFresh={evidence?.alertsFresh ?? false}
-          originalScheduledDepart={last?.depart ?? final.depart} revisedFinalDepart={final.depart}
+          originalScheduledDepart={result.scheduledFinalDepart ?? last?.depart ?? final.depart} revisedFinalDepart={final.depart}
           promotionReason={failures.filter(failure => failure.kind === 'canceled').length
             ? `${failures.filter(failure => failure.kind === 'canceled').length} confirmed cancellation(s)`
             : 'No confirmed schedule change'}
@@ -435,9 +447,12 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
           {remaining.length - 1 > limit && <button type="button" onClick={() => setLimit(limit + pageSize)}>More alternatives</button>}
         </details>}
       </> : walkWarning ? <p>No complete journey remains reachable with the estimated walk to this station.</p>
-      : <p role="status"><strong>{otherDepartures.length ? 'STRANDFINITY' : 'COSMIC SILENCE'}</strong> ·
-        {otherDepartures.length ? ' Trains can still be boarded, but none can complete this route with the current timetable and transfer buffer.'
-          : ' No boardable trains remain at this origin in the current service night.'}
+      : <p role="status"><strong>{!timetable.trips.length ? 'UNVERIFIED' : otherDepartures.length ? 'STRANDFINITY' : 'COSMIC SILENCE'}</strong> ·
+        {!timetable.trips.length
+          ? ' No active published trips were found for this service day. End of service is unverified.'
+          : otherDepartures.length
+            ? ' Trains can still be boarded, but none can complete this route with the current timetable and transfer buffer.'
+            : ' No boardable trains remain at this origin in the current service night.'}
         {last && <> Last viable boarding time was <ClockTime at={last.depart} />.</>}
       </p>}
       {final && otherDepartures.some(departure => departure.depart > final.depart) &&

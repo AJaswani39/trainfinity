@@ -9,6 +9,7 @@ export interface TripDisruption {
   departureDelayMs: number
   arrivalDelayMs: number
   shortTurnStation?: string
+  consecutiveCount?: number
 }
 
 export interface DisruptionEvent {

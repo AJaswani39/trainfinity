@@ -94,11 +94,10 @@ export default function SimulationClock() {
             </select>
           </label>
           <button type="button" onClick={() => {
-            for (let index = 0; index < consecutiveCount; index++) {
-              dispatch(setTripDisruption({ id: selected.tripKey + '/consecutive/' + index,
-                mode: selected.mode, tripKey: index === 0 ? selected.tripKey : selected.tripKey + '/next/' + index,
-                route: selected.route, canceled: true, departureDelayMs: 0, arrivalDelayMs: 0 }))
-            }
+            dispatch(setTripDisruption({ id: selected.tripKey,
+              mode: selected.mode, tripKey: selected.tripKey,
+              route: selected.route, canceled: true, departureDelayMs: 0, arrivalDelayMs: 0,
+              consecutiveCount }))
             log('Cancelled ' + consecutiveCount + ' consecutive ' + selected.route + ' trips')
           }}>Cancel consecutive</button>
         </>}

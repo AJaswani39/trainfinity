@@ -30,6 +30,7 @@ export interface JourneyResult {
   journeys: PlannedJourney[]
   departures: { trip: JourneyTrip; depart: number }[]
   failures: JourneyFailure[]
+  scheduledFinalDepart?: number
 }
 
 interface Boarding {
@@ -204,6 +205,7 @@ export function planJourneys(timetable: JourneyTimetable, origin: string, destin
     journeys: [...journeys.values()].sort((a, b) => a.depart - b.depart || a.arrive - b.arrive),
     departures: [...evaluated.origins.values()].map(({ trip, depart }) => ({ trip, depart })),
     failures: failures.sort((a, b) => a.depart - b.depart),
+    scheduledFinalDepart: [...scheduled.paths.values()].sort((a, b) => a.depart - b.depart).at(-1)?.depart,
   }
 }
 
