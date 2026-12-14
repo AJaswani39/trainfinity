@@ -118,6 +118,9 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .history-panel { margin-top: 10px; font-size: 12px; }
 .history-panel summary { cursor: pointer; }
 .history-overview p { margin-bottom: 6px; }
+.pollfinity-diagnostics { font-size: 12px; }
+.pollfinity-diagnostics p { font-size: 12px; line-height: 1.45; margin-bottom: 8px; }
+.pollfinity-entries { margin: 8px 0 0; padding-left: 16px; line-height: 1.5; overflow-wrap: anywhere; }
 .history-overview ul { max-height: 160px; overflow: auto; padding-left: 16px; }
 .history-filters { display: grid; gap: 6px; margin: 10px 0; }
 .history-filters label { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 5px; }

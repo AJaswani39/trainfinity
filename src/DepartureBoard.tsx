@@ -12,7 +12,8 @@ import { loadRailSchedule } from './railSchedule.ts'
 import type { Departure, RailSchedule } from './departures.ts'
 import { lineColors, railLines } from './railNetwork.ts'
 import type { RailStation } from './railNetwork.ts'
-import { getSimulationNow, useSimulationClock } from './simulation.ts'
+import { useSimulationClock } from './simulation.ts'
+import { useNowTick } from './useNow.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -49,17 +50,13 @@ export default function DepartureBoard({ station, snapshot, failed, alerts, onCl
   const [scheduleFailed, setScheduleFailed] = useState(false)
   const [lineFilter, setLineFilter] = useDisplayPreference('departure-line/' + station.id, '', isSmallString)
   const [history, setHistory] = useDisplayPreference('departure-history/' + station.id, false, isBoolean)
-  const [now, setNow] = useState(getSimulationNow)
+  const now = useNowTick(1_000)
   const feedStale = failed || snapshot?.status === 'stale'
 
   useEffect(() => {
     let mounted = true
     void loadRailSchedule().then(data => { if (mounted) setSchedule(data) }, () => { if (mounted) setScheduleFailed(true) })
-    const timer = window.setInterval(() => setNow(getSimulationNow()), 1000)
-    return () => {
-      mounted = false
-      window.clearInterval(timer)
-    }
+    return () => { mounted = false }
   }, [])
 
   const minute = Math.floor(now / 60_000) * 60_000

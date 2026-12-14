@@ -8,6 +8,7 @@ import { LocationOrigin } from './LocationOrigin.tsx'
 import type { PlannerLocation } from './LocationOrigin.tsx'
 import { useBoardingOrigin } from './useBoardingOrigin.ts'
 import { getSimulationNow, useSimulationClock } from './simulation.ts'
+import { useNowTick } from './useNow.ts'
 import { watchSignature } from './watchfinity.ts'
 import { ultimatePromotion } from './watchfinity.ts'
 import type { WatchedJourney, WatchedLeg } from './watchfinity.ts'
@@ -170,7 +171,7 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
   const [buffer, setBuffer] = useDisplayPreference('multimodal-buffer', 5, isTransferBuffer)
   const [limit, setLimit] = useState(5)
   const [swap, setSwap] = useState(0)
-  const [now, setNow] = useState(getSimulationNow)
+  const now = useNowTick(1_000)
   const nearbyOrigins = boarding.enabled ? boarding.options.map(stop => ({
     origin: stop.mode + '/' + stop.id,
     walkMs: stop.walkMs,
@@ -282,10 +283,6 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
     }, 300)
     return () => window.clearTimeout(timeout)
   }, [plan?.data, watched?.signature, dispatch])
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(getSimulationNow()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
   const remaining = plan?.data?.journeys.filter(journey =>
     journey.depart - (journey.originWalkMs ?? boarding.choice?.walkMs ?? 0) >= now) ?? []
   const final = remaining.at(-1)

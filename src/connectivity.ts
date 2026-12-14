@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { androidBuild, apiTransportErrorEvent, backendChangeEvent, fetchApi, getBackend } from './transitApi.ts'
 
 type Status = 'checking' | 'connected' | 'offline' | 'backend-unavailable' | 'backend-unconfigured' | 'paused'
-const healthyInterval = 15_000
+const healthyInterval = 60_000
 const initialRetry = 2_000
 const retryLimit = 60_000
 let foreground = true

@@ -1,10 +1,12 @@
 import { App } from '@capacitor/app'
 import { setAppForeground } from './connectivity.ts'
+import { setPollfinityForeground } from './pollfinity.ts'
 import { setLocationForeground } from './useDeviceLocation.ts'
 
 function updateForeground(active: boolean) {
   setLocationForeground(active)
   setAppForeground(active)
+  setPollfinityForeground(active)
 }
 
 export async function initializeAndroid() {

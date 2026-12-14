@@ -12,7 +12,8 @@ import { assessArrivals, defaultWalkFactor, estimateWalk, reachabilityClassNames
   walkFactorOptions, walkingSpeedOptions } from './walking.ts'
 import type { ArrivalAssessment, WalkFactor, WalkingSpeedKmh } from './walking.ts'
 import type { useDeviceLocation } from './useDeviceLocation.ts'
-import { getSimulationNow, useSimulationClock } from './simulation.ts'
+import { useSimulationClock } from './simulation.ts'
+import { useNowTick } from './useNow.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit' })
 
@@ -27,7 +28,7 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
 }) {
   useSimulationClock()
   const [expanded, setExpanded] = useState<Partial<Record<'rail' | 'bus', boolean>>>({})
-  const [now, setNow] = useState(getSimulationNow)
+  const now = useNowTick(30_000)
   const [schedule, setSchedule] = useState<RailSchedule | null>(null)
   const hasFix = !!location.fix
   useEffect(() => {
@@ -36,10 +37,6 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
     void loadRailSchedule().then(data => { if (mounted) setSchedule(data) }, () => {})
     return () => { mounted = false }
   }, [hasFix])
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(getSimulationNow()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
   const railTimes = useMemo(() => {
     const times = new Map<string, number[]>()
     if (!schedule && !railArrivals) return times

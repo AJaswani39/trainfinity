@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
 import type { BusBoard, BusCatalog, BusGeometry, BusSnapshot } from '../shared/bus.ts'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { useBusResource } from './useBus.ts'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import { classifyDeparture, reachabilityClassNames } from './walking.ts'
 import type { BoardingWalkEstimate } from './walking.ts'
-import { getSimulationNow, useSimulationClock } from './simulation.ts'
+import { useSimulationClock } from './simulation.ts'
+import { useNowTick } from './useNow.ts'
 import { useDisruptions } from './store.ts'
 
 const time = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
@@ -20,12 +20,7 @@ export function StopBoard({ id, catalog, close, walk }: { id: string; catalog: B
         simulation: '1', now: String(simulation.now),
         disruptionState: JSON.stringify(disruptions),
       }).toString() : ''), 30_000)
-  const [now, setNow] = useState(getSimulationNow)
-  useEffect(() => {
-    setNow(getSimulationNow())
-    const interval = window.setInterval(() => setNow(getSimulationNow()), 1000)
-    return () => window.clearInterval(interval)
-  }, [])
+  const now = useNowTick(1_000)
   const stop = catalog.stops[id]
   if (!stop) return null
   const departures = board?.data?.departures.filter(row => row.expected >= now) ?? []
@@ -72,11 +67,7 @@ export default function BusPanel({ catalog, snapshot, route, setRoute, geometry,
 }) {
   useSimulationClock()
   const [search, setSearch] = useDisplayPreference('bus-search', '', isSmallString)
-  const [now, setNow] = useState(getSimulationNow)
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(getSimulationNow()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
+  const now = useNowTick(30_000)
   const query = search.trim().toLowerCase()
   const routes = Object.entries(catalog?.routes ?? {}).sort((a, b) => routesCollator.compare(a[1][0], b[1][0]))
   const available = routes.filter(([id, [number, name]]) => id === route ||

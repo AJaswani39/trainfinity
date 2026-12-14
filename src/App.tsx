@@ -11,6 +11,7 @@ import type { Train } from '../shared/rail.ts'
 import type { TrainPathRequest } from './TrainPathLayer.tsx'
 import type { BusGeometry, BusSnapshot } from '../shared/bus.ts'
 import { useBusCatalog, useBusResource } from './useBus.ts'
+import { notePollSuccess, subscribePoll } from './pollfinity.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { PwaControls } from './PwaControls.tsx'
 import { AndroidBackendPanel } from './AndroidBackendPanel.tsx'
@@ -47,6 +48,7 @@ const railBoardingStops: BoardingStop[] = railStations.map(station => ({
 const validRadius = (value: unknown): value is number => nearbyRadii.some(radius => radius === value)
 const TransitMap = lazy(() => import('./TransitMap.tsx').then(module => ({ default: module.TransitMap })))
 const DevelopmentSimulationClock = __SIMULATION_AVAILABLE__ ? lazy(() => import('./SimulationClock.tsx')) : undefined
+const PollfinityDiagnosticsPanel = import.meta.env.DEV ? lazy(() => import('./PollfinityDiagnostics.tsx')) : undefined
 const atlantaTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
 })
@@ -110,10 +112,14 @@ export default function App() {
     return { ...estimateWalk(stop.meters, nearbyFix.accuracy, walkingSpeed, walkFactor), bufferMinutes: boardingBuffer }
   }, [boardingBuffer, busStop, nearby, nearbyFix, walkFactor, walkingSpeed])
   const locateDevice = useCallback(() => void locate(true), [locate])
+  const refreshRailNow = useCallback(async () => {
+    const action = await dispatch(refreshRail())
+    if (refreshRail.fulfilled.match(action) && action.payload.snapshot) notePollSuccess('rail')
+  }, [dispatch])
   const locateForPlanner = useCallback(() => void locate(), [locate])
   const closeBusStop = useCallback(() => setBusStop(''), [])
   const bus = useBusResource<BusSnapshot>(busEnabled && !simulation.enabled && !disconnected ? '/api/bus' : null, 30_000)
-  const busGeometry = useBusResource<BusGeometry>(busEnabled && busRoute && !simulation.enabled && !disconnected ? '/api/bus/routes/' + encodeURIComponent(busRoute) : null, 60_000)
+  const busGeometry = useBusResource<BusGeometry>(busEnabled && busRoute && !simulation.enabled && !disconnected ? '/api/bus/routes/' + encodeURIComponent(busRoute) : null, 3_600_000, 60_000)
   const [showAlertOverlay, setShowAlertOverlay] = useDisplayPreference('alert-overlay', false, isBoolean)
   const { snapshot: alerts, unavailable: alertsUnavailable, now: alertTime } = useServiceAlerts()
   const activeAlerts = useMemo(() => alerts?.alerts.filter(alert => alertStatus(alert, alertTime) === 'active') ?? [], [alerts, alertTime])
@@ -183,17 +189,24 @@ export default function App() {
   }, [compact, mobileView, closeSheet])
   useEffect(() => {
     if (disconnected) return
-    let abort: (() => void) | undefined
-    function refresh() {
-      if (abort) return
-      const task = dispatch(refreshRail())
-      abort = task.abort
-      void task.finally(() => { abort = undefined })
-    }
-    const initial = window.setTimeout(refresh, 0)
-    const timer = window.setInterval(refresh, pollSeconds * 1_000)
-    return () => { window.clearTimeout(initial); window.clearInterval(timer); abort?.() }
-  }, [dispatch, pollSeconds, disconnected, connection.epoch])
+    return subscribePoll('rail', {
+      intervalMs: pollSeconds * 1_000,
+      run: async signal => {
+        const task = dispatch(refreshRail())
+        const abortTask = () => task.abort()
+        if (signal.aborted) task.abort()
+        else signal.addEventListener('abort', abortTask, { once: true })
+        const action = await task
+        signal.removeEventListener('abort', abortTask)
+        if (signal.aborted) throw new Error('Rail refresh aborted')
+        if (refreshRail.rejected.match(action)) {
+          if ((action as { meta?: { condition?: boolean } }).meta?.condition) return
+          throw new Error('Rail feed unavailable')
+        }
+        if (refreshRail.fulfilled.match(action) && !action.payload.snapshot) throw new Error('Rail feed unavailable')
+      },
+    })
+  }, [dispatch, pollSeconds, disconnected])
   useEffect(() => {
     if (!androidBuild) return
     function back(event: Event) {
@@ -235,7 +248,7 @@ export default function App() {
             <p>Track MARTA rail and buses across Atlanta.</p>
           </div>
           <button className="refresh" aria-label={pending ? 'Refreshing rail feed' : 'Refresh rail feed'}
-            disabled={pending || disconnected || simulation.enabled} onClick={() => void dispatch(refreshRail())}>
+            disabled={pending || disconnected || simulation.enabled} onClick={() => void refreshRailNow()}>
             <RefreshCw size={16} className={pending ? 'spinning' : ''} /> <span>{pending ? 'Refreshing' : 'Refresh'}</span>
           </button>
         </div>
@@ -342,6 +355,7 @@ export default function App() {
                 ? <p role="status"><strong>Historyfinity unavailable in simulation mode.</strong> Simulated events are never recorded.</p>
                 : <Suspense fallback={<p>Loading history…</p>}><HistoryPanel onPath={showRun} /></Suspense>)}
             </details>
+            {PollfinityDiagnosticsPanel && <Suspense fallback={null}><PollfinityDiagnosticsPanel /></Suspense>}
             <section className="panel" data-panel="more">
               <fieldset className="motion-settings">
                 <legend>Motionfinity</legend>

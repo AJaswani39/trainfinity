@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { alertSources } from '../shared/alerts.ts'
 import type { AlertSnapshot } from '../shared/alerts.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
+import { subscribePoll } from './pollfinity.ts'
 import { fetchApi } from './transitApi.ts'
 import { useDisruptions } from './store.ts'
 
@@ -9,37 +10,31 @@ export function useServiceAlerts() {
   const { status, epoch } = useConnectivity()
   const disruptions = useDisruptions()
   const disconnected = isDisconnected(status) || disruptions.backendOffline
+  const epochRef = useRef(epoch)
+  useEffect(() => { epochRef.current = epoch }, [epoch])
   const [sample, setSample] = useState<{ snapshot?: AlertSnapshot; epoch: number; failed: boolean }>()
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (disconnected) return
-    let stopped = false
-    let next: number | undefined
-    const abort = new AbortController()
-    async function refresh() {
-      try {
+    return subscribePoll('/api/alerts', {
+      intervalMs: 60_000,
+      run: async signal => {
         const response = await fetchApi('/api/alerts', {
-          cache: 'no-store', signal: AbortSignal.any([abort.signal, AbortSignal.timeout(12_000)]),
+          cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
         })
         if (!response.ok) throw Error('Alert feed unavailable')
-        const data = await response.json() as AlertSnapshot
-        if (!stopped) { setSample({ snapshot: data, failed: false, epoch }); setNow(Date.now()) }
-      } catch {
-        if (!stopped) {
-          setSample(previous => ({ snapshot: previous?.snapshot, failed: true, epoch }))
-          setNow(Date.now())
+        return response.json() as Promise<AlertSnapshot>
+      },
+      onResult: (data, error) => {
+        if (error) {
+          setSample(previous => ({ snapshot: previous?.snapshot, failed: true, epoch: epochRef.current }))
+        } else {
+          setSample({ snapshot: data as AlertSnapshot, failed: false, epoch: epochRef.current })
         }
-      } finally {
-        if (!stopped) next = window.setTimeout(() => void refresh(), 60_000)
-      }
-    }
-    void refresh()
-    return () => {
-      stopped = true
-      abort.abort()
-      window.clearTimeout(next)
-    }
-  }, [disconnected, epoch])
+        setNow(Date.now())
+      },
+    })
+  }, [disconnected])
   const unavailable = disconnected || !!sample && (sample.failed || sample.epoch !== epoch)
   const snapshot = useMemo(() => {
     const current = sample?.snapshot

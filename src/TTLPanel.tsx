@@ -8,6 +8,8 @@ import { AlertDetails } from './AlertsPanel.tsx'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import { fetchApi } from './transitApi.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
+import { subscribePoll } from './pollfinity.ts'
+import { useNowTick } from './useNow.ts'
 
 const dates = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', year: 'numeric',
@@ -28,11 +30,7 @@ async function read<T>(url: string, signal: AbortSignal): Promise<T> {
 }
 
 function NoticeTiming({ notice }: { notice: LifecycleNotice }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
+  const now = useNowTick(1_000, 'real')
   const { alert } = notice
   const status = notice.status === 'withdrawn' ? 'withdrawn' : alertStatus(alert, now)
   const current = alert.periods.filter(period => (period.start === null || period.start <= now)
@@ -55,27 +53,23 @@ function NoticeTiming({ notice }: { notice: LifecycleNotice }) {
 }
 
 function Timeline({ incident }: { incident: number }) {
-  const { status, epoch } = useConnectivity()
+  const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
   const [before, setBefore] = useState<number>()
   const [page, setPage] = useState<{ events: LifecycleEvent[]; next: number | null }>()
   const [error, setError] = useState(false)
   useEffect(() => {
     if (disconnected) return
-    const abort = new AbortController()
     const url = '/api/history/alert-lifecycle/timeline?incident=' + incident + (before ? '&before=' + before : '')
-    async function load() {
-      try {
-        const result = await read<NonNullable<typeof page>>(url, abort.signal)
-        if (!abort.signal.aborted) { setPage(result); setError(false) }
-      } catch {
-        if (!abort.signal.aborted) setError(true)
-      }
-    }
-    void load()
-    const timer = window.setInterval(() => void load(), 60_000)
-    return () => { abort.abort(); window.clearInterval(timer) }
-  }, [incident, before, disconnected, epoch])
+    return subscribePoll(url, {
+      intervalMs: 60_000,
+      run: signal => read<NonNullable<typeof page>>(url, signal),
+      onResult: (data, error) => {
+        if (error) setError(true)
+        else { setPage(data as NonNullable<typeof page>); setError(false) }
+      },
+    })
+  }, [incident, before, disconnected])
 
   return <>
     {error && <p role="status">Timeline refresh failed.</p>}
@@ -132,7 +126,7 @@ function Incident({ incident }: { incident: LifecycleIncident }) {
 }
 
 export default function TTLPanel() {
-  const { status: connection, epoch } = useConnectivity()
+  const { status: connection } = useConnectivity()
   const disconnected = isDisconnected(connection)
   const [line, setLine] = useDisplayPreference('ttl-line', '', isSmallString)
   const [status, setStatus] = useDisplayPreference('ttl-status', '', (value): value is LifecycleStatus | '' =>
@@ -143,20 +137,17 @@ export default function TTLPanel() {
   const [error, setError] = useState(false)
   useEffect(() => {
     if (disconnected) return
-    const abort = new AbortController()
     const query = new URLSearchParams({ line, status, minutes: minimum, offset: String(offset) })
-    async function load() {
-      try {
-        const result = await read<LifecyclePage>('/api/history/alert-lifecycle?' + query, abort.signal)
-        if (!abort.signal.aborted) { setPage(result); setError(false) }
-      } catch {
-        if (!abort.signal.aborted) setError(true)
-      }
-    }
-    void load()
-    const timer = window.setInterval(() => void load(), 60_000)
-    return () => { abort.abort(); window.clearInterval(timer) }
-  }, [line, status, minimum, offset, disconnected, epoch])
+    const url = '/api/history/alert-lifecycle?' + query
+    return subscribePoll(url, {
+      intervalMs: 60_000,
+      run: signal => read<LifecyclePage>(url, signal),
+      onResult: (data, error) => {
+        if (error) setError(true)
+        else { setPage(data as LifecyclePage); setError(false) }
+      },
+    })
+  }, [line, status, minimum, offset, disconnected])
 
   function reset() { setOffset(0); setPage(undefined); setError(false) }
 

@@ -8,6 +8,7 @@ import { AlertDetails } from './AlertsPanel.tsx'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import { androidBuild, apiUrl, fetchApi } from './transitApi.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
+import { subscribePoll } from './pollfinity.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
@@ -111,20 +112,19 @@ function HistoryEntry({ event, onPath }: { event: HistoryEvent; onPath: (runId: 
 function HistoryOverview() {
   const [stats, setStats] = useState<HistoryStats>()
   const [failed, setFailed] = useState(false)
-  const { status, epoch } = useConnectivity()
+  const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
   useEffect(() => {
     if (disconnected) return
-    const abort = new AbortController()
-    const refresh = () => {
-      void historyJson<HistoryStats>('/api/history/stats', abort.signal)
-        .then(data => { if (!abort.signal.aborted) { setStats(data); setFailed(false) } },
-          () => { if (!abort.signal.aborted) setFailed(true) })
-    }
-    refresh()
-    const timer = window.setInterval(refresh, 30_000)
-    return () => { abort.abort(); window.clearInterval(timer) }
-  }, [disconnected, epoch])
+    return subscribePoll('/api/history/stats', {
+      intervalMs: 30_000,
+      run: signal => historyJson<HistoryStats>('/api/history/stats', signal),
+      onResult: (data, error) => {
+        if (error) setFailed(true)
+        else { setStats(data as HistoryStats); setFailed(false) }
+      },
+    })
+  }, [disconnected])
 
   if (failed && !stats) return <p>Database statistics unavailable.</p>
   if (!stats) return <p>Loading database statistics…</p>

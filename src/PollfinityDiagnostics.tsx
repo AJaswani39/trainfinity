@@ -1,0 +1,38 @@
+import { useEffect, useSyncExternalStore } from 'react'
+import { getPollDiagnosticsSnapshot, refreshPollDiagnostics, subscribePollDiagnostics } from './pollfinity.ts'
+
+const clock = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
+})
+
+export default function PollfinityDiagnostics() {
+  const diagnostics = useSyncExternalStore(subscribePollDiagnostics, getPollDiagnosticsSnapshot)
+  useEffect(() => {
+    const timer = window.setInterval(refreshPollDiagnostics, 5_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return (
+    <section className="panel pollfinity-diagnostics" aria-label="Pollfinity diagnostics (development only)">
+      <h2>Pollfinity diagnostics</h2>
+      <p role="status">Development only. Polling rows count Pollfinity-managed polls; API rows count every fetchApi request including the health probe and retries.</p>
+      <dl>
+        <dt>Requests per minute</dt><dd>{diagnostics.requestsPerMinute}</dd>
+        <dt>API requests per minute</dt><dd>{diagnostics.apiRequestsPerMinute}</dd>
+        <dt>Active polling timers</dt><dd>{diagnostics.activeTimers} scheduled · {diagnostics.activePolls} active polls</dd>
+        <dt>Failed requests</dt><dd>{diagnostics.failedRequests}</dd>
+        <dt>API failed requests</dt><dd>{diagnostics.apiFailedRequests}</dd>
+        <dt>Last successful refresh</dt><dd>{diagnostics.lastSuccessfulRefresh
+          ? <time dateTime={new Date(diagnostics.lastSuccessfulRefresh).toISOString()}>{clock.format(diagnostics.lastSuccessfulRefresh)}</time>
+          : 'None yet'}</dd>
+        <dt>Average response latency</dt><dd>{diagnostics.averageLatencyMs === null ? '—' : diagnostics.averageLatencyMs + ' ms'}</dd>
+        <dt>Average API latency</dt><dd>{diagnostics.apiAverageLatencyMs === null ? '—' : diagnostics.apiAverageLatencyMs + ' ms'}</dd>
+        <dt>Duplicate requests prevented</dt><dd>{diagnostics.duplicatesPrevented}</dd>
+        <dt>State</dt><dd>{diagnostics.paused ? 'Paused (hidden, backgrounded, or offline)' : 'Polling'}</dd>
+      </dl>
+      {!!diagnostics.entries.length && <ul className="pollfinity-entries">{diagnostics.entries.map(entry => (
+        <li key={entry.key}>{entry.key} · {entry.inFlight ? 'in flight' : entry.timerActive ? 'scheduled' : 'idle'}
+          {entry.failures ? ' · ' + entry.failures + ' consecutive failures' : ''}</li>
+      ))}</ul>}
+    </section>
+  )
+}

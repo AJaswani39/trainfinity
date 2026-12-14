@@ -21,6 +21,7 @@ import type { PlannerLocation } from './LocationOrigin.tsx'
 import { useBoardingOrigin } from './useBoardingOrigin.ts'
 import { boardingCutoff } from './location.ts'
 import { getSimulationNow } from './simulation.ts'
+import { useNowTick } from './useNow.ts'
 import { watchSignature } from './watchfinity.ts'
 import { ultimatePromotion } from './watchfinity.ts'
 import type { WatchedJourney, WatchedLeg } from './watchfinity.ts'
@@ -189,7 +190,7 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
       return Number.isInteger(saved) && saved >= 1 && saved <= 30 ? saved : 5
     } catch { return 5 }
   })
-  const [now, setNow] = useState(getSimulationNow)
+  const now = useNowTick(includeBuses ? 0 : 1_000)
   const [data, setData] = useState<StaticData>()
   const [loadFailed, setLoadFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -199,11 +200,6 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
     if (!includeBuses) void loadData().then(value => { if (active) setData(value) }, () => { if (active) setLoadFailed(true) })
     return () => { active = false }
   }, [attempt, includeBuses])
-  useEffect(() => {
-    if (includeBuses) return
-    const timer = window.setInterval(() => setNow(getSimulationNow()), 1000)
-    return () => window.clearInterval(timer)
-  }, [includeBuses])
   const day = operatingDay(now)
   const clockMinute = Math.floor(now / minuteMs) * minuteMs
   const timetable = useMemo(() => !includeBuses && data ? materializeJourneys(data[1], data[0], stations, day) : undefined,

@@ -1,4 +1,5 @@
 import { validateBackend } from '../shared/backendOrigin.ts'
+import { recordApiRequest } from './apiDiagnostics.ts'
 
 declare const __ANDROID_BUILD__: boolean
 declare const __ANDROID_BACKEND__: string
@@ -39,10 +40,15 @@ export function apiUrl(path: string) {
 export async function fetchApi(path: string, options?: RequestInit) {
   const url = apiUrl(path)
   if (!url) throw new Error('Set the Android backend URL')
+  const started = performance.now()
   try {
-    return await fetch(url, { cache: 'no-store', ...options })
+    const response = await fetch(url, { cache: 'no-store', ...options })
+    recordApiRequest({ latencyMs: performance.now() - started, failed: !response.ok })
+    return response
   } catch (error) {
-    if (path !== '/api/health' && !options?.signal?.aborted) window.dispatchEvent(new Event(apiTransportErrorEvent))
+    const aborted = !!options?.signal?.aborted
+    recordApiRequest({ latencyMs: performance.now() - started, failed: !aborted, aborted })
+    if (path !== '/api/health' && !aborted) window.dispatchEvent(new Event(apiTransportErrorEvent))
     throw error
   }
 }
