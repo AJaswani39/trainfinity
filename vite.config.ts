@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => {
   const cartoKey = (process.env.CARTO_KEY ?? env.CARTO_KEY ?? '').trim()
   const proxy = { '/api': 'http://127.0.0.1:' + apiPort() }
   const native = mode === 'mobile'
+  const simulationAvailable = mode === 'development' || native && process.env.VITE_ENABLE_SIMULATION === 'true'
   const backend = native ? process.env.TRAINFINITY_ANDROID_BACKEND_URL?.trim() : undefined
   const publicBackend = backend && validateBackend(backend)
   if (backend && !publicBackend) throw new Error('TRAINFINITY_ANDROID_BACKEND_URL must be an HTTPS origin without credentials')
@@ -60,6 +61,7 @@ export default defineConfig(({ mode }) => {
       __CARTO_KEY__: JSON.stringify(cartoKey),
       __ANDROID_BUILD__: JSON.stringify(native),
       __ANDROID_BACKEND__: JSON.stringify(publicBackend || ''),
+      __SIMULATION_AVAILABLE__: JSON.stringify(simulationAvailable),
     },
     server: { proxy },
     preview: { proxy },

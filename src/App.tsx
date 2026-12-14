@@ -25,6 +25,7 @@ import { defaultWalkFactor, estimateWalk, isWalkFactor, isWalkingSpeedKmh } from
 import type { BoardingWalkEstimate } from './walking.ts'
 import './App.css'
 import { useSimulationClock } from './simulation.ts'
+declare const __SIMULATION_AVAILABLE__: boolean
 
 const emptyTrains: Train[] = []
 const defaultLines = railLines.map(line => line.code)
@@ -44,7 +45,7 @@ const railBoardingStops: BoardingStop[] = railStations.map(station => ({
 }))
 const validRadius = (value: unknown): value is number => nearbyRadii.some(radius => radius === value)
 const TransitMap = lazy(() => import('./TransitMap.tsx').then(module => ({ default: module.TransitMap })))
-const DevelopmentSimulationClock = import.meta.env.DEV ? lazy(() => import('./SimulationClock.tsx')) : undefined
+const DevelopmentSimulationClock = __SIMULATION_AVAILABLE__ ? lazy(() => import('./SimulationClock.tsx')) : undefined
 const atlantaTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
 })

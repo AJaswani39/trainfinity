@@ -9,6 +9,7 @@
     "mobile:build": "tsc -b && vite build --mode mobile",
     "mobile:sync": "npm run mobile:build && cap sync android",
     "mobile:apk": "npm run mobile:sync && node scripts/build-android.mjs",
+    "mobile:simulator-apk": "node scripts/build-simulator-apk.mjs",
     "mobile:open": "cap open android",
     "lint": "eslint .",
     "test:history": "node --import tsx --test server/history/database.test.ts server/history/lifecycle.test.ts",

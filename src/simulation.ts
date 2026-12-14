@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { atlantaInstant } from '../shared/atlantaTime.ts'
 
+declare const __SIMULATION_AVAILABLE__: boolean
+
 export interface SimulationClock {
   enabled: boolean
   now: number
@@ -14,7 +16,7 @@ function publish() {
 }
 
 export function isDevelopmentSimulationAvailable() {
-  return (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV === true
+  return typeof __SIMULATION_AVAILABLE__ !== 'undefined' && __SIMULATION_AVAILABLE__
 }
 
 export function getSimulationNow() {
