@@ -35,6 +35,12 @@ export interface WatchedJourney {
   liveFresh: boolean
   alertsFresh: boolean
   calculatedAt: number
+  originalScheduledDepart: number
+  revisedFinalDepart: number
+  departureDeadlineChangeMs: number
+  promotionReason: string
+  affectedDestination: string
+  threateningLeg?: string
 }
 
 export function watchSignature(mode: WatchedJourney['mode'], legs: readonly WatchedLeg[]) {
@@ -45,11 +51,48 @@ export function nextWatchedDeparture(journey: WatchedJourney, now: number) {
   return journey.legs.find(leg => leg.depart >= now)?.depart
 }
 
+export interface UltimatePromotion {
+  originalScheduledDepart: number
+  revisedFinalDepart: number
+  departureDeadlineChangeMs: number
+  promoted: boolean
+  passed: boolean
+  reason: string
+  affectedDestination: string
+}
+
+export function ultimatePromotion(
+  originalScheduledDepart: number,
+  revisedFinalDepart: number,
+  now: number,
+  destination: string,
+  cancellationCount = 0,
+  shortTurn = false,
+  missedDestination = false,
+): UltimatePromotion {
+  const promoted = revisedFinalDepart !== originalScheduledDepart
+  let reason = 'No confirmed schedule change'
+  if (shortTurn) reason = 'Short-turn before the affected destination'
+  else if (missedDestination) reason = 'Earlier final leg changes destination coverage'
+  else if (cancellationCount === 1) reason = '1 confirmed cancellation'
+  else if (cancellationCount > 1) reason = `${cancellationCount} confirmed consecutive cancellations`
+  return {
+    originalScheduledDepart,
+    revisedFinalDepart,
+    departureDeadlineChangeMs: revisedFinalDepart - originalScheduledDepart,
+    promoted,
+    passed: revisedFinalDepart <= now,
+    reason,
+    affectedDestination: destination,
+  }
+}
+
 export function assessWatchState(journey: WatchedJourney, now: number,
   connected: boolean, simulation = false): WatchState {
   if (simulation) return 'UNVERIFIED'
   if (!connected) return 'UNVERIFIED'
   if (!journey.feasible) return journey.cosmicSilence ? 'COSMIC SILENCE' : 'STRANDFINITY'
+  if (journey.revisedFinalDepart <= now) return 'STRANDFINITY'
   if (!journey.liveFresh || !journey.alertsFresh) return 'UNVERIFIED'
   if (journey.transfers.some(transfer => transfer.threatened || transfer.marginMs <= 2 * 60_000)) return 'IDM'
   const next = nextWatchedDeparture(journey, now)

@@ -120,4 +120,7 @@ export interface MultimodalResult {
   laterBoardings: { depart: number; route: string; mode: 'rail' | 'bus' }[]
   failures: TransitFailure[]
   alerts: BusAlert[]
+  originalScheduledDepart: number
+  revisedFinalDepart: number
+  promotionReason: string
 }

@@ -22,6 +22,7 @@ import { useBoardingOrigin } from './useBoardingOrigin.ts'
 import { boardingCutoff } from './location.ts'
 import { getSimulationNow } from './simulation.ts'
 import { watchSignature } from './watchfinity.ts'
+import { ultimatePromotion } from './watchfinity.ts'
 import type { WatchedJourney, WatchedLeg } from './watchfinity.ts'
 import { refreshWatchedJourney, useAppDispatch, useWatchedJourney, watchJourney } from './store.ts'
 
@@ -67,8 +68,11 @@ function Countdown({ until, now }: { until: number; now: number }) {
   return <span className="journey-countdown">{duration(until - now)}</span>
 }
 
-function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = true, alertsFresh = true }: {
+function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = true, alertsFresh = true,
+  originalScheduledDepart = journey.depart, revisedFinalDepart = journey.depart, promotionReason = 'No confirmed schedule change',
+  threateningLeg }: {
   journey: PlannedJourney; buffer: number; final?: boolean; walkMs?: number; liveFresh?: boolean; alertsFresh?: boolean
+  originalScheduledDepart?: number; revisedFinalDepart?: number; promotionReason?: string; threateningLeg?: string
 }) {
   const dispatch = useAppDispatch()
   const watched = useWatchedJourney()
@@ -79,6 +83,8 @@ function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = t
   const limiting = margins.slice().sort((a, b) => a.margin - b.margin)[0]
   const transitMs = journey.legs.reduce((total, leg) => total + leg.arrive - leg.depart, 0)
   const waitingMs = Math.max(0, journey.depart - walkMs - getSimulationNow())
+  const promotion = ultimatePromotion(originalScheduledDepart, revisedFinalDepart, getSimulationNow(),
+    stationName(journey.legs.at(-1)!.to.station))
   const legs: WatchedLeg[] = journey.legs.map(leg => ({
     tripKey: leg.trip.id, mode: 'rail', route: leg.trip.line,
     from: stationName(leg.from.station), to: stationName(leg.to.station),
@@ -96,6 +102,12 @@ function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = t
       marginMs: transfer.margin, threatened: transfer.threatened,
     })),
     feasible: true, cosmicSilence: false, liveFresh, alertsFresh, calculatedAt: getSimulationNow(),
+    originalScheduledDepart: promotion.originalScheduledDepart,
+    revisedFinalDepart: promotion.revisedFinalDepart,
+    departureDeadlineChangeMs: promotion.departureDeadlineChangeMs,
+    promotionReason: promotionReason,
+    affectedDestination: stationName(journey.legs.at(-1)!.to.station),
+    threateningLeg,
   }
   useEffect(() => {
     if (watched?.signature === signature) dispatch(refreshWatchedJourney(watchedJourney))
@@ -274,7 +286,14 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
         <p>{boarding.choice ? 'Time to start the estimated walk' : 'Time until destination Cosmic Silence'}{' '}
           <Countdown until={boardingCutoff(final.depart, boarding.choice)} now={now} /></p>
         <JourneyCard key={final.legs[0].from.id} journey={final} buffer={buffer} walkMs={boarding.choice?.walkMs ?? 0}
-          liveFresh={evidence?.railFresh ?? false} alertsFresh={evidence?.alertsFresh ?? false} final />
+          liveFresh={evidence?.railFresh ?? false} alertsFresh={evidence?.alertsFresh ?? false}
+          originalScheduledDepart={last?.depart ?? final.depart} revisedFinalDepart={final.depart}
+          promotionReason={failures.filter(failure => failure.kind === 'canceled').length
+            ? `${failures.filter(failure => failure.kind === 'canceled').length} confirmed cancellation(s)`
+            : 'No confirmed schedule change'}
+          threateningLeg={transferMargins(final, buffer).slice().sort((a, b) => a.margin - b.margin)[0]?.station
+            ? stationName(transferMargins(final, buffer).slice().sort((a, b) => a.margin - b.margin)[0].station)
+            : undefined} final />
         <p>Transfers use the selected buffer. Connecting trains may leave as shown without waiting.</p>
         {remaining.length > 1 && <details><summary>Alternative journeys ({remaining.length - 1})</summary>
           {remaining.slice(0, -1).slice(0, limit).map(journey =>

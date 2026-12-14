@@ -71,7 +71,8 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
   const result = { covered, serviceDate, cutoff, calculatedAt: now,
     predictionsFresh: predictions.fresh, alertsFresh: command.busAlertsFresh && evidence.alertsFresh,
     railPredictionsFresh: evidence.railFresh,
-    journeys: [], laterBoardings: [], failures: [], alerts: [] } satisfies MultimodalResult
+    journeys: [], laterBoardings: [], failures: [], alerts: [],
+    originalScheduledDepart: 0, revisedFinalDepart: 0, promotionReason: 'No confirmed schedule change' } satisfies MultimodalResult
   if (!covered || !locations.has(origin) || !locations.has(destination) || origin === destination) return result
 
   const from = Math.max(start, Math.floor((now - 90 * 60_000) / 900_000) * 900_000)
@@ -85,6 +86,8 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
   const journeys: TransitJourney[] = []
   const laterBoardings: { depart: number; route: string; mode: 'rail' | 'bus' }[] = []
   const failures = new Map<string, TransitFailure>()
+  let originalScheduledDepart = 0
+  let cancellationCount = 0
   for (const candidate of candidates) {
     if (!locations.has(candidate.origin) || candidate.origin === destination) continue
     const key = JSON.stringify([from, cutoff, candidate.origin, destination, buffer])
@@ -94,6 +97,9 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
     const plan = multimodalPlan(trips([]), hasUpdates ? [...trips(updates, evidence)] : undefined,
       candidate.origin, destination, buffer, now, start, cutoff, walks,
       lastReference?.key === key ? lastReference.journeys : undefined)
+    const scheduledReferencePlan = scheduledReference(trips([]), candidate.origin, destination, buffer, from, cutoff, walks)
+    const scheduledFinal = [...scheduledReferencePlan.values()].at(-1)?.depart ?? 0
+    originalScheduledDepart = Math.max(originalScheduledDepart, scheduledFinal)
     for (const journey of plan.journeys) {
       if (journey.depart - candidate.walkMs <= now) continue
       const tagged = { ...journey, origin: candidate.origin, originWalkMs: candidate.walkMs }
@@ -103,7 +109,10 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
       if (!duplicate) journeys.push(tagged)
     }
     laterBoardings.push(...plan.laterBoardings)
-    for (const failure of plan.failures) failures.set(candidate.origin + '/' + failure.tripKey, failure)
+    for (const failure of plan.failures) {
+      failures.set(candidate.origin + '/' + failure.tripKey, failure)
+      if (failure.reason === 'canceled') cancellationCount++
+    }
   }
   journeys.sort((a, b) => a.depart - b.depart || a.arrive - b.arrive)
   const final = journeys.at(-1)
@@ -132,7 +141,12 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
     .sort((a, b) => a.depart - b.depart)
   return { ...result, journeys, laterBoardings: later,
     failures: [...failures.values()].sort((a, b) => b.depart - a.depart).slice(0, 24),
-    alerts: possible.slice(0, 20) }
+    alerts: possible.slice(0, 20),
+    originalScheduledDepart,
+    revisedFinalDepart: final?.depart ?? 0,
+    promotionReason: cancellationCount === 1 ? '1 confirmed cancellation'
+      : cancellationCount > 1 ? `${cancellationCount} confirmed consecutive cancellations`
+        : 'No confirmed schedule change' }
 }
 
 function handle(command: BusCommand) {

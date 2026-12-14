@@ -40,6 +40,22 @@ export function WatchfinityPanel() {
     <strong className={'watch-state watch-' + state.toLowerCase().replaceAll(' ', '-')}>{state}</strong>
     <p>{journey.origin} → {journey.destination}</p>
     <dl>
+      <dt>Original final scheduled departure</dt>
+      <dd>{time.format(journey.originalScheduledDepart)}</dd>
+      <dt>Revised final viable departure</dt>
+      <dd>{time.format(journey.revisedFinalDepart)}</dd>
+      <dt>Departure deadline change</dt>
+      <dd>{journey.departureDeadlineChangeMs === 0
+        ? 'No change'
+        : `${journey.departureDeadlineChangeMs > 0 ? '+' : ''}${Math.round(journey.departureDeadlineChangeMs / 60_000)} min`}</dd>
+      <dt>Change reason</dt>
+      <dd>{journey.promotionReason}</dd>
+      <dt>Affected destination</dt>
+      <dd>{journey.affectedDestination}</dd>
+      {journey.threateningLeg && <>
+        <dt>Threatening leg</dt>
+        <dd>{journey.threateningLeg}</dd>
+      </>}
       <dt>Next required departure</dt>
       <dd>{next === undefined ? 'No remaining departure' : time.format(next)}</dd>
       <dt>Latest estimated walking start</dt>

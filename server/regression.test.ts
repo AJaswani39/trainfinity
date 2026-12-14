@@ -11,7 +11,7 @@ import { formatAtlantaDateTime, parseAtlantaDateTime } from '../src/simulation.t
 import type { RailTripIndex } from '../shared/railTrips.ts'
 import type { RailSchedule } from '../src/departures.ts'
 import { atlantaDay } from '../shared/atlantaTime.ts'
-import { assessWatchState, nextWatchedDeparture, watchSignature } from '../src/watchfinity.ts'
+import { assessWatchState, nextWatchedDeparture, ultimatePromotion, watchSignature } from '../src/watchfinity.ts'
 import type { WatchedJourney } from '../src/watchfinity.ts'
 
 const base = Date.parse('2026-12-13T05:00:00Z')
@@ -235,7 +235,10 @@ function watchedFixture(overrides: Partial<WatchedJourney> = {}): WatchedJourney
     mode: 'rail', signature: watchSignature('rail', legs), origin: 'A', destination: 'D',
     depart: at(30), arrive: at(40), originWalkMs: 5 * minuteMs, bufferMinutes: 5,
     legs, transfers: [], feasible: true, cosmicSilence: false,
-    liveFresh: true, alertsFresh: true, calculatedAt: at(0), ...overrides,
+    liveFresh: true, alertsFresh: true, calculatedAt: at(0),
+    originalScheduledDepart: at(30), revisedFinalDepart: at(30),
+    departureDeadlineChangeMs: 0, promotionReason: 'No confirmed schedule change',
+    affectedDestination: 'D', ...overrides,
   }
 }
 
@@ -262,4 +265,75 @@ test('Watchfinity next departure and signature are deterministic', () => {
   assert.equal(nextWatchedDeparture(journey, at(29)), at(30))
   assert.equal(nextWatchedDeparture(journey, at(31)), undefined)
   assert.match(journey.signature, /^rail:/)
+})
+
+test('Ultimate Promotion promotes final bus and train departures after confirmed cancellations', () => {
+  const busScheduled = busTrip('bus-final-scheduled', 'bus', [['A', 50], ['D', 60]])
+  const busPromoted = busTrip('bus-final-promoted', 'bus', [['A', 40], ['D', 50]])
+  const busResult = multimodalPlan([busScheduled, busPromoted], [
+    { ...busScheduled, canceled: true }, busPromoted,
+  ], 'A', 'D', 5 * minuteMs, at(0), at(-30), at(180), walks)
+  assert.equal(busResult.journeys.at(-1)?.depart, at(40))
+
+  const trainScheduled = railTrip('train-final-scheduled', 'RED', [['A', 50], ['D', 60]])
+  const trainPromoted = railTrip('train-final-promoted', 'RED', [['A', 40], ['D', 50]])
+  const trainTable = timetable(trainScheduled, trainPromoted)
+  const trainEvidence = journeyEvidence(trainTable, names, at(0))
+  trainEvidence.canceled.set(trainScheduled.id, {} as any)
+  const trainResult = planJourneys(trainTable, 'A', 'D', 5, trainEvidence)
+  assert.ok(trainResult.journeys.some(journey => journey.depart === at(40)))
+})
+
+test('Ultimate Promotion handles consecutive cancellations and reinstatement', () => {
+  const promotion = ultimatePromotion(at(60), at(40), at(0), 'D', 2)
+  assert.equal(promotion.promoted, true)
+  assert.equal(promotion.departureDeadlineChangeMs, -20 * minuteMs)
+  assert.match(promotion.reason, /2 confirmed/)
+
+  const reinstated = ultimatePromotion(at(60), at(60), at(0), 'D', 0)
+  assert.equal(reinstated.promoted, false)
+  assert.match(reinstated.reason, /No confirmed/)
+})
+
+test('Ultimate Promotion identifies short-turns and already-passed promotions', () => {
+  const shortTurn = ultimatePromotion(at(60), at(50), at(0), 'D', 0, true)
+  assert.match(shortTurn.reason, /Short-turn/)
+
+  const passed = ultimatePromotion(at(60), at(20), at(30), 'D')
+  assert.equal(passed.passed, true)
+})
+
+test('Ultimate Promotion detects rail-to-bus and bus-to-rail cascade failures', () => {
+  const rail = busTrip('rail-cascade', 'rail', [['A', 10], ['B', 20]])
+  const bus = busTrip('bus-cascade', 'bus', [['B', 25], ['D', 35]])
+  const railBus = multimodalPlan([rail, bus], [
+    rail,
+    { ...bus, canceled: true },
+  ], 'A', 'D', 5 * minuteMs, at(0), at(-30), at(180), walks)
+  assert.equal(railBus.journeys.length, 0)
+  assert.equal(railBus.failures[0].reason, 'canceled')
+
+  const inboundBus = busTrip('bus-cascade-in', 'bus', [['A', 10], ['B', 20]])
+  const outboundRail = busTrip('rail-cascade-out', 'rail', [['B', 25], ['D', 35]])
+  const busRail = multimodalPlan([inboundBus, outboundRail], [
+    inboundBus,
+    { ...outboundRail, canceled: true },
+  ], 'A', 'D', 5 * minuteMs, at(0), at(-30), at(180), walks)
+  assert.equal(busRail.journeys.length, 0)
+  assert.equal(busRail.failures[0].reason, 'canceled')
+})
+
+test('Ultimate Promotion remains unverified through midnight rollover and stale data', () => {
+  const midnight = parseAtlantaDateTime('2026-12-14T00:00')
+  const cutoff = parseAtlantaDateTime('2026-12-14T03:00')
+  assert.ok(midnight && cutoff)
+  assert.notEqual(operatingDay(midnight), operatingDay(cutoff))
+
+  const direct = railTrip('stale-final', 'RED', [['A', 10], ['D', 40]])
+  const table = timetable(direct)
+  const stale: RailSnapshot = { status: 'stale', lastSuccessfulRefresh: new Date(at(-3)).toISOString(),
+    arrivals: [prediction(direct, 1, 9)], trains: [] }
+  const evidence = journeyEvidence(table, names, at(0), stale)
+  assert.equal(evidence.railFresh, false)
+  assert.equal(planJourneys(table, 'A', 'D', 5, evidence).journeys.length, 1)
 })

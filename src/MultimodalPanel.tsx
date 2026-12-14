@@ -9,6 +9,7 @@ import type { PlannerLocation } from './LocationOrigin.tsx'
 import { useBoardingOrigin } from './useBoardingOrigin.ts'
 import { getSimulationNow, useSimulationClock } from './simulation.ts'
 import { watchSignature } from './watchfinity.ts'
+import { ultimatePromotion } from './watchfinity.ts'
 import type { WatchedJourney, WatchedLeg } from './watchfinity.ts'
 import { refreshWatchedJourney, useAppDispatch, useWatchedJourney, watchJourney } from './store.ts'
 
@@ -48,9 +49,11 @@ function StopSearch({ label, value, options, onSelect }: {
   </div>
 }
 
-function Journey({ journey, buffer, name, final = false, liveFresh = true, alertsFresh = true }: {
+function Journey({ journey, buffer, name, final = false, liveFresh = true, alertsFresh = true,
+  originalScheduledDepart = journey.depart, revisedFinalDepart = journey.depart, promotionReason = 'No confirmed schedule change' }: {
   journey: TransitJourney; buffer: number; name: (id: string) => string; final?: boolean
   liveFresh?: boolean; alertsFresh?: boolean
+  originalScheduledDepart?: number; revisedFinalDepart?: number; promotionReason?: string
 }) {
   const dispatch = useAppDispatch()
   const watched = useWatchedJourney()
@@ -69,6 +72,8 @@ function Journey({ journey, buffer, name, final = false, liveFresh = true, alert
   const limiting = margins.filter((item): item is { margin: number; scheduledMargin: number; atRisk: boolean } => !!item)
     .sort((a, b) => a.margin - b.margin)[0]
   const limitingIndex = margins.findIndex(item => item === limiting)
+  const promotion = ultimatePromotion(originalScheduledDepart, revisedFinalDepart, getSimulationNow(),
+    name(legs.at(-1)!.to))
   const waitingMs = Math.max(0, legs[0].depart - (journey.originWalkMs ?? 0) - getSimulationNow())
   const transitMs = legs.reduce((total, leg) => total + leg.arrive - leg.depart, 0)
   const watchedLegs: WatchedLeg[] = legs.map(leg => ({
@@ -87,6 +92,12 @@ function Journey({ journey, buffer, name, final = false, liveFresh = true, alert
         marginMs: item.margin, threatened: item.atRisk,
       })),
     feasible: true, cosmicSilence: false, liveFresh, alertsFresh, calculatedAt: getSimulationNow(),
+    originalScheduledDepart: promotion.originalScheduledDepart,
+    revisedFinalDepart: promotion.revisedFinalDepart,
+    departureDeadlineChangeMs: promotion.departureDeadlineChangeMs,
+    promotionReason,
+    affectedDestination: name(legs.at(-1)!.to),
+    threateningLeg: limitingIndex > 0 ? name(legs[limitingIndex].from) : undefined,
   }
   useEffect(() => {
     if (watched?.signature === signature) dispatch(refreshWatchedJourney(watchedJourney))
@@ -235,7 +246,10 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
             <span className="journey-countdown">{countdown}</span></p>}
         {finalBus && <p><strong>Last bus on the final journey:</strong> {service(finalBus)} from {name(finalBus.from)} at {time.format(finalBus.depart)}.</p>}
         <Journey journey={final} buffer={buffer} name={name} final
-          liveFresh={liveFresh} alertsFresh={alertsFresh} />
+          liveFresh={liveFresh} alertsFresh={alertsFresh}
+          originalScheduledDepart={plan.data.originalScheduledDepart || final.depart}
+          revisedFinalDepart={plan.data.revisedFinalDepart || final.depart}
+          promotionReason={plan.data.promotionReason} />
         {remaining.length > 1 && <details><summary>Alternative journeys ({remaining.length - 1})</summary>
           {remaining.slice(0, -1).slice(-limit).map(journey =>
             <Journey key={journey.legs[0].tripKey} journey={journey} buffer={buffer} name={name}
