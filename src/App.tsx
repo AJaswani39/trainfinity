@@ -263,7 +263,8 @@ export default function App() {
             </div>}
             <Suspense fallback={null}>
               <LocationPanel location={location} nearby={nearby} radius={nearbyRadius} setRadius={setNearbyRadius}
-                onBoard={selectNearbyBoard} onCenter={centerNearbyStop} busMissing={busCatalog.failed} />
+                onBoard={selectNearbyBoard} onCenter={centerNearbyStop} busMissing={busCatalog.failed}
+                railArrivals={snapshot?.arrivals} railVerified={status === 'connected'} />
             </Suspense>
             <section className="panel" data-panel="more">
               <h2><Radio size={17} /> MARTA rail feed</h2>

@@ -391,3 +391,8 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .nearby-lines { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-inline-start: 8px; }
 .nearby-lines > span { display: inline-flex; align-items: center; gap: 4px; }
 .nearby-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.nearby-walk { display: block; margin-top: 2px; }
+.reach-likely { color: #84efcf; }
+.reach-tight { color: #ffcb90; }
+.reach-unlikely { color: #ffb0ba; }
+.reach-unverified { color: #a6b5c8; }

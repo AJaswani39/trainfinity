@@ -1,15 +1,39 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { atlantaZone } from '../shared/atlantaTime.ts'
+import { stationKey } from '../shared/stationNames.ts'
+import type { RailArrival } from '../shared/rail.ts'
 import { shortDistance, wheelchairLabel, nearbyRadii } from './location.ts'
 import type { NearbyStop, Point } from './location.ts'
 import { railLines } from './railNetwork.ts'
+import { departureHorizonMs } from './departures.ts'
+import { isTransferBuffer, useDisplayPreference } from './useDisplayPreferences.ts'
+import { assessArrivals, defaultWalkFactor, estimateWalk, isWalkFactor, isWalkingSpeedKmh,
+  walkFactorOptions, walkingSpeedOptions } from './walking.ts'
+import type { ArrivalAssessment, WalkFactor, WalkingSpeedKmh } from './walking.ts'
 import type { useDeviceLocation } from './useDeviceLocation.ts'
 
-export function LocationPanel({ location, nearby, radius, setRadius, onBoard, onCenter, busMissing }: {
+const clock = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit' })
+const reachabilityClass = {
+  'Likely reachable': 'reach-likely',
+  Tight: 'reach-tight',
+  'Unlikely to reach': 'reach-unlikely',
+  Unverified: 'reach-unverified',
+} as const
+
+export function LocationPanel({ location, nearby, radius, setRadius, onBoard, onCenter, busMissing, railArrivals, railVerified }: {
   location: ReturnType<typeof useDeviceLocation>; nearby: NearbyStop[]; radius: number
   setRadius: (radius: number) => void; onBoard: (id: string, mode: 'bus' | 'rail') => void
-  onCenter: (point: Point) => void; busMissing: boolean
+  onCenter: (point: Point) => void; busMissing: boolean; railArrivals?: RailArrival[]; railVerified: boolean
 }) {
   const [expanded, setExpanded] = useState<Partial<Record<'rail' | 'bus', boolean>>>({})
+  const [walkingSpeed, setWalkingSpeed] = useDisplayPreference('walk-speed', 4.5, isWalkingSpeedKmh)
+  const [walkFactor, setWalkFactor] = useDisplayPreference('walk-factor', defaultWalkFactor, isWalkFactor)
+  const [boardingBuffer, setBoardingBuffer] = useDisplayPreference('multimodal-buffer', 5, isTransferBuffer)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
   return <section className="panel" data-panel="more stops" aria-label="Nearbyfinity">
     <h2>Nearbyfinity</h2>
     <div className="journey-controls">
@@ -23,6 +47,20 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
       <label>Nearby search radius<select value={radius} onChange={event => setRadius(Number(event.target.value))}>
         {nearbyRadii.map(meters => <option key={meters} value={meters}>{shortDistance(meters)}</option>)}
       </select></label>
+      <fieldset className="motion-settings">
+        <legend>Walkfinity</legend>
+        <label>Walking pace<select value={walkingSpeed} onChange={event => setWalkingSpeed(Number(event.target.value) as WalkingSpeedKmh)}>
+          {walkingSpeedOptions.map(option => <option key={option.kmh} value={option.kmh}>{option.label} · {option.kmh} km/h</option>)}
+        </select></label>
+        <label>Walking distance adjustment<select value={walkFactor} onChange={event => setWalkFactor(Number(event.target.value) as WalkFactor)}>
+          {walkFactorOptions.map(factor => <option key={factor} value={factor}>{factor}×{factor === defaultWalkFactor ? ' (default)' : ''}</option>)}
+        </select></label>
+        <label>Boarding safety buffer<select value={boardingBuffer} onChange={event => setBoardingBuffer(Number(event.target.value))}>
+          {Array.from({ length: 30 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} min</option>)}
+        </select></label>
+        <p>Estimates only — not pedestrian navigation and not a guarantee of reaching a departure.
+          Walk times include a location-accuracy allowance.</p>
+      </fieldset>
     </div>
     {location.message && <p role="status">{location.message}</p>}
     {location.fix && <>
@@ -35,7 +73,16 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
         const showAll = expanded[mode] === true
         return <details key={mode} open>
           <summary>{mode === 'rail' ? 'Nearby rail stations' : 'Nearby bus stops'} ({stops.length})</summary>
-          <ul className="nearby-stops">{(showAll ? stops : stops.slice(0, 5)).map(stop => <li key={stop.id}>
+          <ul className="nearby-stops">{(showAll ? stops : stops.slice(0, 5)).map(stop => {
+            const walk = estimateWalk(stop.meters, location.fix?.accuracy ?? 0, walkingSpeed, walkFactor)
+            const assessment: ArrivalAssessment = mode === 'rail' && railVerified && railArrivals
+              ? assessArrivals(walk.durationMs, boardingBuffer * 60_000, now, railArrivals
+                  .filter(row => stationKey(row.station) === stationKey(stop.name)
+                    && stationKey(row.destination) !== stationKey(stop.name)
+                    && row.arrivalAt >= now && row.arrivalAt <= now + departureHorizonMs)
+                  .map(row => row.arrivalAt))
+              : { status: 'Unverified' }
+            return <li key={stop.id}>
             <div>
               <strong>{stop.name}</strong><br />
               {shortDistance(stop.meters)} straight-line · {wheelchairLabel(stop.wheelchair)}
@@ -44,12 +91,20 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
                   .map(line => <span key={line.code}><span className="line-dot" style={{ background: line.color }} />{line.name} Line</span>)}
                 </span>}
               {mode === 'bus' && stop.routes?.length && <span> · Routes {stop.routes.join(', ')}</span>}
+              <span className="nearby-walk">
+                Est. walk {shortDistance(walk.distanceMeters)} · ~{Math.ceil(walk.durationMs / 60_000)} min
+                {' '}· arrive ~{clock.format(now + walk.durationMs)}<br />
+                {assessment.departureMs !== undefined && <>Next departure {clock.format(assessment.departureMs)} · </>}
+                <span className={reachabilityClass[assessment.status]}>{assessment.status}</span>
+                {assessment.status === 'Unverified' && ' · open Departures for times'}
+              </span>
             </div>
             <div className="nearby-actions">
               <button type="button" className="board-button" onClick={() => onCenter(stop.point)}>Center on map</button>
               <button type="button" className="board-button" onClick={() => onBoard(stop.id, mode)}>Departures</button>
             </div>
-          </li>)}</ul>
+          </li>
+          })}</ul>
           {stops.length > 5 && <button type="button" className="board-button"
             onClick={() => setExpanded(previous => ({ ...previous, [mode]: !showAll }))}>
             {showAll ? 'Show fewer' : 'Show all ' + stops.length + (mode === 'rail' ? ' stations' : ' stops')}
