@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { divIcon, latLngBounds } from 'leaflet'
 import { Maximize } from 'lucide-react'
 import { Marker, Pane, Polyline, Popup, Tooltip, useMap, useMapEvent } from 'react-leaflet'
@@ -32,6 +32,8 @@ export const RailNetwork = memo(function RailNetwork({ visible, showStations, sh
   const map = useMap()
   const [zoom, setZoom] = useState(() => map.getZoom())
   useMapEvent('zoomend', () => setZoom(map.getZoom()))
+  const stations = useMemo(() => showStations
+    ? railStations.filter(station => station.lines.some(line => visible.has(line))) : [], [showStations, visible])
   return (
     <>
       <Pane name="rail-routes" style={{ zIndex: 410, pointerEvents: 'none' }}>
@@ -43,7 +45,7 @@ export const RailNetwork = memo(function RailNetwork({ visible, showStations, sh
         ))}
       </Pane>
       <Pane name="rail-stations" style={{ zIndex: 580 }}>
-        {showStations && railStations.filter(station => station.lines.some(line => visible.has(line))).map(station => (
+        {stations.map(station => (
           <Marker key={station.id} position={station.position} icon={stationIcon} title={station.name} alt={station.name}
             eventHandlers={{ popupopen: () => onStationSelect(station.id) }}>
             <Popup>

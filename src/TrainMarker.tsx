@@ -5,6 +5,7 @@ import { Marker, Popup, useMap } from 'react-leaflet'
 import type { Train } from '../shared/rail.ts'
 import { directionNames } from '../shared/stationNames.ts'
 import type { TrainMotion } from './trainMotion.ts'
+import { recordMarkerUpdate } from './mapDiagnostics.ts'
 
 const icon = divIcon({
   className: 'train-marker',
@@ -38,7 +39,9 @@ export const TrainMarker = memo(function TrainMarker({ train, motion, smoothing,
   useEffect(() => {
     const instance = marker.current
     if (instance) {
+      const started = performance.now()
       motion.update(instance, train, smoothing, color)
+      recordMarkerUpdate(performance.now() - started)
       const element = instance.getElement()
       element?.setAttribute('title', title)
       element?.setAttribute('aria-label', title)

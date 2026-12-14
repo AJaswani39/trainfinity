@@ -19,3 +19,28 @@ export function busClusterSize(compact: boolean, kind: BusClusterKind) {
   if (!compact) return 32
   return kind === 'stop' ? 24 : 26
 }
+
+export function latitudeBand<T>(sortedByLatitude: readonly T[],
+  latitudeOf: (item: T) => number, south: number, north: number): T[] {
+  let low = 0
+  let high = sortedByLatitude.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (latitudeOf(sortedByLatitude[mid]) < south) low = mid + 1
+    else high = mid
+  }
+  const start = low
+  high = sortedByLatitude.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (latitudeOf(sortedByLatitude[mid]) <= north) low = mid + 1
+    else high = mid
+  }
+  return sortedByLatitude.slice(start, low)
+}
+
+export function clusterPointsEqual<T extends readonly (number | undefined)[]>(first: readonly T[],
+  second: readonly T[]): boolean {
+  return first.length === second.length
+    && first.every((point, index) => point[0] === second[index][0] && point[1] === second[index][1])
+}

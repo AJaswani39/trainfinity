@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { getPollDiagnosticsSnapshot, refreshPollDiagnostics, subscribePollDiagnostics } from './pollfinity.ts'
 import { getRenderDiagnostics, refreshRenderDiagnostics, subscribeRenderDiagnostics } from './renderDiagnostics.ts'
+import { getMapDiagnosticsSnapshot, subscribeMapDiagnostics } from './mapDiagnostics.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
@@ -9,6 +10,7 @@ const clock = new Intl.DateTimeFormat('en-US', {
 export default function PollfinityDiagnostics() {
   const diagnostics = useSyncExternalStore(subscribePollDiagnostics, getPollDiagnosticsSnapshot)
   const renders = useSyncExternalStore(subscribeRenderDiagnostics, getRenderDiagnostics)
+  const mapMetrics = useSyncExternalStore(subscribeMapDiagnostics, getMapDiagnosticsSnapshot)
   useEffect(() => {
     const timer = window.setInterval(() => { refreshPollDiagnostics(); refreshRenderDiagnostics() }, 5_000)
     return () => window.clearInterval(timer)
@@ -45,6 +47,15 @@ export default function PollfinityDiagnostics() {
       {!!renders.selectors.length && <ul className="pollfinity-entries">{renders.selectors.map(item => (
         <li key={item.name}>{item.name} · {item.recomputations} recomputations</li>
       ))}</ul>}
+      <h3>Mapfinity diagnostics</h3>
+      <dl>
+        <dt>Trains total / rendered / offscreen</dt><dd>{mapMetrics.totalTrains} / {mapMetrics.renderedTrains} / {mapMetrics.offscreenTrains}</dd>
+        <dt>Buses total / rendered / offscreen</dt><dd>{mapMetrics.totalBuses} / {mapMetrics.renderedBuses} / {mapMetrics.offscreenBuses}</dd>
+        <dt>Rendered bus stops/clusters</dt><dd>{mapMetrics.renderedStops}</dd>
+        <dt>Active vehicle animations</dt><dd>{mapMetrics.activeAnimations}</dd>
+        <dt>Active Leaflet layers</dt><dd>{mapMetrics.activeLayers ?? '—'}</dd>
+        <dt>Marker updates</dt><dd>{mapMetrics.markerUpdates} · last {mapMetrics.lastMarkerUpdateMs ?? '—'} ms · max {mapMetrics.maxMarkerUpdateMs ?? '—'} ms</dd>
+      </dl>
     </section>
   )
 }

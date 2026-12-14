@@ -1,5 +1,6 @@
-import { lazy, memo, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Circle, CircleMarker, MapContainer, Pane, TileLayer, Tooltip, useMap, ZoomControl } from 'react-leaflet'
+import type { LatLngTuple } from 'leaflet'
 import { Crosshair, LocateFixed } from 'lucide-react'
 import type { BusCatalog, BusGeometry, BusSnapshot } from '../shared/bus.ts'
 import type { RailAlert } from '../shared/alerts.ts'
@@ -10,6 +11,10 @@ import { lineColors } from './railNetwork.ts'
 import type { RailLine } from './railNetwork.ts'
 import { TrainMarker } from './TrainMarker.tsx'
 import type { TrainMotion } from './trainMotion.ts'
+import { bindTrainMotionVisibility } from './trainMotion.ts'
+import { filterViewport } from './mapViewport.ts'
+import { useMapViewport } from './useMapViewport.ts'
+import { countLeafletLayers, recordMapMetrics } from './mapDiagnostics.ts'
 import type { TrainPathRequest } from './TrainPathLayer.tsx'
 import { preferLightweightMotion } from './useDisplayPreferences.ts'
 import type { LocationFix, Point } from './location.ts'
@@ -92,6 +97,7 @@ function StopFocus({ request, onDone }: { request?: { point: Point }; onDone: (r
 
 interface Props {
   trains: Train[]
+  selectedId?: string | null
   motion: TrainMotion
   smooth: boolean
   connected: boolean
@@ -128,6 +134,30 @@ interface Props {
   onLocateDevice: () => void
 }
 
+function TrainLayer(props: Pick<Props, 'trains' | 'selectedId' | 'motion' | 'smooth' | 'connected'
+  | 'onTrainSelect' | 'locateRequest' | 'onLocated' | 'onHistory'>) {
+  const map = useMap()
+  const { bounds } = useMapViewport(0.2)
+  useEffect(() => bindTrainMotionVisibility(props.motion), [props.motion])
+  const visibleTrains = useMemo(() => filterViewport(props.trains,
+    train => [train.latitude, train.longitude] as LatLngTuple, bounds,
+    train => train.id === props.selectedId || train.id === props.locateRequest?.id),
+  [props.trains, bounds, props.selectedId, props.locateRequest?.id])
+  useEffect(() => {
+    recordMapMetrics({
+      totalTrains: props.trains.length,
+      renderedTrains: visibleTrains.length,
+      offscreenTrains: props.trains.length - visibleTrains.length,
+      activeAnimations: props.motion.activeAnimations,
+      activeLayers: countLeafletLayers(map),
+    })
+  }, [map, props.motion, props.trains, visibleTrains])
+  return <>{visibleTrains.map(train => <TrainMarker key={train.id} train={train} motion={props.motion} onSelect={props.onTrainSelect}
+    locateRequest={props.locateRequest?.id === train.id ? props.locateRequest : undefined}
+    onLocated={props.onLocated} onHistory={props.onHistory}
+    smoothing={props.smooth && props.connected} stale={!props.connected} color={lineColors.get(train.line) ?? '#c3cbd9'} />)}</>
+}
+
 export const TransitMap = memo(function TransitMap(props: Props) {
   const [animateMap] = useState(() => !preferLightweightMotion())
   return <section id="transit-map" className="map-panel" aria-label="Atlanta transit map">
@@ -154,10 +184,9 @@ export const TransitMap = memo(function TransitMap(props: Props) {
           smooth={props.smooth} onStop={props.onBusStopSelect} failed={props.busFailed}
           showVehicles={props.busEnabled} showStops={props.showBusStops} stopsRouteOnly={props.busStopsRouteOnly} />
       </Suspense>}
-      {props.trains.map(train => <TrainMarker key={train.id} train={train} motion={props.motion} onSelect={props.onTrainSelect}
-        locateRequest={props.locateRequest?.id === train.id ? props.locateRequest : undefined}
-        onLocated={props.onLocated} onHistory={props.onHistory}
-        smoothing={props.smooth && props.connected} stale={!props.connected} color={lineColors.get(train.line) ?? '#c3cbd9'} />)}
+      <TrainLayer trains={props.trains} selectedId={props.selectedId} motion={props.motion} smooth={props.smooth}
+        connected={props.connected} onTrainSelect={props.onTrainSelect} locateRequest={props.locateRequest}
+        onLocated={props.onLocated} onHistory={props.onHistory} />
     </MapContainer>
     {props.locationNotice ? <p className="basemap-message" role="status">{props.locationNotice}</p>
       : props.privateMap ? <p className="basemap-message">External basemap paused for location privacy.</p>

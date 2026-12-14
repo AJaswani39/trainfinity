@@ -1,11 +1,14 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { divIcon } from 'leaflet'
 import type { DivIcon, LatLngTuple, Marker as LeafletMarker } from 'leaflet'
-import { Marker, Pane, Polyline, Popup, useMap, useMapEvents } from 'react-leaflet'
+import { Marker, Pane, Polyline, Popup, useMap } from 'react-leaflet'
 import type { BusCatalog, BusGeometry, BusSnapshot, BusVehicle } from '../shared/bus.ts'
-import { TrainMotion } from './trainMotion.ts'
+import { TrainMotion, bindTrainMotionVisibility } from './trainMotion.ts'
+import { filterViewport } from './mapViewport.ts'
+import { recordMapMetrics, recordMarkerUpdate } from './mapDiagnostics.ts'
 import { useCompactLayout } from './useDisplayPreferences.ts'
-import { busClusterSize, busStopClusterCell, busStopMinZoom, busVehicleClusterCell } from './busMapLayout.ts'
+import { useMapViewport } from './useMapViewport.ts'
+import { busClusterSize, busStopClusterCell, busStopMinZoom, busVehicleClusterCell, clusterPointsEqual, latitudeBand } from './busMapLayout.ts'
 import type { BusClusterKind } from './busMapLayout.ts'
 
 const busColor = '#bb9af7'
@@ -13,7 +16,7 @@ const busIcon = divIcon({ className: 'train-marker bus-marker', html: '<span cla
   iconSize: [24, 24], popupAnchor: [0, -10] })
 const stopIcon = divIcon({ className: 'bus-stop-marker', html: '<span></span>', iconSize: [15, 15] })
 
-type StopPoint = { id: string; position: LatLngTuple; item: string }
+type StopPoint = { id: string; position: LatLngTuple; item: string; routes: string[] }
 type VehiclePoint = { id: string; position: LatLngTuple; item: BusVehicle }
 const noStops: StopPoint[] = []
 const noVehicles: VehiclePoint[] = []
@@ -42,7 +45,9 @@ const Vehicle = memo(function Vehicle({ vehicle, route, motion, smooth, stale }:
   const marker = useRef<LeafletMarker>(null)
   useEffect(() => {
     if (!marker.current) return
+    const started = performance.now()
     motion.update(marker.current, { ...vehicle, line: route, direction: '' }, smooth, busColor, { degrees: vehicle.bearing })
+    recordMarkerUpdate(performance.now() - started)
     marker.current.getElement()?.toggleAttribute('data-stale', stale)
   }, [vehicle, route, motion, smooth, stale])
   useEffect(() => () => motion.remove(vehicle.id), [motion, vehicle.id])
@@ -86,7 +91,9 @@ const Cluster = memo(function Cluster({ points, kind, label, compact, zIndexOffs
   const onClick = useCallback(() => map.fitBounds(points, { padding: [36, 36], maxZoom: 17 }), [map, points])
   return <Marker position={center} icon={icon} title={points.length + ' ' + label + ' · Zoom in'}
     eventHandlers={{ click: onClick }} zIndexOffset={zIndexOffset} />
-})
+}, (previous, next) => previous.kind === next.kind && previous.label === next.label
+  && previous.compact === next.compact && previous.zIndexOffset === next.zIndexOffset
+  && clusterPointsEqual(previous.points, next.points))
 
 export default memo(function BusMap({ catalog, snapshot, route, geometry, smooth, onStop, failed,
   showVehicles, showStops, stopsRouteOnly }: {
@@ -95,40 +102,48 @@ export default memo(function BusMap({ catalog, snapshot, route, geometry, smooth
 }) {
   const map = useMap()
   const [motion] = useState(() => new TrainMotion())
+  useEffect(() => bindTrainMotionVisibility(motion), [motion])
   const stale = failed || !snapshot?.positions.fresh
   const compact = useCompactLayout()
-  const [view, setView] = useState(() => ({ bounds: map.getBounds().pad(.12), zoom: map.getZoom() }))
-  const updateView = useCallback(() => {
-    const zoom = map.getZoom()
-    const bounds = map.getBounds().pad(.12)
-    setView(previous => previous.zoom === zoom
-      && previous.bounds.getSouth() === bounds.getSouth() && previous.bounds.getWest() === bounds.getWest()
-      && previous.bounds.getNorth() === bounds.getNorth() && previous.bounds.getEast() === bounds.getEast()
-      ? previous : { bounds, zoom })
-  }, [map])
-  useMapEvents({ moveend: updateView })
+  const view = useMapViewport(.12)
+  const stopPoints = useMemo<StopPoint[]>(() => catalog
+    ? Object.entries(catalog.stops)
+      .map(([id, stop]) => ({ id, position: [stop[1], stop[2]] as LatLngTuple, item: stop[0], routes: stop[3] }))
+      .sort((a, b) => a.position[0] - b.position[0])
+    : [], [catalog])
+  const vehiclePointsRef = useRef(new Map<string, VehiclePoint>())
   const vehicles = useMemo<VehiclePoint[]>(() => {
     if (!showVehicles) return noVehicles
-    return (snapshot?.vehicles ?? []).flatMap(vehicle => {
-      if (route && route !== vehicle.routeId) return []
-      const position: LatLngTuple = [vehicle.latitude, vehicle.longitude]
-      return view.bounds.contains(position) ? [{ id: vehicle.id, position, item: vehicle }] : []
+    const eligible = (snapshot?.vehicles ?? []).filter(vehicle => !route || route === vehicle.routeId)
+    const inView = filterViewport(eligible,
+      vehicle => [vehicle.latitude, vehicle.longitude] as LatLngTuple, view.bounds)
+    const points = inView.map(vehicle => {
+      const previous = vehiclePointsRef.current.get(vehicle.id)
+      return previous && previous.position[0] === vehicle.latitude
+        && previous.position[1] === vehicle.longitude && previous.item === vehicle
+        ? previous
+        : { id: vehicle.id, position: [vehicle.latitude, vehicle.longitude] as LatLngTuple, item: vehicle }
     })
+    return points
   }, [route, showVehicles, snapshot, view])
+  useEffect(() => {
+    vehiclePointsRef.current = new Map(vehicles.map(point => [point.id, point]))
+  }, [vehicles])
   const buses = useMemo(() => group(vehicles, position => map.project(position, view.zoom),
     busVehicleClusterCell(view.zoom, compact)), [compact, map, vehicles, view.zoom])
   const stops = useMemo<StopPoint[]>(() => {
     if (!showStops || !catalog || view.zoom < busStopMinZoom(compact)) return noStops
     if (stopsRouteOnly && !route) return noStops
     const geometryStops = stopsRouteOnly && route && geometry?.stops.length ? new Set(geometry.stops) : undefined
-    return Object.entries(catalog.stops).flatMap(([id, stop]) => {
-      if (geometryStops && !geometryStops.has(id)) return []
-      if (!geometryStops && stopsRouteOnly && route && !stop[3].includes(route)) return []
-      const [name, lat, lon] = stop
-      const position: LatLngTuple = [lat, lon]
-      return view.bounds.contains(position) ? [{ id, position, item: name }] : []
+    const band = latitudeBand(stopPoints, point => point.position[0],
+      view.bounds.getSouth(), view.bounds.getNorth())
+    const eligible = band.filter(point => {
+      if (geometryStops && !geometryStops.has(point.id)) return false
+      if (!geometryStops && stopsRouteOnly && route && !point.routes.includes(route)) return false
+      return true
     })
-  }, [catalog, compact, geometry, route, showStops, stopsRouteOnly, view])
+    return filterViewport(eligible, point => point.position, view.bounds)
+  }, [catalog, compact, geometry, route, showStops, stopsRouteOnly, stopPoints, view])
   const stopGroups = useMemo(() => group(stops, position => map.project(position, view.zoom),
     busStopClusterCell(view.zoom, compact)), [compact, map, stops, view.zoom])
   const stopRender = useMemo(() => [...stopGroups].map(([key, items]) => items.length > 1
@@ -138,6 +153,17 @@ export default memo(function BusMap({ catalog, snapshot, route, geometry, smooth
     ? { type: 'cluster' as const, key: 'bus/' + key, points: points.map(point => point.position) }
     : { type: 'vehicle' as const, key: points[0].id, vehicle: points[0].item,
         routeLabel: catalog?.routes[points[0].item.routeId ?? '']?.[0] ?? '' }), [buses, catalog])
+  useEffect(() => {
+    const eligible = showVehicles
+      ? (snapshot?.vehicles ?? []).filter(vehicle => !route || route === vehicle.routeId).length : 0
+    recordMapMetrics({
+      totalBuses: eligible,
+      renderedBuses: busRender.filter(entry => entry.type === 'vehicle').length,
+      offscreenBuses: Math.max(0, eligible - vehicles.length),
+      renderedStops: stopRender.length,
+      activeAnimations: motion.activeAnimations,
+    })
+  }, [busRender, motion, route, showVehicles, snapshot, stopRender, vehicles])
   return <>
     {showVehicles && !!geometry?.shapes.length && <div className="leaflet-top leaflet-left">
       <button type="button" className="leaflet-control bus-fit" onClick={() => {

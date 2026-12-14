@@ -271,7 +271,7 @@ export default function App() {
         </div>
         <div className="dashboard">
           <Suspense fallback={<section className="map-panel map-loading" aria-label="Loading transit map" />}>
-          <RenderProfiler id="map"><TransitMap trains={trains} motion={motion} smooth={smooth} connected={status === 'connected'} offline={offline}
+          <RenderProfiler id="map"><TransitMap trains={trains} selectedId={selectedId} motion={motion} smooth={smooth} connected={status === 'connected'} offline={offline}
             visible={visibleLines} showStations={showStations} showLabels={showLabels} selectedLine={selectedLine}
             overlay={showAlertOverlay ? activeAlerts : undefined} path={trainPath} busEnabled={busEnabled} busCatalog={busCatalog.data}
             showBusStops={showBusStops} busStopsRouteOnly={busStopsRouteOnly}
