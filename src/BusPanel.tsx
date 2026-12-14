@@ -5,15 +5,20 @@ import { useBusResource } from './useBus.ts'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import { classifyDeparture, reachabilityClassNames } from './walking.ts'
 import type { BoardingWalkEstimate } from './walking.ts'
+import { getSimulationNow, useSimulationClock } from './simulation.ts'
 
 const time = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 const routesCollator = new Intl.Collator('en', { numeric: true })
 
 export function StopBoard({ id, catalog, close, walk }: { id: string; catalog: BusCatalog; close: () => void; walk?: BoardingWalkEstimate }) {
-  const board = useBusResource<BusBoard>('/api/bus/stops/' + encodeURIComponent(id), 30_000)
-  const [now, setNow] = useState(Date.now)
+  const simulation = useSimulationClock()
+  const board = useBusResource<BusBoard>(
+    '/api/bus/stops/' + encodeURIComponent(id)
+      + (simulation.enabled ? '?simulation=1&now=' + simulation.now : ''), 30_000)
+  const [now, setNow] = useState(getSimulationNow)
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    setNow(getSimulationNow())
+    const interval = window.setInterval(() => setNow(getSimulationNow()), 1000)
     return () => window.clearInterval(interval)
   }, [])
   const stop = catalog.stops[id]
@@ -60,10 +65,11 @@ export default function BusPanel({ catalog, snapshot, route, setRoute, geometry,
   catalogFailed: boolean; retryCatalog: () => void; live: boolean; showStops: boolean;
   stopsRouteOnly: boolean; setStopsRouteOnly: (value: boolean) => void; stopWalk?: BoardingWalkEstimate
 }) {
+  useSimulationClock()
   const [search, setSearch] = useDisplayPreference('bus-search', '', isSmallString)
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(getSimulationNow)
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    const timer = window.setInterval(() => setNow(getSimulationNow()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
   const query = search.trim().toLowerCase()

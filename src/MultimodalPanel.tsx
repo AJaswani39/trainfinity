@@ -7,6 +7,7 @@ import { isSmallString, isTransferBuffer, useDisplayPreference } from './useDisp
 import { LocationOrigin } from './LocationOrigin.tsx'
 import type { PlannerLocation } from './LocationOrigin.tsx'
 import { useBoardingOrigin } from './useBoardingOrigin.ts'
+import { getSimulationNow, useSimulationClock } from './simulation.ts'
 
 const time = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -62,7 +63,7 @@ function Journey({ journey, buffer, name, final = false }: {
   const limiting = margins.filter((item): item is { margin: number; scheduledMargin: number; atRisk: boolean } => !!item)
     .sort((a, b) => a.margin - b.margin)[0]
   const limitingIndex = margins.findIndex(item => item === limiting)
-  const waitingMs = Math.max(0, legs[0].depart - (journey.originWalkMs ?? 0) - Date.now())
+  const waitingMs = Math.max(0, legs[0].depart - (journey.originWalkMs ?? 0) - getSimulationNow())
   const transitMs = legs.reduce((total, leg) => total + leg.arrive - leg.depart, 0)
   return <article className="journey-card">
     <div className="journey-badges">
@@ -100,6 +101,7 @@ function Journey({ journey, buffer, name, final = false }: {
 }
 
 export default function MultimodalPanel({ location }: { location: PlannerLocation }) {
+  const simulation = useSimulationClock()
   const catalog = useBusCatalog(true)
   const options = useMemo(() => [
     ...railStations.map(station => ({ id: 'rail/' + station.id, name: station.name })),
@@ -116,7 +118,7 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
   const [buffer, setBuffer] = useDisplayPreference('multimodal-buffer', 5, isTransferBuffer)
   const [limit, setLimit] = useState(5)
   const [swap, setSwap] = useState(0)
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(getSimulationNow)
   const nearbyOrigins = boarding.enabled ? boarding.options.map(stop => ({
     origin: stop.mode + '/' + stop.id,
     walkMs: stop.walkMs,
@@ -127,10 +129,11 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
       destination,
       buffer: String(buffer),
       ...(nearbyOrigins.length ? { origins: JSON.stringify(nearbyOrigins) } : {}),
+      ...(simulation.enabled ? { simulation: '1', now: String(simulation.now) } : {}),
     }) : null
   const plan = useBusResource<MultimodalResult>(path, 35_000)
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    const timer = window.setInterval(() => setNow(getSimulationNow()), 1000)
     return () => window.clearInterval(timer)
   }, [])
   const remaining = plan?.data?.journeys.filter(journey =>

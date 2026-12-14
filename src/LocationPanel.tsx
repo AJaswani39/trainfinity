@@ -12,6 +12,7 @@ import { assessArrivals, defaultWalkFactor, estimateWalk, reachabilityClassNames
   walkFactorOptions, walkingSpeedOptions } from './walking.ts'
 import type { ArrivalAssessment, WalkFactor, WalkingSpeedKmh } from './walking.ts'
 import type { useDeviceLocation } from './useDeviceLocation.ts'
+import { getSimulationNow, useSimulationClock } from './simulation.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit' })
 
@@ -24,8 +25,9 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
   walkFactor: WalkFactor; setWalkFactor: (value: WalkFactor) => void
   boardingBuffer: number; setBoardingBuffer: (value: number) => void
 }) {
+  useSimulationClock()
   const [expanded, setExpanded] = useState<Partial<Record<'rail' | 'bus', boolean>>>({})
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(getSimulationNow)
   const [schedule, setSchedule] = useState<RailSchedule | null>(null)
   const hasFix = !!location.fix
   useEffect(() => {
@@ -35,7 +37,7 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
     return () => { mounted = false }
   }, [hasFix])
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    const timer = window.setInterval(() => setNow(getSimulationNow()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
   const railTimes = useMemo(() => {

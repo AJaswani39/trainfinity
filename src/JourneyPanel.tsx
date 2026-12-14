@@ -20,6 +20,7 @@ import { LocationOrigin } from './LocationOrigin.tsx'
 import type { PlannerLocation } from './LocationOrigin.tsx'
 import { useBoardingOrigin } from './useBoardingOrigin.ts'
 import { boardingCutoff } from './location.ts'
+import { getSimulationNow } from './simulation.ts'
 
 const stations = new Map(railStations.map(station => [station.id, station.name]))
 const stationOptions = [...railStations].sort((a, b) => a.name.localeCompare(b.name))
@@ -70,7 +71,7 @@ function JourneyCard({ journey, buffer, final = false, walkMs = 0 }: { journey: 
   const scheduled = journey.legs.every(leg => leg.arrivalBasis === 'scheduled' && leg.departureBasis === 'scheduled')
   const limiting = margins.slice().sort((a, b) => a.margin - b.margin)[0]
   const transitMs = journey.legs.reduce((total, leg) => total + leg.arrive - leg.depart, 0)
-  const waitingMs = Math.max(0, journey.depart - walkMs - Date.now())
+  const waitingMs = Math.max(0, journey.depart - walkMs - getSimulationNow())
   return <article className="journey-card">
     <div className="journey-badges">
       {final && <strong>FINAL CONNECTION</strong>}
@@ -133,7 +134,7 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
       return Number.isInteger(saved) && saved >= 1 && saved <= 30 ? saved : 5
     } catch { return 5 }
   })
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(getSimulationNow)
   const [data, setData] = useState<StaticData>()
   const [loadFailed, setLoadFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -145,7 +146,7 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
   }, [attempt, includeBuses])
   useEffect(() => {
     if (includeBuses) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    const timer = window.setInterval(() => setNow(getSimulationNow()), 1000)
     return () => window.clearInterval(timer)
   }, [includeBuses])
   const day = operatingDay(now)

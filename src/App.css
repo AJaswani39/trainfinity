@@ -13,6 +13,11 @@
 .brand-icon { display: grid; place-items: center; width: 39px; height: 39px; margin-right: 11px; border-radius: 10px; background: #183638; }
 .location { gap: 6px; color: #a6b5c8; font-size: 14px; }
 .topbar-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.simulation-panel { margin-bottom: 16px; padding: 12px 14px; border: 2px solid #e4b64a; border-radius: 10px; background: #302711; color: #fff2b8; }
+.simulation-banner { display: block; margin: 6px 0; font-size: 18px; font-weight: 800; letter-spacing: .04em; color: #ffd76a; }
+.simulation-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.simulation-controls label { display: grid; gap: 4px; }
+.simulation-controls input, .simulation-controls button { border: 1px solid #6d5b30; border-radius: 7px; background: #19170f; color: #fff5cf; padding: 8px; }
 .connection-badge { color: #ffcb90; background: #402e21; border-radius: 6px; padding: 4px 6px; font-size: 12px; }
 .backend-state, .pwa-panel p { margin-bottom: 8px; font-size: 13px; }
 .pwa-panel summary { cursor: pointer; }

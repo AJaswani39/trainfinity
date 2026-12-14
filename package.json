@@ -17,6 +17,7 @@
     "test:bus": "node --import tsx --test server/bus.test.ts",
     "test:mobile": "node --import tsx --test server/mobile.test.ts scripts/connectivity.test.mjs",
     "test:location": "node --import tsx --test scripts/location.test.mjs scripts/walking.test.mjs",
+    "test:simulation": "node --import tsx --test scripts/simulation.test.mjs",
     "preview": "vite preview",
     "dev:server": "node --watch --import tsx server/index.ts",
     "dev:client": "vite",

@@ -12,6 +12,7 @@ import { loadRailSchedule } from './railSchedule.ts'
 import type { Departure, RailSchedule } from './departures.ts'
 import { lineColors, railLines } from './railNetwork.ts'
 import type { RailStation } from './railNetwork.ts'
+import { getSimulationNow, useSimulationClock } from './simulation.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -43,17 +44,18 @@ interface BoardProps {
 }
 
 export default function DepartureBoard({ station, snapshot, failed, alerts, onClose, onLocate, onPath }: BoardProps) {
+  useSimulationClock()
   const [schedule, setSchedule] = useState<RailSchedule | null>(null)
   const [scheduleFailed, setScheduleFailed] = useState(false)
   const [lineFilter, setLineFilter] = useDisplayPreference('departure-line/' + station.id, '', isSmallString)
   const [history, setHistory] = useDisplayPreference('departure-history/' + station.id, false, isBoolean)
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(getSimulationNow)
   const feedStale = failed || snapshot?.status === 'stale'
 
   useEffect(() => {
     let mounted = true
     void loadRailSchedule().then(data => { if (mounted) setSchedule(data) }, () => { if (mounted) setScheduleFailed(true) })
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    const timer = window.setInterval(() => setNow(getSimulationNow()), 1000)
     return () => {
       mounted = false
       window.clearInterval(timer)

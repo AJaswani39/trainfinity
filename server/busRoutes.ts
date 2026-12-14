@@ -80,12 +80,16 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
   let planBucket = 0
   let enriched: { at: number | null; request: Promise<BusVehicle[]> } | undefined
 
-  async function evidence() {
+  async function evidence(simulated = false, simulatedNow = Date.now()) {
     const [predictions, gtfs, website] = await Promise.all([updates(), officialAlerts(), siteAlerts()])
     const alerts = [...gtfs.data, ...website.data]
-    const now = Date.now()
-    return { now, updates: predictions.fresh ? predictions.data : [], predictions: { at: predictions.at, fresh: predictions.fresh },
-      alerts, gtfsAlerts: { at: gtfs.at, fresh: gtfs.fresh }, websiteAlerts: { at: website.at, fresh: website.fresh } }
+    const now = simulated ? simulatedNow : Date.now()
+    return { now,
+      updates: simulated ? [] : predictions.fresh ? predictions.data : [],
+      predictions: { at: simulated ? null : predictions.at, fresh: simulated ? false : predictions.fresh },
+      alerts: simulated ? [] : alerts,
+      gtfsAlerts: { at: simulated ? null : gtfs.at, fresh: simulated ? false : gtfs.fresh },
+      websiteAlerts: { at: simulated ? null : website.at, fresh: simulated ? false : website.fresh } }
   }
 
   app.get('/api/bus/catalog', (_request, response) => response.sendFile(catalogPath, { maxAge: 3_600_000 }))
@@ -118,9 +122,12 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
 
   app.get('/api/bus/stops/:stop', async (request, response) => {
     if (!Object.hasOwn(catalog.stops, request.params.stop)) { response.sendStatus(404); return }
+    const simulated = request.query.simulation === '1'
+    const now = simulated && typeof request.query.now === 'string' ? Number(request.query.now) : undefined
+    if (simulated && (!Number.isSafeInteger(now) || now! < 0)) { response.status(400).json({ message: 'Invalid simulation time.' }); return }
     try {
       response.set('Cache-Control', 'no-store')
-        .json(await jobs.request({ kind: 'board', stop: request.params.stop, evidence: await evidence() }))
+        .json(await jobs.request({ kind: 'board', stop: request.params.stop, evidence: await evidence(simulated, now) }))
     } catch { response.status(503).json({ message: 'Bus departures unavailable.' }) }
   })
 
@@ -132,6 +139,9 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
   app.get('/api/bus/journeys', async (request, response) => {
     const { origin, destination } = request.query
     const buffer = Number(request.query.buffer ?? 5)
+    const simulated = request.query.simulation === '1'
+    const now = simulated && typeof request.query.now === 'string' ? Number(request.query.now) : undefined
+    if (simulated && (!Number.isSafeInteger(now) || now! < 0)) { response.status(400).json({ message: 'Invalid simulation time.' }); return }
     let origins: { origin: string; walkMs: number }[] | undefined
     if (typeof request.query.origins === 'string') {
       try {
@@ -152,7 +162,7 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
       return
     }
     try {
-      const data = await evidence()
+      const data = await evidence(simulated, now)
       const currentRail = rail()
       const currentAlerts = railAlerts()
       const busAlertsFresh = data.websiteAlerts.fresh && data.gtfsAlerts.fresh

@@ -24,6 +24,7 @@ import { isBoolean, isSmallString, isTransferBuffer, preferLightweightMotion, us
 import { defaultWalkFactor, estimateWalk, isWalkFactor, isWalkingSpeedKmh } from './walking.ts'
 import type { BoardingWalkEstimate } from './walking.ts'
 import './App.css'
+import { useSimulationClock } from './simulation.ts'
 
 const emptyTrains: Train[] = []
 const defaultLines = railLines.map(line => line.code)
@@ -43,11 +44,13 @@ const railBoardingStops: BoardingStop[] = railStations.map(station => ({
 }))
 const validRadius = (value: unknown): value is number => nearbyRadii.some(radius => radius === value)
 const TransitMap = lazy(() => import('./TransitMap.tsx').then(module => ({ default: module.TransitMap })))
+const DevelopmentSimulationClock = import.meta.env.DEV ? lazy(() => import('./SimulationClock.tsx')) : undefined
 const atlantaTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
 })
 
 export default function App() {
+  const simulation = useSimulationClock()
   const dispatch = useAppDispatch()
   const { snapshot, pending, failed: railFailed, pollSeconds, epoch: railEpoch } = useRail()
   const connection = useConnectivity()
@@ -106,8 +109,8 @@ export default function App() {
   const locateDevice = useCallback(() => void locate(true), [locate])
   const locateForPlanner = useCallback(() => void locate(), [locate])
   const closeBusStop = useCallback(() => setBusStop(''), [])
-  const bus = useBusResource<BusSnapshot>(busEnabled ? '/api/bus' : null, 30_000)
-  const busGeometry = useBusResource<BusGeometry>(busEnabled && busRoute ? '/api/bus/routes/' + encodeURIComponent(busRoute) : null, 60_000)
+  const bus = useBusResource<BusSnapshot>(busEnabled && !simulation.enabled ? '/api/bus' : null, 30_000)
+  const busGeometry = useBusResource<BusGeometry>(busEnabled && busRoute && !simulation.enabled ? '/api/bus/routes/' + encodeURIComponent(busRoute) : null, 60_000)
   const [showAlertOverlay, setShowAlertOverlay] = useDisplayPreference('alert-overlay', false, isBoolean)
   const { snapshot: alerts, unavailable: alertsUnavailable, now: alertTime } = useServiceAlerts()
   const activeAlerts = useMemo(() => alerts?.alerts.filter(alert => alertStatus(alert, alertTime) === 'active') ?? [], [alerts, alertTime])
@@ -232,6 +235,9 @@ export default function App() {
             <RefreshCw size={16} className={pending ? 'spinning' : ''} /> <span>{pending ? 'Refreshing' : 'Refresh'}</span>
           </button>
         </div>
+        {DevelopmentSimulationClock && <Suspense fallback={null}>
+          <DevelopmentSimulationClock />
+        </Suspense>}
         <div className="dashboard">
           <Suspense fallback={<section className="map-panel map-loading" aria-label="Loading transit map" />}>
           <TransitMap trains={trains} motion={motion} smooth={smooth} connected={status === 'connected'} offline={offline}
@@ -261,7 +267,7 @@ export default function App() {
               </select>
             </label>
             {station && <div className="sheet-group rail-board-group" data-panel="stops"><Suspense fallback={<p className="panel">Loading departures…</p>}>
-              <DepartureBoard key={station.id} station={station} snapshot={snapshot} failed={failed} alerts={alerts}
+              <DepartureBoard key={station.id} station={station} snapshot={simulation.enabled ? null : snapshot} failed={simulation.enabled ? true : failed} alerts={simulation.enabled ? undefined : alerts}
                 onClose={() => setStationId(null)} onLocate={id => { setLocateRequest({ id }); if (compact) closeSheet() }} onPath={showRun} />
             </Suspense></div>}
             {!(stopMode === 'bus' ? busStop : station) &&
@@ -305,7 +311,7 @@ export default function App() {
               {(busEnabled || showBusStops) && <Suspense fallback={<p>Loading Busfinity…</p>}>
                 <BusPanel catalog={busCatalog.data} snapshot={bus?.data} route={busRoute} setRoute={setBusRoute}
                   geometry={busGeometry?.data} stop={busStop} setStop={selectBusStop} failed={!!bus?.failed}
-                  catalogFailed={busCatalog.failed} retryCatalog={busCatalog.retry} live={busEnabled}
+                  catalogFailed={busCatalog.failed} retryCatalog={busCatalog.retry} live={busEnabled && !simulation.enabled}
                   showStops={showBusStops} stopsRouteOnly={busStopsRouteOnly} setStopsRouteOnly={setBusStopsRouteOnly}
                   stopWalk={selectedBusWalk} />
                 {busGeometry?.failed && <p role="status">Bus route geometry could not be refreshed.</p>}
@@ -315,7 +321,7 @@ export default function App() {
               onToggle={event => setJourneyOpen(event.currentTarget.open)}>
               <summary>LastTrainfinity</summary>
               {journeyOpen && <Suspense fallback={<p>Loading journey planner…</p>}>
-                <JourneyPanel rail={failed ? undefined : snapshot ?? undefined} alerts={alerts}
+                <JourneyPanel rail={simulation.enabled || failed ? undefined : snapshot ?? undefined} alerts={simulation.enabled ? undefined : alerts}
                   location={{ nearby, locate: locateForPlanner, locating: location.busy, hasFix: !!location.fix, message: location.message }} />
               </Suspense>}
             </details>
@@ -326,7 +332,9 @@ export default function App() {
             </details>
             <details className="panel history-section" data-panel="more" onToggle={event => setHistoryOpen(event.currentTarget.open)}>
               <summary>Historyfinity</summary>
-              {historyOpen && <Suspense fallback={<p>Loading history…</p>}><HistoryPanel onPath={showRun} /></Suspense>}
+              {historyOpen && (simulation.enabled
+                ? <p role="status"><strong>Historyfinity unavailable in simulation mode.</strong> Simulated events are never recorded.</p>
+                : <Suspense fallback={<p>Loading history…</p>}><HistoryPanel onPath={showRun} /></Suspense>)}
             </details>
             <section className="panel" data-panel="more">
               <fieldset className="motion-settings">

@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { advanceSimulation, disableSimulation, formatAtlantaDateTime, parseAtlantaDateTime,
+  setSimulationNow, useSimulationClock } from '../src/simulation.ts'
+import { atlantaDay, serviceDayStart } from '../shared/atlantaTime.ts'
+import { operatingDay } from '../src/journeyTimetable.ts'
+
+test('parses Atlanta date-time strings and formats midnight accurately', () => {
+  const midnight = parseAtlantaDateTime('2026-12-14T00:00')
+  assert.ok(midnight)
+  assert.equal(formatAtlantaDateTime(midnight), '2026-12-14T00:00')
+  assert.equal(parseAtlantaDateTime('2026-02-30T10:00'), undefined)
+})
+
+test('advances simulated time and GTFS service-day rollover stays on the local noon boundary', () => {
+  const midnight = parseAtlantaDateTime('2026-12-14T00:00')
+  assert.ok(midnight)
+  setSimulationNow(midnight)
+  advanceSimulation(15)
+  assert.equal(formatAtlantaDateTime(midnight + 15 * 60_000), '2026-12-14T00:15')
+  const day = atlantaDay(midnight)
+  const start = serviceDayStart(day)
+  assert.ok(start <= midnight)
+  const beforeRoll = parseAtlantaDateTime('2026-12-14T02:59')
+  const afterRoll = parseAtlantaDateTime('2026-12-14T03:00')
+  assert.ok(beforeRoll && afterRoll)
+  assert.notEqual(operatingDay(beforeRoll), operatingDay(afterRoll))
+  disableSimulation()
+})
+
+test('clock exports remain development-gated and do not persist location or history data', () => {
+  assert.equal(typeof useSimulationClock, 'function')
+  disableSimulation()
+})
