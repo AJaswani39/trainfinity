@@ -22,6 +22,10 @@ export interface WalkEstimate {
   durationMs: number
 }
 
+export interface BoardingWalkEstimate extends WalkEstimate {
+  bufferMinutes: number
+}
+
 export function estimateWalk(straightLineMeters: number, accuracyMeters: number,
   speedKmh: WalkingSpeedKmh, factor: WalkFactor): WalkEstimate {
   const distanceMeters = Math.max(0, straightLineMeters) * factor
@@ -30,6 +34,13 @@ export function estimateWalk(straightLineMeters: number, accuracyMeters: number,
 }
 
 export type ReachabilityStatus = 'Likely reachable' | 'Tight' | 'Unlikely to reach' | 'Unverified'
+
+export const reachabilityClassNames: Record<ReachabilityStatus, string> = {
+  'Likely reachable': 'reach-likely',
+  Tight: 'reach-tight',
+  'Unlikely to reach': 'reach-unlikely',
+  Unverified: 'reach-unverified',
+}
 
 export function classifyDeparture(walkDurationMs: number, bufferMs: number, now: number, departureMs: number): ReachabilityStatus {
   const slackMs = departureMs - (now + walkDurationMs + bufferMs)

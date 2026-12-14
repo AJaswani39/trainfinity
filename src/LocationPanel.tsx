@@ -1,39 +1,56 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import type { RailArrival } from '../shared/rail.ts'
 import { shortDistance, wheelchairLabel, nearbyRadii } from './location.ts'
 import type { NearbyStop, Point } from './location.ts'
-import { railLines } from './railNetwork.ts'
-import { departureHorizonMs } from './departures.ts'
-import { isTransferBuffer, useDisplayPreference } from './useDisplayPreferences.ts'
-import { assessArrivals, defaultWalkFactor, estimateWalk, isWalkFactor, isWalkingSpeedKmh,
+import { railLines, railStations } from './railNetwork.ts'
+import { departureHorizonMs, reconcileDepartures, scheduledDepartures } from './departures.ts'
+import { loadRailSchedule } from './railSchedule.ts'
+import type { RailSchedule } from './departures.ts'
+import { assessArrivals, defaultWalkFactor, estimateWalk, reachabilityClassNames,
   walkFactorOptions, walkingSpeedOptions } from './walking.ts'
 import type { ArrivalAssessment, WalkFactor, WalkingSpeedKmh } from './walking.ts'
 import type { useDeviceLocation } from './useDeviceLocation.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit' })
-const reachabilityClass = {
-  'Likely reachable': 'reach-likely',
-  Tight: 'reach-tight',
-  'Unlikely to reach': 'reach-unlikely',
-  Unverified: 'reach-unverified',
-} as const
 
-export function LocationPanel({ location, nearby, radius, setRadius, onBoard, onCenter, busMissing, railArrivals, railVerified }: {
+export function LocationPanel({ location, nearby, radius, setRadius, onBoard, onCenter, busMissing, railArrivals, railVerified,
+  walkingSpeed, setWalkingSpeed, walkFactor, setWalkFactor, boardingBuffer, setBoardingBuffer }: {
   location: ReturnType<typeof useDeviceLocation>; nearby: NearbyStop[]; radius: number
   setRadius: (radius: number) => void; onBoard: (id: string, mode: 'bus' | 'rail') => void
   onCenter: (point: Point) => void; busMissing: boolean; railArrivals?: RailArrival[]; railVerified: boolean
+  walkingSpeed: WalkingSpeedKmh; setWalkingSpeed: (value: WalkingSpeedKmh) => void
+  walkFactor: WalkFactor; setWalkFactor: (value: WalkFactor) => void
+  boardingBuffer: number; setBoardingBuffer: (value: number) => void
 }) {
   const [expanded, setExpanded] = useState<Partial<Record<'rail' | 'bus', boolean>>>({})
-  const [walkingSpeed, setWalkingSpeed] = useDisplayPreference('walk-speed', 4.5, isWalkingSpeedKmh)
-  const [walkFactor, setWalkFactor] = useDisplayPreference('walk-factor', defaultWalkFactor, isWalkFactor)
-  const [boardingBuffer, setBoardingBuffer] = useDisplayPreference('multimodal-buffer', 5, isTransferBuffer)
   const [now, setNow] = useState(Date.now)
+  const [schedule, setSchedule] = useState<RailSchedule | null>(null)
+  const hasFix = !!location.fix
+  useEffect(() => {
+    if (!hasFix) return
+    let mounted = true
+    void loadRailSchedule().then(data => { if (mounted) setSchedule(data) }, () => {})
+    return () => { mounted = false }
+  }, [hasFix])
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
+  const railTimes = useMemo(() => {
+    const times = new Map<string, number[]>()
+    if (!schedule && !railArrivals) return times
+    for (const stop of nearby.filter(item => item.mode === 'rail')) {
+      const station = railStations.find(item => item.id === stop.id)
+      if (!station) continue
+      const key = stationKey(station.name)
+      const rows = reconcileDepartures(schedule ? scheduledDepartures(schedule, station.id, now) : [],
+        (railArrivals ?? []).filter(row => stationKey(row.station) === key && stationKey(row.destination) !== key))
+      times.set(stop.id, rows.filter(row => row.when >= now && row.when <= now + departureHorizonMs).map(row => row.when))
+    }
+    return times
+  }, [nearby, now, railArrivals, schedule])
   return <section className="panel" data-panel="more stops" aria-label="Nearbyfinity">
     <h2>Nearbyfinity</h2>
     <div className="journey-controls">
@@ -75,12 +92,8 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
           <summary>{mode === 'rail' ? 'Nearby rail stations' : 'Nearby bus stops'} ({stops.length})</summary>
           <ul className="nearby-stops">{(showAll ? stops : stops.slice(0, 5)).map(stop => {
             const walk = estimateWalk(stop.meters, location.fix?.accuracy ?? 0, walkingSpeed, walkFactor)
-            const assessment: ArrivalAssessment = mode === 'rail' && railVerified && railArrivals
-              ? assessArrivals(walk.durationMs, boardingBuffer * 60_000, now, railArrivals
-                  .filter(row => stationKey(row.station) === stationKey(stop.name)
-                    && stationKey(row.destination) !== stationKey(stop.name)
-                    && row.arrivalAt >= now && row.arrivalAt <= now + departureHorizonMs)
-                  .map(row => row.arrivalAt))
+            const assessment: ArrivalAssessment = mode === 'rail'
+              ? assessArrivals(walk.durationMs, boardingBuffer * 60_000, now, railTimes.get(stop.id) ?? [])
               : { status: 'Unverified' }
             return <li key={stop.id}>
             <div>
@@ -95,8 +108,9 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
                 Est. walk {shortDistance(walk.distanceMeters)} · ~{Math.ceil(walk.durationMs / 60_000)} min
                 {' '}· arrive ~{clock.format(now + walk.durationMs)}<br />
                 {assessment.departureMs !== undefined && <>Next departure {clock.format(assessment.departureMs)} · </>}
-                <span className={reachabilityClass[assessment.status]}>{assessment.status}</span>
+                <span className={reachabilityClassNames[assessment.status]}>{assessment.status}</span>
                 {assessment.status === 'Unverified' && ' · open Departures for times'}
+                {mode === 'rail' && assessment.departureMs !== undefined && !railVerified && ' · not live-verified'}
               </span>
             </div>
             <div className="nearby-actions">

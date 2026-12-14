@@ -7,8 +7,8 @@ import type { RailSnapshot } from '../shared/rail.ts'
 import { alertStatus, exactAlertCall, warnsAt } from '../shared/alerts.ts'
 import type { AlertSnapshot } from '../shared/alerts.ts'
 import { AlertDetails } from './AlertsPanel.tsx'
-import scheduleUrl from './data/martaSchedule.json?url'
 import { departureHorizonMs, locateDeparture, reconcileDepartures, scheduledDepartures } from './departures.ts'
+import { loadRailSchedule } from './railSchedule.ts'
 import type { Departure, RailSchedule } from './departures.ts'
 import { lineColors, railLines } from './railNetwork.ts'
 import type { RailStation } from './railNetwork.ts'
@@ -22,18 +22,6 @@ const timestamp = new Intl.DateTimeFormat('en-US', {
 })
 const predictionFreshnessMs = 120_000
 const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
-let scheduleRequest: Promise<RailSchedule> | undefined
-
-function loadSchedule() {
-  scheduleRequest ??= fetch(scheduleUrl).then(response => {
-    if (!response.ok) throw new Error('Static schedule is unavailable')
-    return response.json() as Promise<RailSchedule>
-  }).catch((error: unknown) => {
-    scheduleRequest = undefined
-    throw error
-  })
-  return scheduleRequest
-}
 
 function countdown(ms: number) {
   const seconds = Math.max(0, Math.ceil(ms / 1000))
@@ -64,7 +52,7 @@ export default function DepartureBoard({ station, snapshot, failed, alerts, onCl
 
   useEffect(() => {
     let mounted = true
-    void loadSchedule().then(data => { if (mounted) setSchedule(data) }, () => { if (mounted) setScheduleFailed(true) })
+    void loadRailSchedule().then(data => { if (mounted) setSchedule(data) }, () => { if (mounted) setScheduleFailed(true) })
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => {
       mounted = false

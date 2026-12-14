@@ -3,11 +3,13 @@ import type { BusBoard, BusCatalog, BusGeometry, BusSnapshot } from '../shared/b
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { useBusResource } from './useBus.ts'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
+import { classifyDeparture, reachabilityClassNames } from './walking.ts'
+import type { BoardingWalkEstimate } from './walking.ts'
 
 const time = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 const routesCollator = new Intl.Collator('en', { numeric: true })
 
-export function StopBoard({ id, catalog, close }: { id: string; catalog: BusCatalog; close: () => void }) {
+export function StopBoard({ id, catalog, close, walk }: { id: string; catalog: BusCatalog; close: () => void; walk?: BoardingWalkEstimate }) {
   const board = useBusResource<BusBoard>('/api/bus/stops/' + encodeURIComponent(id), 30_000)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -19,6 +21,8 @@ export function StopBoard({ id, catalog, close }: { id: string; catalog: BusCata
   const departures = board?.data?.departures.filter(row => row.expected >= now) ?? []
   return <section aria-label="Bus departures" className="bus-board">
     <div className="bus-board-heading"><h3>{stop[0]}</h3><button type="button" onClick={close}>Close board</button></div>
+    {walk && <p role="status">Est. walk ~{Math.ceil(walk.durationMs / 60_000)} min · arrive ~{time.format(now + walk.durationMs)}
+      {' '}· incl. {walk.bufferMinutes} min boarding buffer. Estimate only — not a guarantee of reaching a departure.</p>}
     {board?.failed ? <p role="status">Refresh failed. {board.data && 'Showing the last board.'}</p>
       : !board && <p role="status">Loading bus departures…</p>}
     {board?.data && <>
@@ -31,7 +35,10 @@ export function StopBoard({ id, catalog, close }: { id: string; catalog: BusCata
       {!!board.data.alerts.length && <details><summary>Official notices ({board.data.alerts.length})</summary>
         <ul>{board.data.alerts.map(alert => <li key={alert.id}><a href={alert.url} target="_blank" rel="noreferrer">{alert.text}</a></li>)}</ul>
       </details>}
-      <ul className="bus-departures">{departures.map(row => <li key={row.id}>
+      <ul className="bus-departures">{departures.map(row => {
+        const reachability = !walk || row.status ? undefined : board.failed ? 'Unverified' as const
+          : classifyDeparture(walk.durationMs, walk.bufferMinutes * 60_000, now, row.expected)
+        return <li key={row.id}>
         <strong>{row.status ? <s>{row.route} · {row.destination || 'Destination unavailable'}</s>
           : row.route + ' · ' + (row.destination || 'Destination unavailable')}</strong>
         <span>{row.status ? (row.status === 'canceled' ? 'CANCELLED' : 'SKIPPED STOP') + (board.failed ? ' · Unverified' : '')
@@ -39,17 +46,19 @@ export function StopBoard({ id, catalog, close }: { id: string; catalog: BusCata
             : row.basis === 'delay estimate' ? (board.failed ? 'Stale delay estimate' : 'Delay estimate') : 'Scheduled')
             + (board.failed && row.basis !== 'scheduled' ? '' : ' · ' + Math.ceil((row.expected - now) / 60_000) + ' min')}</span>
         {(row.status || row.basis !== 'scheduled') && <span>Published {time.format(row.scheduled)}</span>}
-      </li>)}</ul>
+        {reachability && <span className={reachabilityClassNames[reachability]}>{reachability}</span>}
+        </li>
+      })}</ul>
     </>}
   </section>
 }
 
 export default function BusPanel({ catalog, snapshot, route, setRoute, geometry, stop, setStop, failed, catalogFailed, retryCatalog,
-  live, showStops, stopsRouteOnly, setStopsRouteOnly }: {
+  live, showStops, stopsRouteOnly, setStopsRouteOnly, stopWalk }: {
   catalog?: BusCatalog; snapshot?: BusSnapshot; route: string; setRoute: (id: string) => void;
   geometry?: BusGeometry; stop: string; setStop: (id: string) => void; failed: boolean;
   catalogFailed: boolean; retryCatalog: () => void; live: boolean; showStops: boolean;
-  stopsRouteOnly: boolean; setStopsRouteOnly: (value: boolean) => void
+  stopsRouteOnly: boolean; setStopsRouteOnly: (value: boolean) => void; stopWalk?: BoardingWalkEstimate
 }) {
   const [search, setSearch] = useDisplayPreference('bus-search', '', isSmallString)
   const [now, setNow] = useState(Date.now)
@@ -97,6 +106,6 @@ export default function BusPanel({ catalog, snapshot, route, setRoute, geometry,
       <a href="https://itsmarta.com/bus-reroutes.aspx" target="_blank" rel="noreferrer">MARTA bus reroutes and delays</a>
     </details>}
     </div>
-    {stop && catalog && <StopBoard key={stop} id={stop} catalog={catalog} close={() => setStop('')} />}
+    {stop && catalog && <StopBoard key={stop} id={stop} catalog={catalog} close={() => setStop('')} walk={stopWalk} />}
   </div>
 }

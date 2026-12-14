@@ -20,7 +20,9 @@ import { useDeviceLocation } from './useDeviceLocation.ts'
 import { findNearby, nearbyRadii, shouldRefreshNearby } from './location.ts'
 import type { BoardingStop, LocationFix, Point } from './location.ts'
 import type { MobileView } from './MobileWorkspace.tsx'
-import { isBoolean, isSmallString, preferLightweightMotion, useCompactLayout, useDisplayPreference, useKeyboardViewport } from './useDisplayPreferences.ts'
+import { isBoolean, isSmallString, isTransferBuffer, preferLightweightMotion, useCompactLayout, useDisplayPreference, useKeyboardViewport } from './useDisplayPreferences.ts'
+import { defaultWalkFactor, estimateWalk, isWalkFactor, isWalkingSpeedKmh } from './walking.ts'
+import type { BoardingWalkEstimate } from './walking.ts'
 import './App.css'
 
 const emptyTrains: Train[] = []
@@ -81,6 +83,9 @@ export default function App() {
   const location = useDeviceLocation()
   const { locate } = location
   const [nearbyRadius, setNearbyRadius] = useDisplayPreference<number>('nearby-radius', 1000, validRadius)
+  const [walkingSpeed, setWalkingSpeed] = useDisplayPreference('walk-speed', 4.5, isWalkingSpeedKmh)
+  const [walkFactor, setWalkFactor] = useDisplayPreference('walk-factor', defaultWalkFactor, isWalkFactor)
+  const [boardingBuffer, setBoardingBuffer] = useDisplayPreference('multimodal-buffer', 5, isTransferBuffer)
   const busCatalog = useBusCatalog(busEnabled || showBusStops || !!location.fix || !!busStop)
   const boardingStops = useMemo<BoardingStop[]>(() => [
     ...railBoardingStops,
@@ -93,6 +98,11 @@ export default function App() {
   if (shouldRefreshNearby(nearbyFix, location.fix)) setNearbyFix(location.fix)
   const nearby = useMemo(() => nearbyFix ? findNearby(nearbyFix, boardingStops, nearbyRadius) : [],
     [nearbyFix, boardingStops, nearbyRadius])
+  const selectedBusWalk = useMemo<BoardingWalkEstimate | undefined>(() => {
+    const stop = nearby.find(item => item.mode === 'bus' && item.id === busStop)
+    if (!stop || !nearbyFix) return undefined
+    return { ...estimateWalk(stop.meters, nearbyFix.accuracy, walkingSpeed, walkFactor), bufferMinutes: boardingBuffer }
+  }, [boardingBuffer, busStop, nearby, nearbyFix, walkFactor, walkingSpeed])
   const locateDevice = useCallback(() => void locate(true), [locate])
   const locateForPlanner = useCallback(() => void locate(), [locate])
   const closeBusStop = useCallback(() => setBusStop(''), [])
@@ -258,13 +268,15 @@ export default function App() {
               <p className="panel mobile-stops-empty" data-panel="stops">Choose a station above or select a bus stop on the map.</p>}
             {!busEnabled && !showBusStops && busStop && busCatalog.data && <div className="panel" data-panel="stops">
               <Suspense fallback={<p>Loading bus departures…</p>}>
-                <BusStopBoard key={busStop} id={busStop} catalog={busCatalog.data} close={closeBusStop} />
+                <BusStopBoard key={busStop} id={busStop} catalog={busCatalog.data} close={closeBusStop} walk={selectedBusWalk} />
               </Suspense>
             </div>}
             <Suspense fallback={null}>
               <LocationPanel location={location} nearby={nearby} radius={nearbyRadius} setRadius={setNearbyRadius}
                 onBoard={selectNearbyBoard} onCenter={centerNearbyStop} busMissing={busCatalog.failed}
-                railArrivals={snapshot?.arrivals} railVerified={status === 'connected'} />
+                railArrivals={snapshot?.arrivals} railVerified={status === 'connected'}
+                walkingSpeed={walkingSpeed} setWalkingSpeed={setWalkingSpeed} walkFactor={walkFactor}
+                setWalkFactor={setWalkFactor} boardingBuffer={boardingBuffer} setBoardingBuffer={setBoardingBuffer} />
             </Suspense>
             <section className="panel" data-panel="more">
               <h2><Radio size={17} /> MARTA rail feed</h2>
@@ -294,7 +306,8 @@ export default function App() {
                 <BusPanel catalog={busCatalog.data} snapshot={bus?.data} route={busRoute} setRoute={setBusRoute}
                   geometry={busGeometry?.data} stop={busStop} setStop={selectBusStop} failed={!!bus?.failed}
                   catalogFailed={busCatalog.failed} retryCatalog={busCatalog.retry} live={busEnabled}
-                  showStops={showBusStops} stopsRouteOnly={busStopsRouteOnly} setStopsRouteOnly={setBusStopsRouteOnly} />
+                  showStops={showBusStops} stopsRouteOnly={busStopsRouteOnly} setStopsRouteOnly={setBusStopsRouteOnly}
+                  stopWalk={selectedBusWalk} />
                 {busGeometry?.failed && <p role="status">Bus route geometry could not be refreshed.</p>}
               </Suspense>}
             </section>
