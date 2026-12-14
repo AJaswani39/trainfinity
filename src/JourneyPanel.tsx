@@ -108,6 +108,10 @@ function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = t
     promotionReason: promotionReason,
     affectedDestination: stationName(journey.legs.at(-1)!.to.station),
     threateningLeg,
+    latestJourneyStart: promotion.revisedFinalDepart - Math.max(0, walkMs),
+    previousLatestJourneyStart: watched?.latestJourneyStart ?? promotion.revisedFinalDepart - Math.max(0, walkMs),
+    limitingConnection: limiting ? stationName(limiting.station) : 'No downstream transfer',
+    previousDeadlineReason: watched?.promotionReason ?? promotionReason,
   }
   useEffect(() => {
     if (watched?.signature === signature) dispatch(refreshWatchedJourney(watchedJourney))

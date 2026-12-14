@@ -98,6 +98,10 @@ function Journey({ journey, buffer, name, final = false, liveFresh = true, alert
     promotionReason,
     affectedDestination: name(legs.at(-1)!.to),
     threateningLeg: limitingIndex > 0 ? name(legs[limitingIndex].from) : undefined,
+    latestJourneyStart: promotion.revisedFinalDepart - Math.max(0, journey.originWalkMs ?? 0),
+    previousLatestJourneyStart: watched?.latestJourneyStart ?? promotion.revisedFinalDepart - Math.max(0, journey.originWalkMs ?? 0),
+    limitingConnection: limiting ? name(legs[limitingIndex].from) : 'No downstream transfer',
+    previousDeadlineReason: watched?.promotionReason ?? promotionReason,
   }
   useEffect(() => {
     if (watched?.signature === signature) dispatch(refreshWatchedJourney(watchedJourney))

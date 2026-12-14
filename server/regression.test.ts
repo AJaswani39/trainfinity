@@ -11,7 +11,8 @@ import { formatAtlantaDateTime, parseAtlantaDateTime } from '../src/simulation.t
 import type { RailTripIndex } from '../shared/railTrips.ts'
 import type { RailSchedule } from '../src/departures.ts'
 import { atlantaDay } from '../shared/atlantaTime.ts'
-import { assessWatchState, nextWatchedDeparture, ultimatePromotion, watchSignature } from '../src/watchfinity.ts'
+import { assessDeathGate, assessWatchState, formatCountdown, limitingConnection, latestViableJourneyStart,
+  nextWatchedDeparture, ultimatePromotion, watchSignature } from '../src/watchfinity.ts'
 import type { WatchedJourney } from '../src/watchfinity.ts'
 
 const base = Date.parse('2026-12-13T05:00:00Z')
@@ -238,7 +239,10 @@ function watchedFixture(overrides: Partial<WatchedJourney> = {}): WatchedJourney
     liveFresh: true, alertsFresh: true, calculatedAt: at(0),
     originalScheduledDepart: at(30), revisedFinalDepart: at(30),
     departureDeadlineChangeMs: 0, promotionReason: 'No confirmed schedule change',
-    affectedDestination: 'D', ...overrides,
+    affectedDestination: 'D',
+    latestJourneyStart: at(25), previousLatestJourneyStart: at(25),
+    limitingConnection: 'No downstream transfer', previousDeadlineReason: 'No confirmed schedule change',
+    ...overrides,
   }
 }
 
@@ -336,4 +340,52 @@ test('Ultimate Promotion remains unverified through midnight rollover and stale 
   const evidence = journeyEvidence(table, names, at(0), stale)
   assert.equal(evidence.railFresh, false)
   assert.equal(planJourneys(table, 'A', 'D', 5, evidence).journeys.length, 1)
+})
+
+test('Death Gate countdown clamps, formats, and uses configurable thresholds', () => {
+  const journey = watchedFixture({
+    revisedFinalDepart: at(60),
+    latestJourneyStart: at(55),
+  })
+  assert.equal(formatCountdown(-1000), '00:00:00')
+  assert.equal(formatCountdown(59 * 60_000 + 59_000), '00:59:59')
+  assert.equal(latestViableJourneyStart(journey), at(55))
+  assert.equal(assessDeathGate(journey, at(25), true), 'NORMAL')
+  assert.equal(assessDeathGate(journey, at(26), true, { cautionMinutes: 30, idmMinutes: 15, criticalMinutes: 5 }), 'CAUTION')
+  assert.equal(assessDeathGate(journey, at(42), true), 'IDM')
+  assert.equal(assessDeathGate(journey, at(51), true), 'CRITICAL')
+  assert.equal(assessDeathGate(journey, at(56), true), 'DEATH GATE CLOSED')
+  assert.equal(assessDeathGate(journey, at(25), false), 'UNVERIFIED')
+})
+
+test('Death Gate identifies limiting connection and never closes from stale data', () => {
+  const journey = watchedFixture({
+    revisedFinalDepart: at(60),
+    latestJourneyStart: at(55),
+    transfers: [
+      { station: 'B', windowMs: 10 * minuteMs, marginMs: 4 * minuteMs, threatened: false },
+      { station: 'C', windowMs: 8 * minuteMs, marginMs: minuteMs, threatened: true },
+    ],
+  })
+  assert.equal(limitingConnection(journey), 'C')
+  assert.equal(assessDeathGate(journey, at(56), true), 'DEATH GATE CLOSED')
+  assert.equal(assessDeathGate({ ...journey, liveFresh: false }, at(56), true), 'UNVERIFIED')
+  assert.equal(assessDeathGate({ ...journey, feasible: false }, at(56), true), 'DEATH GATE CLOSED')
+})
+
+test('Death Gate reversal restores an earlier or later deadline when service is reinstated', () => {
+  const before = watchedFixture({
+    revisedFinalDepart: at(40),
+    latestJourneyStart: at(35),
+  })
+  const reinstated = watchedFixture({
+    revisedFinalDepart: at(60),
+    latestJourneyStart: at(55),
+    previousLatestJourneyStart: at(35),
+    promotionReason: 'Final departure reinstated',
+    previousDeadlineReason: 'Confirmed cancellation',
+  })
+  assert.ok(reinstated.latestJourneyStart > before.latestJourneyStart)
+  assert.equal(reinstated.previousLatestJourneyStart, at(35))
+  assert.match(reinstated.previousDeadlineReason, /cancellation/)
 })

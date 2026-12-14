@@ -41,6 +41,57 @@ export interface WatchedJourney {
   promotionReason: string
   affectedDestination: string
   threateningLeg?: string
+  latestJourneyStart: number
+  previousLatestJourneyStart: number
+  limitingConnection: string
+  previousDeadlineReason: string
+}
+
+export interface DeathGateThresholds {
+  cautionMinutes: number
+  idmMinutes: number
+  criticalMinutes: number
+}
+
+export const defaultDeathGateThresholds: DeathGateThresholds = {
+  cautionMinutes: 30,
+  idmMinutes: 15,
+  criticalMinutes: 5,
+}
+
+export type DeathGateCountdownState =
+  | 'NORMAL' | 'CAUTION' | 'IDM' | 'CRITICAL'
+  | 'DEATH GATE CLOSED' | 'UNVERIFIED'
+
+export function formatCountdown(milliseconds: number) {
+  const seconds = Math.max(0, Math.ceil(milliseconds / 1000))
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const remainingSeconds = seconds % 60
+  return [hours, minutes, remainingSeconds].map(value => String(value).padStart(2, '0')).join(':')
+}
+
+export function latestViableJourneyStart(journey: WatchedJourney) {
+  return journey.revisedFinalDepart - Math.max(0, journey.originWalkMs)
+}
+
+export function limitingConnection(journey: WatchedJourney) {
+  if (!journey.transfers.length) return 'No downstream transfer'
+  return journey.transfers.slice().sort((a, b) => a.marginMs - b.marginMs)[0].station
+}
+
+export function assessDeathGate(journey: WatchedJourney, now: number,
+  connected: boolean, thresholds: DeathGateThresholds = defaultDeathGateThresholds,
+  simulation = false): DeathGateCountdownState {
+  if (simulation || !connected || !journey.liveFresh || !journey.alertsFresh) return 'UNVERIFIED'
+  if (!journey.feasible) return 'DEATH GATE CLOSED'
+  const remainingMs = latestViableJourneyStart(journey) - now
+  if (remainingMs <= 0) return 'DEATH GATE CLOSED'
+  const remainingMinutes = remainingMs / 60_000
+  if (remainingMinutes < thresholds.criticalMinutes) return 'CRITICAL'
+  if (remainingMinutes < thresholds.idmMinutes) return 'IDM'
+  if (remainingMinutes < thresholds.cautionMinutes) return 'CAUTION'
+  return 'NORMAL'
 }
 
 export function watchSignature(mode: WatchedJourney['mode'], legs: readonly WatchedLeg[]) {
@@ -92,7 +143,6 @@ export function assessWatchState(journey: WatchedJourney, now: number,
   if (simulation) return 'UNVERIFIED'
   if (!connected) return 'UNVERIFIED'
   if (!journey.feasible) return journey.cosmicSilence ? 'COSMIC SILENCE' : 'STRANDFINITY'
-  if (journey.revisedFinalDepart <= now) return 'STRANDFINITY'
   if (!journey.liveFresh || !journey.alertsFresh) return 'UNVERIFIED'
   if (journey.transfers.some(transfer => transfer.threatened || transfer.marginMs <= 2 * 60_000)) return 'IDM'
   const next = nextWatchedDeparture(journey, now)

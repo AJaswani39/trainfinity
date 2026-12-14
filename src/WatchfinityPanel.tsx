@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { assessWatchState, nextWatchedDeparture } from './watchfinity.ts'
+import { assessDeathGate, assessWatchState, formatCountdown, latestViableJourneyStart,
+  nextWatchedDeparture } from './watchfinity.ts'
 import { stopWatching, useAppDispatch, useWatchedJourney } from './store.ts'
 import { getSimulationNow, useSimulationClock } from './simulation.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
@@ -27,6 +28,12 @@ export function WatchfinityPanel() {
   const state = assessWatchState(journey, now, connected, simulation.enabled)
   const next = nextWatchedDeparture(journey, now)
   const walkingDeadline = journey.depart - journey.originWalkMs
+  const latestStart = latestViableJourneyStart(journey)
+  const countdownState = assessDeathGate(journey, now, connected, undefined, simulation.enabled)
+  const countdownRemaining = countdownState === 'UNVERIFIED' || countdownState === 'DEATH GATE CLOSED'
+    ? 0 : latestStart - now
+  const previousDeadlineText = journey.previousLatestJourneyStart
+    ? time.format(journey.previousLatestJourneyStart) : 'No previous deadline'
   const freshness = journey.liveFresh && journey.alertsFresh
     ? 'Live and alert data fresh'
     : !journey.liveFresh && !journey.alertsFresh
@@ -38,8 +45,18 @@ export function WatchfinityPanel() {
       <button type="button" className="board-button" onClick={() => dispatch(stopWatching())}>Stop watching</button>
     </div>
     <strong className={'watch-state watch-' + state.toLowerCase().replaceAll(' ', '-')}>{state}</strong>
+    <div className="death-gate-countdown">
+      <strong>{countdownState}</strong>
+      <span className="journey-countdown">{formatCountdown(countdownRemaining)}</span>
+    </div>
     <p>{journey.origin} → {journey.destination}</p>
     <dl>
+      <dt>Latest viable journey start</dt>
+      <dd>{time.format(latestStart)}</dd>
+      <dt>Previous deadline</dt>
+      <dd>{previousDeadlineText}</dd>
+      <dt>Limiting connection</dt>
+      <dd>{journey.limitingConnection}</dd>
       <dt>Original final scheduled departure</dt>
       <dd>{time.format(journey.originalScheduledDepart)}</dd>
       <dt>Revised final viable departure</dt>

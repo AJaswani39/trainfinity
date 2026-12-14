@@ -55,7 +55,14 @@ const watch = createSlice({
   reducers: {
     watchJourney(_state, action: { payload: WatchedJourney }) { return action.payload },
     refreshWatchedJourney(state, action: { payload: WatchedJourney }) {
-      return state?.signature === action.payload.signature ? action.payload : state
+      if (state?.signature !== action.payload.signature) return state
+      return {
+        ...action.payload,
+        previousLatestJourneyStart: state.latestJourneyStart !== action.payload.latestJourneyStart
+          ? state.latestJourneyStart : action.payload.previousLatestJourneyStart,
+        previousDeadlineReason: state.promotionReason !== action.payload.promotionReason
+          ? state.promotionReason : action.payload.previousDeadlineReason,
+      }
     },
     stopWatching() { return null },
   },
