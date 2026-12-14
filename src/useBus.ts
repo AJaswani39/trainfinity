@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { BusCatalog } from '../shared/bus.ts'
 import busCatalogUrl from './data/martaBusCatalog.json?url'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
@@ -12,6 +12,48 @@ async function read<T>(path: string, signal: AbortSignal, cache?: RequestCache) 
 }
 
 let catalogRequest: Promise<BusCatalog> | undefined
+
+function shallowEqualRecord(first: object, second: object): boolean {
+  const firstRecord = first as Record<string, unknown>
+  const secondRecord = second as Record<string, unknown>
+  const keys = Object.keys(firstRecord)
+  return keys.length === Object.keys(secondRecord).length
+    && keys.every(key => firstRecord[key] === secondRecord[key])
+}
+
+function shareById<T extends { id: string }>(previous: T[] | undefined, next: T[]): T[] {
+  if (!previous?.length) return next
+  const byId = new Map(previous.map(item => [item.id, item]))
+  const shared = next.map(item => {
+    const existing = byId.get(item.id)
+    return existing && shallowEqualRecord(existing, item) ? existing : item
+  })
+  return shared.length === previous.length && shared.every((item, index) => item === previous[index])
+    ? previous : shared
+}
+
+export function shareBusSnapshot<T>(previous: T | undefined, next: T): T {
+  if (!previous || typeof previous !== 'object' || typeof next !== 'object') return next
+  const previousRecord = previous as Record<string, unknown>
+  const nextRecord = next as Record<string, unknown>
+  if (Object.keys(previousRecord).length !== Object.keys(nextRecord).length) return next
+  let changed = false
+  const shared: Record<string, unknown> = {}
+  for (const key of Object.keys(nextRecord)) {
+    const previousValue = previousRecord[key]
+    const nextValue = nextRecord[key]
+    if ((key === 'vehicles' || key === 'alerts') && Array.isArray(previousValue) && Array.isArray(nextValue)) {
+      shared[key] = shareById(previousValue as { id: string }[], nextValue as { id: string }[])
+    } else if (previousValue && nextValue && typeof previousValue === 'object' && typeof nextValue === 'object'
+      && !Array.isArray(previousValue) && !Array.isArray(nextValue) && shallowEqualRecord(previousValue, nextValue)) {
+      shared[key] = previousValue
+    } else {
+      shared[key] = nextValue
+    }
+    if (shared[key] !== previousValue) changed = true
+  }
+  return changed ? shared as T : previous
+}
 
 export function useBusCatalog(enabled: boolean) {
   const [data, setData] = useState<BusCatalog>()
@@ -29,7 +71,8 @@ export function useBusCatalog(enabled: boolean) {
     }, () => { if (active) setFailed(true) })
     return () => { active = false }
   }, [enabled, attempt])
-  return { data, failed, retry: () => setAttempt(value => value + 1) }
+  const retry = useCallback(() => setAttempt(value => value + 1), [])
+  return { data, failed, retry }
 }
 
 export function useBusResource<T>(path: string | null, interval?: number, failureBaseMs?: number) {
@@ -50,7 +93,10 @@ export function useBusResource<T>(path: string | null, interval?: number, failur
             path, data: previous?.path === path ? previous.data : undefined, failed: true, epoch: epochRef.current,
           }))
         } else {
-          setResult({ path, data: data as T, failed: false, epoch: epochRef.current })
+          setResult(previous => ({
+            path, failed: false, epoch: epochRef.current,
+            data: shareBusSnapshot(previous?.path === path ? previous.data : undefined, data as T),
+          }))
         }
       },
     })

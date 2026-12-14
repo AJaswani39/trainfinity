@@ -4,6 +4,7 @@ import { useBusResource } from './useBus.ts'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import { classifyDeparture, reachabilityClassNames } from './walking.ts'
 import type { BoardingWalkEstimate } from './walking.ts'
+import { memo, useMemo } from 'react'
 import { useSimulationClock } from './simulation.ts'
 import { useNowTick } from './useNow.ts'
 import { useDisruptions } from './store.ts'
@@ -58,7 +59,7 @@ export function StopBoard({ id, catalog, close, walk }: { id: string; catalog: B
   </section>
 }
 
-export default function BusPanel({ catalog, snapshot, route, setRoute, geometry, stop, setStop, failed, catalogFailed, retryCatalog,
+export default memo(function BusPanel({ catalog, snapshot, route, setRoute, geometry, stop, setStop, failed, catalogFailed, retryCatalog,
   live, showStops, stopsRouteOnly, setStopsRouteOnly, stopWalk }: {
   catalog?: BusCatalog; snapshot?: BusSnapshot; route: string; setRoute: (id: string) => void;
   geometry?: BusGeometry; stop: string; setStop: (id: string) => void; failed: boolean;
@@ -69,12 +70,13 @@ export default function BusPanel({ catalog, snapshot, route, setRoute, geometry,
   const [search, setSearch] = useDisplayPreference('bus-search', '', isSmallString)
   const now = useNowTick(30_000)
   const query = search.trim().toLowerCase()
-  const routes = Object.entries(catalog?.routes ?? {}).sort((a, b) => routesCollator.compare(a[1][0], b[1][0]))
-  const available = routes.filter(([id, [number, name]]) => id === route ||
-    !query || number.toLowerCase().includes(query) || name.toLowerCase().includes(query))
+  const routes = useMemo(() => Object.entries(catalog?.routes ?? {}).sort((a, b) => routesCollator.compare(a[1][0], b[1][0])), [catalog])
+  const available = useMemo(() => routes.filter(([id, [number, name]]) => id === route ||
+    !query || number.toLowerCase().includes(query) || name.toLowerCase().includes(query)), [routes, route, query])
   const mapBuses = snapshot?.vehicles.filter(vehicle => !route || vehicle.routeId === route).length
-  const notices = snapshot?.alerts.filter(alert => (!route || !alert.routes.length || alert.routes.includes(route))
-    && (alert.endsAt ?? Infinity) > now) ?? []
+  const notices = useMemo(() => snapshot?.alerts.filter(alert => (!route || !alert.routes.length || alert.routes.includes(route))
+    && (alert.endsAt ?? Infinity) > now) ?? [], [snapshot, route, now])
+  const geometryStops = useMemo(() => geometry && catalog ? [...geometry.stops].sort((a, b) => (catalog.stops[a]?.[0] ?? '').localeCompare(catalog.stops[b]?.[0] ?? '')) : [], [geometry, catalog])
   return <div className="bus-panel">
     <div className="bus-panel-controls">
     {live && <p role="status">
@@ -94,7 +96,7 @@ export default function BusPanel({ catalog, snapshot, route, setRoute, geometry,
         {stopsRouteOnly && !route && <p>Select a bus route to limit stops to that route.</p>}
       </>}
       {route && geometry && catalog && <label>Bus stop on route<select value={stop} onChange={event => setStop(event.target.value)}>
-        <option value="">Choose a stop</option>{[...geometry.stops].sort((a, b) => (catalog.stops[a]?.[0] ?? '').localeCompare(catalog.stops[b]?.[0] ?? ''))
+        <option value="">Choose a stop</option>{geometryStops
           .map(id => <option key={id} value={id}>{catalog.stops[id]?.[0] ?? id}</option>)}
       </select></label>}
     </div>
@@ -110,4 +112,4 @@ export default function BusPanel({ catalog, snapshot, route, setRoute, geometry,
     </div>
     {stop && catalog && <StopBoard key={stop} id={stop} catalog={catalog} close={() => setStop('')} walk={stopWalk} />}
   </div>
-}
+})

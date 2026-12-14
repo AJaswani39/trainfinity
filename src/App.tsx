@@ -3,7 +3,7 @@ import { AlertTriangle, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-reac
 import { alertStatus } from '../shared/alerts.ts'
 import { AlertsPanel } from './AlertsPanel.tsx'
 import { useServiceAlerts } from './useServiceAlerts.ts'
-import { refreshRail, useAppDispatch, useDisruptions, useRail } from './store.ts'
+import { refreshRail, useAppDispatch, useDisruptions, useRailEpoch, useRailFailed, useRailPending, useRailPollSeconds, useRailSnapshot } from './store.ts'
 import { TrainMotion } from './trainMotion.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import type { RailLine } from './railNetwork.ts'
@@ -26,6 +26,7 @@ import { defaultWalkFactor, estimateWalk, isWalkFactor, isWalkingSpeedKmh } from
 import type { BoardingWalkEstimate } from './walking.ts'
 import './App.css'
 import { useSimulationClock } from './simulation.ts'
+import RenderProfiler from './RenderProfiler.tsx'
 import { WatchfinityPanel } from './WatchfinityPanel.tsx'
 declare const __SIMULATION_AVAILABLE__: boolean
 
@@ -53,10 +54,21 @@ const atlantaTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
 })
 
+function RailRefreshButton({ disabled, onRefresh }: { disabled: boolean; onRefresh: () => void }) {
+  const pending = useRailPending()
+  return <button className="refresh" aria-label={pending ? 'Refreshing rail feed' : 'Refresh rail feed'}
+    disabled={pending || disabled} onClick={() => void onRefresh()}>
+    <RefreshCw size={16} className={pending ? 'spinning' : ''} /> <span>{pending ? 'Refreshing' : 'Refresh'}</span>
+  </button>
+}
+
 export default function App() {
   const simulation = useSimulationClock()
   const dispatch = useAppDispatch()
-  const { snapshot, pending, failed: railFailed, pollSeconds, epoch: railEpoch } = useRail()
+  const snapshot = useRailSnapshot()
+  const railFailed = useRailFailed()
+  const pollSeconds = useRailPollSeconds()
+  const railEpoch = useRailEpoch()
   const connection = useConnectivity()
   const disruptions = useDisruptions()
   const offline = connection.status === 'offline' || disruptions.backendOffline
@@ -172,6 +184,14 @@ export default function App() {
   const selectTrain = useCallback((id: string, opened: boolean) => {
     setSelectedId(current => opened ? id : current === id ? null : current)
   }, [])
+  const closeBoard = useCallback(() => setStationId(null), [])
+  const locateBoard = useCallback((id: string) => {
+    setLocateRequest({ id })
+    if (compact) closeSheet()
+  }, [compact, closeSheet])
+  const plannerLocation = useMemo(() => ({
+    nearby, locate: locateForPlanner, locating: location.busy, hasFix: !!location.fix, message: location.message,
+  }), [nearby, locateForPlanner, location.busy, location.fix, location.message])
 
   function toggleLine(line: RailLine) {
     setLines(current => current.includes(line) ? current.filter(item => item !== line) : [...current, line])
@@ -247,14 +267,11 @@ export default function App() {
             <h1>Mapfinity</h1>
             <p>Track MARTA rail and buses across Atlanta.</p>
           </div>
-          <button className="refresh" aria-label={pending ? 'Refreshing rail feed' : 'Refresh rail feed'}
-            disabled={pending || disconnected || simulation.enabled} onClick={() => void refreshRailNow()}>
-            <RefreshCw size={16} className={pending ? 'spinning' : ''} /> <span>{pending ? 'Refreshing' : 'Refresh'}</span>
-          </button>
+          <RailRefreshButton disabled={disconnected || simulation.enabled} onRefresh={refreshRailNow} />
         </div>
         <div className="dashboard">
           <Suspense fallback={<section className="map-panel map-loading" aria-label="Loading transit map" />}>
-          <TransitMap trains={trains} motion={motion} smooth={smooth} connected={status === 'connected'} offline={offline}
+          <RenderProfiler id="map"><TransitMap trains={trains} motion={motion} smooth={smooth} connected={status === 'connected'} offline={offline}
             visible={visibleLines} showStations={showStations} showLabels={showLabels} selectedLine={selectedLine}
             overlay={showAlertOverlay ? activeAlerts : undefined} path={trainPath} busEnabled={busEnabled} busCatalog={busCatalog.data}
             showBusStops={showBusStops} busStopsRouteOnly={busStopsRouteOnly}
@@ -263,10 +280,10 @@ export default function App() {
             onStationSelect={selectStation} onBusStopSelect={selectBusStop}
             onLocated={finishLocate} onTrainSelect={selectTrain} onHistory={showTrainHistory} onClosePath={closeTrainPath}
             location={location.fix} positionFocus={location.focus} following={location.following} privateMap={location.privateMap}
-            locating={location.busy} locationNotice={location.message} onLocateDevice={locateDevice} />
+            locating={location.busy} locationNotice={location.message} onLocateDevice={locateDevice} /></RenderProfiler>
           </Suspense>
           <MobileDock view={mobileView} onSelect={selectView} />
-          <WatchfinityPanel />
+          <RenderProfiler id="watch"><WatchfinityPanel /></RenderProfiler>
           <aside id="transit-sheet" className="transit-sheet" data-view={mobileView} data-expanded={sheetExpanded}
             data-stop-mode={stopMode} aria-label={compact ? undefined : 'Transit feed details'}
             aria-labelledby={compact ? 'transit-sheet-title' : undefined}>
@@ -282,8 +299,8 @@ export default function App() {
               </select>
             </label>
             {station && <div className="sheet-group rail-board-group" data-panel="stops"><Suspense fallback={<p className="panel">Loading departures…</p>}>
-              <DepartureBoard key={station.id} station={station} snapshot={simulation.enabled ? null : snapshot} failed={simulation.enabled ? true : failed} alerts={simulation.enabled ? undefined : alerts}
-                onClose={() => setStationId(null)} onLocate={id => { setLocateRequest({ id }); if (compact) closeSheet() }} onPath={showRun} />
+              <RenderProfiler id="departures"><DepartureBoard key={station.id} station={station} snapshot={simulation.enabled ? null : snapshot} failed={simulation.enabled ? true : failed} alerts={simulation.enabled ? undefined : alerts}
+                onClose={closeBoard} onLocate={locateBoard} onPath={showRun} /></RenderProfiler>
             </Suspense></div>}
             {!(stopMode === 'bus' ? busStop : station) &&
               <p className="panel mobile-stops-empty" data-panel="stops">Choose a station above or select a bus stop on the map.</p>}
@@ -293,11 +310,11 @@ export default function App() {
               </Suspense>
             </div>}
             <Suspense fallback={null}>
-              <LocationPanel location={location} nearby={nearby} radius={nearbyRadius} setRadius={setNearbyRadius}
+              <RenderProfiler id="location"><LocationPanel location={location} nearby={nearby} radius={nearbyRadius} setRadius={setNearbyRadius}
                 onBoard={selectNearbyBoard} onCenter={centerNearbyStop} busMissing={busCatalog.failed}
                 railArrivals={snapshot?.arrivals} railVerified={status === 'connected'}
                 walkingSpeed={walkingSpeed} setWalkingSpeed={setWalkingSpeed} walkFactor={walkFactor}
-                setWalkFactor={setWalkFactor} boardingBuffer={boardingBuffer} setBoardingBuffer={setBoardingBuffer} />
+                setWalkFactor={setWalkFactor} boardingBuffer={boardingBuffer} setBoardingBuffer={setBoardingBuffer} /></RenderProfiler>
             </Suspense>
             <section className="panel" data-panel="more">
               <h2><Radio size={17} /> MARTA rail feed</h2>
@@ -324,11 +341,11 @@ export default function App() {
                 onChange={event => setShowBusStops(event.target.checked)} /> Show bus stops</label>
               </div>
               {(busEnabled || showBusStops) && <Suspense fallback={<p>Loading Busfinity…</p>}>
-                <BusPanel catalog={busCatalog.data} snapshot={bus?.data} route={busRoute} setRoute={setBusRoute}
+                <RenderProfiler id="bus"><BusPanel catalog={busCatalog.data} snapshot={bus?.data} route={busRoute} setRoute={setBusRoute}
                   geometry={busGeometry?.data} stop={busStop} setStop={selectBusStop} failed={!!bus?.failed}
                   catalogFailed={busCatalog.failed} retryCatalog={busCatalog.retry} live={busEnabled && !simulation.enabled}
                   showStops={showBusStops} stopsRouteOnly={busStopsRouteOnly} setStopsRouteOnly={setBusStopsRouteOnly}
-                  stopWalk={selectedBusWalk} />
+                  stopWalk={selectedBusWalk} /></RenderProfiler>
                 {busGeometry?.failed && <p role="status">Bus route geometry could not be refreshed.</p>}
               </Suspense>}
             </section>
@@ -336,11 +353,11 @@ export default function App() {
               onToggle={event => setJourneyOpen(event.currentTarget.open)}>
               <summary>LastTrainfinity</summary>
               {journeyOpen && <Suspense fallback={<p>Loading journey planner…</p>}>
-                <JourneyPanel rail={simulation.enabled || failed ? undefined : snapshot ?? undefined} alerts={simulation.enabled ? undefined : alerts}
-                  location={{ nearby, locate: locateForPlanner, locating: location.busy, hasFix: !!location.fix, message: location.message }} />
+                <RenderProfiler id="journeys"><JourneyPanel rail={simulation.enabled || failed ? undefined : snapshot ?? undefined} alerts={simulation.enabled ? undefined : alerts}
+                  location={plannerLocation} /></RenderProfiler>
               </Suspense>}
             </details>
-            <div className="sheet-group" data-panel="more"><AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} /></div>
+            <div className="sheet-group" data-panel="more"><RenderProfiler id="alerts"><AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} /></RenderProfiler></div>
             {DevelopmentSimulationClock && <details className="panel history-section simulation-section" data-panel="more">
               <summary>Development simulator</summary>
               <Suspense fallback={<p>Loading simulator settings…</p>}><DevelopmentSimulationClock /></Suspense>

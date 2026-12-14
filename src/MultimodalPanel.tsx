@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import type { MultimodalResult, TransitJourney, TransitLeg } from '../shared/bus.ts'
 import { railStations } from './railNetwork.ts'
@@ -54,12 +54,18 @@ function StopSearch({ label, value, options, onSelect }: {
   </div>
 }
 
-function Journey({ journey, buffer, name, final = false, liveFresh = true, alertsFresh = true,
+function WaitingTime({ depart, walkMs }: { depart: number; walkMs: number }) {
+  const now = useNowTick(1_000)
+  return <>{minutes(Math.max(0, depart - walkMs - now))}</>
+}
+
+const Journey = memo(function Journey({ journey, buffer, stopNames, final = false, liveFresh = true, alertsFresh = true,
   originalScheduledDepart = journey.depart, revisedFinalDepart = journey.depart, promotionReason = 'No confirmed schedule change' }: {
-  journey: TransitJourney; buffer: number; name: (id: string) => string; final?: boolean
+  journey: TransitJourney; buffer: number; stopNames: ReadonlyMap<string, string>; final?: boolean
   liveFresh?: boolean; alertsFresh?: boolean
   originalScheduledDepart?: number; revisedFinalDepart?: number; promotionReason?: string
 }) {
+  const name = (id: string) => stopNames.get(id) ?? id
   const dispatch = useAppDispatch()
   const watched = useWatchedJourney()
   const legs = journey.legs
@@ -79,7 +85,6 @@ function Journey({ journey, buffer, name, final = false, liveFresh = true, alert
   const limitingIndex = margins.findIndex(item => item === limiting)
   const promotion = ultimatePromotion(originalScheduledDepart, revisedFinalDepart, getSimulationNow(),
     name(legs.at(-1)!.to))
-  const waitingMs = Math.max(0, legs[0].depart - (journey.originWalkMs ?? 0) - getSimulationNow())
   const transitMs = legs.reduce((total, leg) => total + leg.arrive - leg.depart, 0)
   const watchedLegs: WatchedLeg[] = legs.map(leg => ({
     tripKey: leg.tripKey, mode: leg.mode, route: leg.route,
@@ -126,7 +131,7 @@ function Journey({ journey, buffer, name, final = false, liveFresh = true, alert
     <ul className="journey-breakdown">
       {journey.originWalkMs !== undefined && <li>Estimated walk to {name(journey.origin!)}: {minutes(journey.originWalkMs)} min.</li>}
       <li>Initial departure: <time>{time.format(journey.depart)}</time></li>
-      <li>Estimated waiting time: {minutes(waitingMs)} min.</li>
+      <li>Estimated waiting time: <WaitingTime depart={legs[0].depart} walkMs={journey.originWalkMs ?? 0} /> min.</li>
       <li>Transit travel time: {minutes(transitMs)} min.</li>
       <li>Required transfers: {Math.max(0, legs.length - 1)}</li>
       <li>Transfer safety margins: {margins.filter(Boolean).map(item => minutes(item!.margin)).join(', ') || 'None'}</li>
@@ -148,7 +153,7 @@ function Journey({ journey, buffer, name, final = false, liveFresh = true, alert
       </li>)}</ol>
     </details>
   </article>
-}
+})
 
 export default function MultimodalPanel({ location }: { location: PlannerLocation }) {
   const dispatch = useAppDispatch()
@@ -335,14 +340,14 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
           : <p>{boarding.choice ? 'Time to start the estimated walk' : 'Time until destination Cosmic Silence'}{' '}
             <span className="journey-countdown">{countdown}</span></p>}
         {finalBus && <p><strong>Last bus on the final journey:</strong> {service(finalBus)} from {name(finalBus.from)} at {time.format(finalBus.depart)}.</p>}
-        <Journey journey={final} buffer={buffer} name={name} final
+        <Journey journey={final} buffer={buffer} stopNames={names} final
           liveFresh={liveFresh} alertsFresh={alertsFresh}
           originalScheduledDepart={plan.data.originalScheduledDepart || final.depart}
           revisedFinalDepart={plan.data.revisedFinalDepart || final.depart}
           promotionReason={plan.data.promotionReason} />
         {remaining.length > 1 && <details><summary>Alternative journeys ({remaining.length - 1})</summary>
           {remaining.slice(0, -1).slice(-limit).map(journey =>
-            <Journey key={journey.legs[0].tripKey} journey={journey} buffer={buffer} name={name}
+            <Journey key={journey.legs[0].tripKey} journey={journey} buffer={buffer} stopNames={names}
               liveFresh={liveFresh} alertsFresh={alertsFresh} />)}
           {remaining.length - 1 > limit && <button type="button" onClick={() => setLimit(value => value + 5)}>More alternatives</button>}
         </details>}

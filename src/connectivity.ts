@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import { androidBuild, apiTransportErrorEvent, backendChangeEvent, fetchApi, getBackend } from './transitApi.ts'
 
 type Status = 'checking' | 'connected' | 'offline' | 'backend-unavailable' | 'backend-unconfigured' | 'paused'
@@ -109,3 +109,8 @@ export function subscribeConnectivity(listener: () => void) {
 }
 
 export const useConnectivity = () => useSyncExternalStore(subscribeConnectivity, connectionSnapshot)
+
+export function useConnectivityStatus(): Status {
+  const getStatus = useCallback(() => connectionSnapshot().status, [])
+  return useSyncExternalStore(subscribeConnectivity, getStatus, getStatus)
+}

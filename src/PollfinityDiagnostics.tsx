@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { getPollDiagnosticsSnapshot, refreshPollDiagnostics, subscribePollDiagnostics } from './pollfinity.ts'
+import { getRenderDiagnostics, refreshRenderDiagnostics, subscribeRenderDiagnostics } from './renderDiagnostics.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
@@ -7,8 +8,9 @@ const clock = new Intl.DateTimeFormat('en-US', {
 
 export default function PollfinityDiagnostics() {
   const diagnostics = useSyncExternalStore(subscribePollDiagnostics, getPollDiagnosticsSnapshot)
+  const renders = useSyncExternalStore(subscribeRenderDiagnostics, getRenderDiagnostics)
   useEffect(() => {
-    const timer = window.setInterval(refreshPollDiagnostics, 5_000)
+    const timer = window.setInterval(() => { refreshPollDiagnostics(); refreshRenderDiagnostics() }, 5_000)
     return () => window.clearInterval(timer)
   }, [])
   return (
@@ -32,6 +34,16 @@ export default function PollfinityDiagnostics() {
       {!!diagnostics.entries.length && <ul className="pollfinity-entries">{diagnostics.entries.map(entry => (
         <li key={entry.key}>{entry.key} · {entry.inFlight ? 'in flight' : entry.timerActive ? 'scheduled' : 'idle'}
           {entry.failures ? ' · ' + entry.failures + ' consecutive failures' : ''}</li>
+      ))}</ul>}
+      <h3>Renderfinity diagnostics</h3>
+      {!!renders.sections.length && <ul className="pollfinity-entries">{renders.sections.map(section => (
+        <li key={section.id}>{section.id} · {section.renders} renders · {section.totalMs} ms total · {section.maxMs} ms max</li>
+      ))}</ul>}
+      {!!renders.calculations.length && <ul className="pollfinity-entries">{renders.calculations.map(item => (
+        <li key={item.name}>{item.name} · {item.count} calculations</li>
+      ))}</ul>}
+      {!!renders.selectors.length && <ul className="pollfinity-entries">{renders.selectors.map(item => (
+        <li key={item.name}>{item.name} · {item.recomputations} recomputations</li>
       ))}</ul>}
     </section>
   )

@@ -94,8 +94,10 @@ export function materializeJourneys(index: RailTripIndex, schedule: RailSchedule
   return timetable
 }
 
+export type RailEvidenceInput = Pick<RailSnapshot, 'status' | 'lastSuccessfulRefresh' | 'arrivals'>
+
 export function journeyEvidence(timetable: JourneyTimetable, stations: ReadonlyMap<string, string>, at: number,
-  rail?: RailSnapshot, alerts?: AlertSnapshot): JourneyEvidence {
+  rail?: RailEvidenceInput, alerts?: AlertSnapshot): JourneyEvidence {
   const railFresh = rail?.status === 'connected' && Math.abs(at - Date.parse(rail.lastSuccessfulRefresh)) <= freshnessMs
   const alertsFresh = !!alerts && alertSources.every(source => alerts.sources[source].fresh &&
     alerts.sources[source].refreshedAt !== null && at - alerts.sources[source].refreshedAt! <= 5 * minuteMs)

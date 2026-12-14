@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { alertSources, alertStatus } from '../shared/alerts.ts'
@@ -16,6 +16,7 @@ const categories: Record<AlertCategory, string> = {
   disruption: 'General disruptions',
 }
 const severityLabels = { severe: 'Severe', warning: 'Warning', info: 'Information' }
+const severityRank = { severe: 0, warning: 1, info: 2 }
 
 function DateText({ value }: { value: number }) {
   return <time dateTime={new Date(value).toISOString()}>{format.format(value)}</time>
@@ -56,18 +57,23 @@ export const AlertsPanel = memo(function AlertsPanel({ snapshot, unavailable, no
     typeof value === 'string' && (value === '' || Object.hasOwn(categories, value)))
   const [status, setStatus] = useDisplayPreference('alert-status', 'active',
     (value): value is 'active' | 'upcoming' | 'expired' => value === 'active' || value === 'upcoming' || value === 'expired')
-  const visible = (snapshot?.alerts ?? []).filter(alert => (!category || alert.category === category)
-    && alertStatus(alert, now) === status)
-  const groups = new Map<string, RailAlert[]>()
-  for (const alert of visible.sort((a, b) => Object.keys(severityLabels).indexOf(a.severity) - Object.keys(severityLabels).indexOf(b.severity))) {
-    const key = severityLabels[alert.severity] + ' · ' + (alert.lines.join(' / ') || 'Rail network')
-    const group = groups.get(key) ?? []
-    group.push(alert)
-    groups.set(key, group)
-  }
-  const failed = snapshot ? alertSources.filter(source => !snapshot.sources[source].fresh) : []
-  const upcoming = (snapshot?.alerts ?? []).filter(alert => alertStatus(alert, now) === 'upcoming').length
-  const conflicts = (snapshot?.conflicts ?? []).filter(conflict => visible.some(alert => alert.id === conflict.alertId))
+  const { groups, failed, upcoming, conflicts } = useMemo(() => {
+    const alerts = snapshot?.alerts ?? []
+    const visible = alerts.filter(alert => (!category || alert.category === category)
+      && alertStatus(alert, now) === status)
+    const groups = new Map<string, RailAlert[]>()
+    for (const alert of [...visible].sort((a, b) => severityRank[a.severity] - severityRank[b.severity])) {
+      const key = severityLabels[alert.severity] + ' · ' + (alert.lines.join(' / ') || 'Rail network')
+      const group = groups.get(key) ?? []
+      group.push(alert)
+      groups.set(key, group)
+    }
+    const failedSources = snapshot ? alertSources.filter(source => !snapshot.sources[source].fresh) : []
+    const upcomingCount = alerts.filter(alert => alertStatus(alert, now) === 'upcoming').length
+    const visibleIds = new Set(visible.map(alert => alert.id))
+    const visibleConflicts = (snapshot?.conflicts ?? []).filter(conflict => visibleIds.has(conflict.alertId))
+    return { groups, failed: failedSources, upcoming: upcomingCount, conflicts: visibleConflicts }
+  }, [snapshot, category, status, now])
 
   return (
     <section className="panel alerts-panel" aria-label="Keenchhfinity">

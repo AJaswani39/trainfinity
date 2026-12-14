@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react'
 import { Crosshair, X } from 'lucide-react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { directionNames, stationKey } from '../shared/stationNames.ts'
@@ -44,7 +44,7 @@ interface BoardProps {
   onPath: (runId: number) => void
 }
 
-export default function DepartureBoard({ station, snapshot, failed, alerts, onClose, onLocate, onPath }: BoardProps) {
+export default memo(function DepartureBoard({ station, snapshot, failed, alerts, onClose, onLocate, onPath }: BoardProps) {
   useSimulationClock()
   const [schedule, setSchedule] = useState<RailSchedule | null>(null)
   const [scheduleFailed, setScheduleFailed] = useState(false)
@@ -166,4 +166,4 @@ export default function DepartureBoard({ station, snapshot, failed, alerts, onCl
       </div>
     </section>
   )
-}
+})

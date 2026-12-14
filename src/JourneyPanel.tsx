@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { ArrowLeftRight } from 'lucide-react'
 import { warnsAt } from '../shared/alerts.ts'
 import type { AlertSnapshot } from '../shared/alerts.ts'
@@ -30,9 +30,11 @@ import { updateRescue } from './store.ts'
 import type { RescueAlternative } from './rescuefinity.ts'
 import { rankRescueAlternatives, rescueState } from './rescuefinity.ts'
 import { useDisruptions } from './store.ts'
+import { recordCalculation } from './renderDiagnostics.ts'
 
 const stations = new Map(railStations.map(station => [station.id, station.name]))
 const stationOptions = [...railStations].sort((a, b) => a.name.localeCompare(b.name))
+const selectOptions = stationOptions.map(station => <option key={station.id} value={station.id}>{station.name}</option>)
 const stationName = (id: string) => stations.get(id) ?? id
 const labels: Record<TimeBasis, string> = { scheduled: 'Scheduled', prediction: 'Prediction', 'delay estimate': 'Delay carried forward' }
 const time = new Intl.DateTimeFormat('en-US', {
@@ -73,7 +75,12 @@ function Countdown({ until, now }: { until: number; now: number }) {
   return <span className="journey-countdown">{duration(until - now)}</span>
 }
 
-function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = true, alertsFresh = true,
+function WaitingTime({ depart, walkMs }: { depart: number; walkMs: number }) {
+  const now = useNowTick(1_000)
+  return <>{minutes(Math.max(0, depart - walkMs - now))}</>
+}
+
+const JourneyCard = memo(function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = true, alertsFresh = true,
   originalScheduledDepart = journey.depart, revisedFinalDepart = journey.depart, promotionReason = 'No confirmed schedule change',
   threateningLeg }: {
   journey: PlannedJourney; buffer: number; final?: boolean; walkMs?: number; liveFresh?: boolean; alertsFresh?: boolean
@@ -87,7 +94,6 @@ function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = t
   const scheduled = journey.legs.every(leg => leg.arrivalBasis === 'scheduled' && leg.departureBasis === 'scheduled')
   const limiting = margins.slice().sort((a, b) => a.margin - b.margin)[0]
   const transitMs = journey.legs.reduce((total, leg) => total + leg.arrive - leg.depart, 0)
-  const waitingMs = Math.max(0, journey.depart - walkMs - getSimulationNow())
   const promotion = ultimatePromotion(originalScheduledDepart, revisedFinalDepart, getSimulationNow(),
     stationName(journey.legs.at(-1)!.to.station))
   const legs: WatchedLeg[] = journey.legs.map(leg => ({
@@ -137,7 +143,7 @@ function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = t
     <ul className="journey-breakdown">
       {walkMs > 0 && <li>Estimated walk to initial boarding stop: {minutes(walkMs)} min.</li>}
       <li>Initial departure: <ClockTime at={journey.depart} /></li>
-      <li>Estimated waiting time: {minutes(waitingMs)} min.</li>
+      <li>Estimated waiting time: <WaitingTime depart={journey.depart} walkMs={walkMs} /> min.</li>
       <li>Transit travel time: {minutes(transitMs)} min.</li>
       <li>Required transfers: {margins.length}</li>
       <li>Transfer safety margins: {margins.map(item => minutes(item.margin)).join(', ') || 'None'}</li>
@@ -156,10 +162,10 @@ function JourneyCard({ journey, buffer, final = false, walkMs = 0, liveFresh = t
           {margins[index - 1].scheduledMargin !== margins[index - 1].margin && ' · GTFS margin ' + minutes(margins[index - 1].scheduledMargin) + ' min'}
           {margins[index - 1].scheduledMargin < 0 ? ' · Requires the predicted timing' : margins[index - 1].threatened && ' · Delay has reduced the transfer margin'}
         </p>}
-      </li>)}</ol>
+      </li>)}      </ol>
     </details>
   </article>
-}
+})
 
 function Failure({ failure }: { failure: JourneyFailure }) {
   const { trip, station, depart, connection, alert, kind } = failure
@@ -202,11 +208,20 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
   }, [attempt, includeBuses])
   const day = operatingDay(now)
   const clockMinute = Math.floor(now / minuteMs) * minuteMs
-  const timetable = useMemo(() => !includeBuses && data ? materializeJourneys(data[1], data[0], stations, day) : undefined,
-    [data, day, includeBuses])
+  const railStatus = rail?.status
+  const railRefreshedAt = rail?.lastSuccessfulRefresh
+  const railArrivals = rail?.arrivals
+  const railEvidence = useMemo(() => railStatus && railRefreshedAt && railArrivals
+    ? { status: railStatus, lastSuccessfulRefresh: railRefreshedAt, arrivals: railArrivals } : undefined,
+  [railStatus, railRefreshedAt, railArrivals])
+  const timetable = useMemo(() => {
+    recordCalculation('materializeJourneys')
+    return !includeBuses && data ? materializeJourneys(data[1], data[0], stations, day) : undefined
+  }, [data, day, includeBuses])
   const evidence = useMemo(() => {
+    recordCalculation('journeyEvidence')
     if (!timetable?.covered) return undefined
-    const base = journeyEvidence(timetable, stations, clockMinute, rail, alerts)
+    const base = journeyEvidence(timetable, stations, clockMinute, railEvidence, alerts)
     const adjusted = {
       ...base,
       timing: new Map(base.timing),
@@ -263,9 +278,12 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
       }
     }
     return adjusted
-  }, [timetable, clockMinute, rail, alerts, disruptions])
-  const result = useMemo(() => timetable && evidence && origin && destination && origin !== destination
-    ? planJourneys(timetable, origin, destination, buffer, evidence) : undefined, [timetable, evidence, origin, destination, buffer])
+  }, [timetable, clockMinute, railEvidence, alerts, disruptions])
+  const result = useMemo(() => {
+    recordCalculation('planJourneys')
+    return timetable && evidence && origin && destination && origin !== destination
+      ? planJourneys(timetable, origin, destination, buffer, evidence) : undefined
+  }, [timetable, evidence, origin, destination, buffer])
   useEffect(() => {
     if (!watched || !result || !evidence) return
     const found = result.journeys.find(journey =>
@@ -363,8 +381,9 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
   const last = result?.journeys.at(-1)
   const walkWarning = boarding.choice && last && last.depart > now && boardingCutoff(last.depart, boarding.choice) <= now
   const otherDepartures = result?.departures.filter(departure => departure.depart > now) ?? []
-  const failures = result?.failures.filter(failure => failure.depart > now)
-    .sort((first, second) => Number(first.kind === 'no-onward') - Number(second.kind === 'no-onward') || first.depart - second.depart) ?? []
+  const sortedFailures = useMemo(() => [...(result?.failures ?? [])].sort((first, second) =>
+    Number(first.kind === 'no-onward') - Number(second.kind === 'no-onward') || first.depart - second.depart), [result])
+  const failures = sortedFailures.filter(failure => failure.depart > now)
   const relevantAlerts = evidence?.warnings.filter(alert => final?.legs.some(leg => {
     if (alert.tripIds.length && !alert.tripIds.includes(leg.trip.tripId)) return false
     const overlaps = !alert.periods.length || alert.periods.some(period =>
@@ -372,8 +391,11 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
     return overlaps && leg.trip.calls.slice(leg.trip.calls.indexOf(leg.from), leg.trip.calls.indexOf(leg.to) + 1)
       .some(call => warnsAt(alert, stationKey(stationName(call.station)), leg.trip.line))
   })) ?? []
+  const canceledCount = failures.filter(failure => failure.kind === 'canceled').length
+  const finalThreateningStation = final
+    ? transferMargins(final, buffer).slice().sort((a, b) => a.margin - b.margin)[0]?.station : undefined
+  const finalThreateningLeg = finalThreateningStation ? stationName(finalThreateningStation) : undefined
   const selection = origin && destination && origin !== destination
-  const selectOptions = stationOptions.map(station => <option key={station.id} value={station.id}>{station.name}</option>)
 
   const mode = <label className="journey-mode">Journey mode
     <select value={includeBuses ? 'multi' : 'rail'} onChange={event => setIncludeBuses(event.target.value === 'multi')}>
@@ -429,12 +451,10 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
         <JourneyCard key={final.legs[0].from.id} journey={final} buffer={buffer} walkMs={boarding.choice?.walkMs ?? 0}
           liveFresh={evidence?.railFresh ?? false} alertsFresh={evidence?.alertsFresh ?? false}
           originalScheduledDepart={result.scheduledFinalDepart ?? last?.depart ?? final.depart} revisedFinalDepart={final.depart}
-          promotionReason={failures.filter(failure => failure.kind === 'canceled').length
-            ? `${failures.filter(failure => failure.kind === 'canceled').length} confirmed cancellation(s)`
+          promotionReason={canceledCount
+            ? `${canceledCount} confirmed cancellation(s)`
             : 'No confirmed schedule change'}
-          threateningLeg={transferMargins(final, buffer).slice().sort((a, b) => a.margin - b.margin)[0]?.station
-            ? stationName(transferMargins(final, buffer).slice().sort((a, b) => a.margin - b.margin)[0].station)
-            : undefined} final />
+          threateningLeg={finalThreateningLeg} final />
         <p>Transfers use the selected buffer. Connecting trains may leave as shown without waiting.</p>
         {remaining.length > 1 && <details><summary>Alternative journeys ({remaining.length - 1})</summary>
           {remaining.slice(0, -1).slice(0, limit).map(journey =>

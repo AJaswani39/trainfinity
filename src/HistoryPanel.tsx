@@ -87,7 +87,7 @@ function DepartureEvents({ id }: { id: number }) {
   </>
 }
 
-function HistoryEntry({ event, onPath }: { event: HistoryEvent; onPath: (runId: number) => void }) {
+const HistoryEntry = memo(function HistoryEntry({ event, onPath }: { event: HistoryEvent; onPath: (runId: number) => void }) {
   const [expanded, setExpanded] = useState(false)
   const name = event.station ? stationLabels.get(event.station) ?? event.station : undefined
   return (
@@ -107,7 +107,7 @@ function HistoryEntry({ event, onPath }: { event: HistoryEvent; onPath: (runId: 
       )}
     </li>
   )
-}
+})
 
 function HistoryOverview() {
   const [stats, setStats] = useState<HistoryStats>()

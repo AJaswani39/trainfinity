@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { androidBuild } from './transitApi.ts'
 import { fixLifetime, locationError, readFix } from './location.ts'
 import type { DevicePosition, LocationFix } from './location.ts'
@@ -137,5 +137,8 @@ export function useDeviceLocation() {
     return () => { stopped = true; cleanup?.() }
   }, [active, following])
 
-  return { fix: active ? fix : undefined, active, privateMap, following, setFollowing, locate, clear, focus, busy, message }
+  const visibleFix = active ? fix : undefined
+  return useMemo(() => ({
+    fix: visibleFix, active, privateMap, following, setFollowing, locate, clear, focus, busy, message,
+  }), [visibleFix, active, privateMap, following, setFollowing, locate, clear, focus, busy, message])
 }

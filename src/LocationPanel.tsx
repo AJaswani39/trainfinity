@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import type { RailArrival } from '../shared/rail.ts'
@@ -17,7 +17,7 @@ import { useNowTick } from './useNow.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit' })
 
-export function LocationPanel({ location, nearby, radius, setRadius, onBoard, onCenter, busMissing, railArrivals, railVerified,
+export const LocationPanel = memo(function LocationPanel({ location, nearby, radius, setRadius, onBoard, onCenter, busMissing, railArrivals, railVerified,
   walkingSpeed, setWalkingSpeed, walkFactor, setWalkFactor, boardingBuffer, setBoardingBuffer }: {
   location: ReturnType<typeof useDeviceLocation>; nearby: NearbyStop[]; radius: number
   setRadius: (radius: number) => void; onBoard: (id: string, mode: 'bus' | 'rail') => void
@@ -127,4 +127,4 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
       })}
     </>}
   </section>
-}
+})

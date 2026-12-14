@@ -16,7 +16,7 @@
     "test:alerts": "node --import tsx --test server/alerts/alerts.test.ts",
     "test:journeys": "node --import tsx --test server/journeyPlanner.test.ts",
     "test:bus": "node --import tsx --test server/bus.test.ts",
-    "test:mobile": "node --import tsx --test server/mobile.test.ts scripts/connectivity.test.mjs scripts/pollfinity.test.mjs scripts/useNow.test.mjs",
+    "test:mobile": "node --import tsx --test server/mobile.test.ts scripts/connectivity.test.mjs scripts/pollfinity.test.mjs scripts/useNow.test.mjs scripts/renderfinity.test.mjs",
     "test:location": "node --import tsx --test scripts/location.test.mjs scripts/walking.test.mjs",
     "test:simulation": "node --import tsx --test scripts/simulation.test.mjs",
     "test:regression": "node --import tsx --test server/regression.test.ts",

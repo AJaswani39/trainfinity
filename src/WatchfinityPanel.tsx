@@ -4,7 +4,7 @@ import { assessDeathGate, assessWatchState, formatCountdown, latestViableJourney
 import { stopWatching, useAppDispatch, useDisruptions, useWatchedJourney } from './store.ts'
 import { useSimulationClock } from './simulation.ts'
 import { useNowTick } from './useNow.ts'
-import { isDisconnected, useConnectivity } from './connectivity.ts'
+import { isDisconnected, useConnectivityStatus } from './connectivity.ts'
 import { useRescue, watchJourney as watchJourneyAction } from './store.ts'
 
 const time = new Intl.DateTimeFormat('en-US', {
@@ -20,12 +20,12 @@ export function WatchfinityPanel() {
   const rescue = useRescue()
   const disruptions = useDisruptions()
   const dispatch = useAppDispatch()
-  const connection = useConnectivity()
+  const connectionStatus = useConnectivityStatus()
   const simulation = useSimulationClock()
   const now = useNowTick(1_000)
   const [expanded, setExpanded] = useState(false)
   if (!journey) return null
-  const connected = !disruptions.backendOffline && !isDisconnected(connection.status)
+  const connected = !disruptions.backendOffline && !isDisconnected(connectionStatus)
   const state = assessWatchState(journey, now, connected, simulation.enabled)
   const next = nextWatchedDeparture(journey, now)
   const walkingDeadline = journey.depart - journey.originWalkMs
@@ -125,7 +125,7 @@ export function WatchfinityPanel() {
       <dt>Data freshness</dt>
       <dd>{freshness}</dd>
       <dt>Connectivity</dt>
-      <dd>{connected ? 'Backend connected' : connection.status}</dd>
+      <dd>{connected ? 'Backend connected' : connectionStatus}</dd>
     </dl>
     <details className="watch-journey-breakdown">
       <summary>Complete journey breakdown</summary>

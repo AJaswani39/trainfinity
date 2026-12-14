@@ -1,8 +1,9 @@
-import { configureStore, createAsyncThunk, createSlice } from '@reduxjs/toolkit'
+import { configureStore, createAsyncThunk, createSelector, createSlice } from '@reduxjs/toolkit'
 import { useDispatch, useSelector } from 'react-redux'
-import type { RailSnapshot } from '../shared/rail.ts'
+import type { RailArrival, RailSnapshot, Train } from '../shared/rail.ts'
 import { connectionSnapshot } from './connectivity.ts'
 import { fetchApi } from './transitApi.ts'
+import { registerSelector } from './renderDiagnostics.ts'
 import type { WatchedJourney } from './watchfinity.ts'
 import type { RescueAlternative, RescueState } from './rescuefinity.ts'
 import type { DisruptionState, TripDisruption, DisruptionEvent } from './disruptionSimulator.ts'
@@ -28,6 +29,26 @@ interface RailState {
 }
 
 const initialState: RailState = { snapshot: null, pending: false, failed: false, pollSeconds: 30, epoch: 0 }
+
+function shallowEqualRecord(first: object, second: object): boolean {
+  const firstRecord = first as Record<string, unknown>
+  const secondRecord = second as Record<string, unknown>
+  const keys = Object.keys(firstRecord)
+  return keys.length === Object.keys(secondRecord).length
+    && keys.every(key => firstRecord[key] === secondRecord[key])
+}
+
+function shareById<T extends { id: string }>(previous: T[] | undefined, next: T[]): T[] {
+  if (!previous?.length) return next
+  const byId = new Map(previous.map(item => [item.id, item]))
+  const shared = next.map(item => {
+    const existing = byId.get(item.id)
+    return existing && shallowEqualRecord(existing, item) ? existing : item
+  })
+  return shared.length === previous.length && shared.every((item, index) => item === previous[index])
+    ? previous : shared
+}
+
 const rail = createSlice({
   name: 'rail',
   initialState,
@@ -38,6 +59,10 @@ const rail = createSlice({
       .addCase(refreshRail.fulfilled, (state, action) => {
         const { snapshot, pollSeconds, epoch } = action.payload
         if (snapshot) {
+          if (state.snapshot) {
+            snapshot.trains = shareById(state.snapshot.trains, snapshot.trains)
+            snapshot.arrivals = shareById(state.snapshot.arrivals, snapshot.arrivals)
+          }
           state.snapshot = snapshot
           state.epoch = epoch
         }
@@ -131,7 +156,24 @@ export const store = configureStore({
   reducer: { rail: rail.reducer, watch: watch.reducer, rescue: rescue.reducer, disruptions: disruptions.reducer },
 })
 type RootState = ReturnType<typeof store.getState>
-export const useRail = () => useSelector((state: RootState) => state.rail)
+export const selectRailSnapshot = (state: RootState) => state.rail.snapshot
+const emptyTrains: Train[] = []
+const emptyArrivals: RailArrival[] = []
+export const selectRailTrains = createSelector(selectRailSnapshot, snapshot => snapshot?.trains ?? emptyTrains)
+export const selectRailArrivals = createSelector(selectRailSnapshot, snapshot => snapshot?.arrivals ?? emptyArrivals)
+export const selectRailPending = (state: RootState) => state.rail.pending
+export const selectRailFailed = (state: RootState) => state.rail.failed
+export const selectRailPollSeconds = (state: RootState) => state.rail.pollSeconds
+export const selectRailEpoch = (state: RootState) => state.rail.epoch
+registerSelector('railTrains', selectRailTrains)
+registerSelector('railArrivals', selectRailArrivals)
+export const useRailSnapshot = () => useSelector(selectRailSnapshot)
+export const useRailTrains = () => useSelector(selectRailTrains)
+export const useRailArrivals = () => useSelector(selectRailArrivals)
+export const useRailPending = () => useSelector(selectRailPending)
+export const useRailFailed = () => useSelector(selectRailFailed)
+export const useRailPollSeconds = () => useSelector(selectRailPollSeconds)
+export const useRailEpoch = () => useSelector(selectRailEpoch)
 export const useWatchedJourney = () => useSelector((state: RootState) => state.watch)
 export const useRescue = () => useSelector((state: RootState) => state.rescue)
 export const useDisruptions = () => useSelector((state: RootState) => state.disruptions)
