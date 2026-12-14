@@ -406,6 +406,17 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .nearby-lines > span { display: inline-flex; align-items: center; gap: 4px; }
 .nearby-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .nearby-walk { display: block; margin-top: 2px; }
+.watchfinity-panel { font-size: 12px; line-height: 1.5; }
+.watchfinity-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.watchfinity-heading h2 { margin: 0; }
+.watchfinity-panel dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 4px 8px; }
+.watchfinity-panel dt { color: #a6b5c8; }
+.watchfinity-panel dd { margin: 0; text-align: right; }
+.watch-state { display: inline-block; margin: 8px 0 4px; padding: 3px 7px; border: 1px solid #45576b; border-radius: 5px; }
+.watch-viable { color: #84efcf; }
+.watch-idm, .watch-death-gate { color: #ffcb90; }
+.watch-strandfinity, .watch-cosmic-silence { color: #ffb0ba; }
+.watch-unverified { color: #b8cada; }
 .reach-likely { color: #84efcf; }
 .reach-tight { color: #ffcb90; }
 .reach-unlikely { color: #ffb0ba; }

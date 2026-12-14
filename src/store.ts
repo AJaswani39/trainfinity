@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux'
 import type { RailSnapshot } from '../shared/rail.ts'
 import { connectionSnapshot } from './connectivity.ts'
 import { fetchApi } from './transitApi.ts'
+import type { WatchedJourney } from './watchfinity.ts'
 
 export const refreshRail = createAsyncThunk('rail/refresh', async (_, { signal }) => {
   const epoch = connectionSnapshot().epoch
@@ -48,7 +49,21 @@ const rail = createSlice({
   },
 })
 
-export const store = configureStore({ reducer: { rail: rail.reducer } })
+const watch = createSlice({
+  name: 'watch',
+  initialState: null as WatchedJourney | null,
+  reducers: {
+    watchJourney(_state, action: { payload: WatchedJourney }) { return action.payload },
+    refreshWatchedJourney(state, action: { payload: WatchedJourney }) {
+      return state?.signature === action.payload.signature ? action.payload : state
+    },
+    stopWatching() { return null },
+  },
+})
+
+export const { watchJourney, refreshWatchedJourney, stopWatching } = watch.actions
+export const store = configureStore({ reducer: { rail: rail.reducer, watch: watch.reducer } })
 type RootState = ReturnType<typeof store.getState>
 export const useRail = () => useSelector((state: RootState) => state.rail)
+export const useWatchedJourney = () => useSelector((state: RootState) => state.watch)
 export const useAppDispatch = useDispatch.withTypes<typeof store.dispatch>()

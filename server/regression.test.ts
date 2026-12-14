@@ -11,6 +11,8 @@ import { formatAtlantaDateTime, parseAtlantaDateTime } from '../src/simulation.t
 import type { RailTripIndex } from '../shared/railTrips.ts'
 import type { RailSchedule } from '../src/departures.ts'
 import { atlantaDay } from '../shared/atlantaTime.ts'
+import { assessWatchState, nextWatchedDeparture, watchSignature } from '../src/watchfinity.ts'
+import type { WatchedJourney } from '../src/watchfinity.ts'
 
 const base = Date.parse('2026-12-13T05:00:00Z')
 const at = (minutes: number) => base + minutes * minuteMs
@@ -221,4 +223,43 @@ test('17. ambiguous bus prediction data does not create a false connection', () 
   const result = multimodalPlan([train, bus], [train, adjustedBus],
     'A', 'D', 5 * minuteMs, at(0), at(-30), at(180), walks)
   assert.equal(result.journeys.length, 0)
+})
+
+function watchedFixture(overrides: Partial<WatchedJourney> = {}): WatchedJourney {
+  const legs = [{
+    tripKey: 'rail/red', mode: 'rail' as const, route: 'RED', from: 'A', to: 'D',
+    depart: at(30), arrive: at(40),
+    departureBasis: 'scheduled' as const, arrivalBasis: 'scheduled' as const,
+  }]
+  return {
+    mode: 'rail', signature: watchSignature('rail', legs), origin: 'A', destination: 'D',
+    depart: at(30), arrive: at(40), originWalkMs: 5 * minuteMs, bufferMinutes: 5,
+    legs, transfers: [], feasible: true, cosmicSilence: false,
+    liveFresh: true, alertsFresh: true, calculatedAt: at(0), ...overrides,
+  }
+}
+
+test('Watchfinity distinguishes viable, stale, and stranded states', () => {
+  assert.equal(assessWatchState(watchedFixture(), at(0), true), 'VIABLE')
+  assert.equal(assessWatchState(watchedFixture({ liveFresh: false }), at(0), true), 'UNVERIFIED')
+  assert.equal(assessWatchState(watchedFixture({ feasible: false }), at(0), true), 'STRANDFINITY')
+  assert.equal(assessWatchState(watchedFixture({ feasible: false, cosmicSilence: true }), at(0), true), 'COSMIC SILENCE')
+  assert.equal(assessWatchState(watchedFixture(), at(0), false), 'UNVERIFIED')
+  assert.equal(assessWatchState(watchedFixture(), at(0), true, true), 'UNVERIFIED')
+})
+
+test('Watchfinity detects IDM and death gate boundaries', () => {
+  const idm = watchedFixture({ transfers: [{
+    station: 'B', windowMs: 7 * minuteMs, marginMs: minuteMs, threatened: true,
+  }] })
+  assert.equal(assessWatchState(idm, at(0), true), 'IDM')
+  const deathGate = watchedFixture({ originWalkMs: 10 * minuteMs })
+  assert.equal(assessWatchState(deathGate, at(20), true), 'DEATH GATE')
+})
+
+test('Watchfinity next departure and signature are deterministic', () => {
+  const journey = watchedFixture()
+  assert.equal(nextWatchedDeparture(journey, at(29)), at(30))
+  assert.equal(nextWatchedDeparture(journey, at(31)), undefined)
+  assert.match(journey.signature, /^rail:/)
 })

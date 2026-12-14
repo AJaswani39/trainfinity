@@ -8,6 +8,9 @@ import { LocationOrigin } from './LocationOrigin.tsx'
 import type { PlannerLocation } from './LocationOrigin.tsx'
 import { useBoardingOrigin } from './useBoardingOrigin.ts'
 import { getSimulationNow, useSimulationClock } from './simulation.ts'
+import { watchSignature } from './watchfinity.ts'
+import type { WatchedJourney, WatchedLeg } from './watchfinity.ts'
+import { refreshWatchedJourney, useAppDispatch, useWatchedJourney, watchJourney } from './store.ts'
 
 const time = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -45,9 +48,12 @@ function StopSearch({ label, value, options, onSelect }: {
   </div>
 }
 
-function Journey({ journey, buffer, name, final = false }: {
+function Journey({ journey, buffer, name, final = false, liveFresh = true, alertsFresh = true }: {
   journey: TransitJourney; buffer: number; name: (id: string) => string; final?: boolean
+  liveFresh?: boolean; alertsFresh?: boolean
 }) {
+  const dispatch = useAppDispatch()
+  const watched = useWatchedJourney()
   const legs = journey.legs
   const margins = legs.map((leg, index) => {
     if (!index) return undefined
@@ -65,12 +71,35 @@ function Journey({ journey, buffer, name, final = false }: {
   const limitingIndex = margins.findIndex(item => item === limiting)
   const waitingMs = Math.max(0, legs[0].depart - (journey.originWalkMs ?? 0) - getSimulationNow())
   const transitMs = legs.reduce((total, leg) => total + leg.arrive - leg.depart, 0)
+  const watchedLegs: WatchedLeg[] = legs.map(leg => ({
+    tripKey: leg.tripKey, mode: leg.mode, route: leg.route,
+    from: name(leg.from), to: name(leg.to), depart: leg.depart, arrive: leg.arrive,
+    departureBasis: leg.departureBasis, arrivalBasis: leg.arrivalBasis,
+  }))
+  const signature = watchSignature('multimodal', watchedLegs)
+  const watchedJourney: WatchedJourney = {
+    mode: 'multimodal', signature, origin: journey.origin ? name(journey.origin) : name(legs[0].from),
+    destination: name(legs.at(-1)!.to), depart: journey.depart, arrive: journey.arrive,
+    originWalkMs: journey.originWalkMs ?? 0, bufferMinutes: buffer, legs: watchedLegs,
+    transfers: margins.filter((item): item is { margin: number; scheduledMargin: number; atRisk: boolean } => !!item)
+      .map((item, index) => ({
+        station: name(legs[index + 1].from), windowMs: item.margin + buffer * 60_000,
+        marginMs: item.margin, threatened: item.atRisk,
+      })),
+    feasible: true, cosmicSilence: false, liveFresh, alertsFresh, calculatedAt: getSimulationNow(),
+  }
+  useEffect(() => {
+    if (watched?.signature === signature) dispatch(refreshWatchedJourney(watchedJourney))
+  }, [signature, liveFresh, alertsFresh, journey, watched?.signature, dispatch])
   return <article className="journey-card">
     <div className="journey-badges">
       {final && <strong>FINAL CONNECTION</strong>}
       {final && (tight || atRisk) && <strong>DEATH GATE</strong>}
       <strong>{atRisk ? 'AT RISK' : tight ? 'TIGHT' : 'SAFE'}</strong>
     </div>
+    <button type="button" className="board-button" onClick={() => dispatch(watchJourney(watchedJourney))}>
+      {watched?.signature === signature ? 'Watching journey' : 'Watch Journey'}
+    </button>
     <p>{realtime ? 'Prediction-adjusted' : 'Scheduled'} boarding <time>{time.format(journey.depart)}</time></p>
     <p>Arrival at {name(legs.at(-1)!.to)} <time>{time.format(journey.arrive)}</time></p>
     <ul className="journey-breakdown">
@@ -101,6 +130,8 @@ function Journey({ journey, buffer, name, final = false }: {
 }
 
 export default function MultimodalPanel({ location }: { location: PlannerLocation }) {
+  const dispatch = useAppDispatch()
+  const watched = useWatchedJourney()
   const simulation = useSimulationClock()
   const catalog = useBusCatalog(true)
   const options = useMemo(() => [
@@ -133,6 +164,21 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
     }) : null
   const plan = useBusResource<MultimodalResult>(path, 35_000)
   useEffect(() => {
+    if (!watched || !plan?.data) return
+    const found = plan.data.journeys.find(journey =>
+      journey.legs.every((leg, index) => watched.legs[index]?.tripKey === leg.tripKey
+        && watched.legs[index]?.depart === leg.depart))
+    dispatch(refreshWatchedJourney({
+      ...watched,
+      feasible: !!found,
+      cosmicSilence: !found && plan.data.journeys.length === 0 && plan.data.covered
+        && plan.data.predictionsFresh && plan.data.railPredictionsFresh && plan.data.alertsFresh,
+      liveFresh: plan.data.predictionsFresh && plan.data.railPredictionsFresh,
+      alertsFresh: plan.data.alertsFresh,
+      calculatedAt: getSimulationNow(),
+    }))
+  }, [plan?.data, watched?.signature, dispatch])
+  useEffect(() => {
     const timer = window.setInterval(() => setNow(getSimulationNow()), 1000)
     return () => window.clearInterval(timer)
   }, [])
@@ -146,6 +192,8 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
   const departures = plan?.data?.laterBoardings.filter(boarding => boarding.depart > now) ?? []
   const later = final ? departures.filter(boarding => boarding.depart > final.depart) : departures
   const failures = plan?.data?.failures.filter(failure => failure.depart > now) ?? []
+  const liveFresh = !!plan?.data && plan.data.predictionsFresh && plan.data.railPredictionsFresh
+  const alertsFresh = !!plan?.data && plan.data.alertsFresh
   const seconds = Math.max(0, Math.ceil(((final?.depart ?? now) - (final?.originWalkMs ?? boarding.choice?.walkMs ?? 0) - now) / 1000))
   const countdown = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map(value => String(value).padStart(2, '0')).join(':')
@@ -186,9 +234,12 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
           : <p>{boarding.choice ? 'Time to start the estimated walk' : 'Time until destination Cosmic Silence'}{' '}
             <span className="journey-countdown">{countdown}</span></p>}
         {finalBus && <p><strong>Last bus on the final journey:</strong> {service(finalBus)} from {name(finalBus.from)} at {time.format(finalBus.depart)}.</p>}
-        <Journey journey={final} buffer={buffer} name={name} final />
+        <Journey journey={final} buffer={buffer} name={name} final
+          liveFresh={liveFresh} alertsFresh={alertsFresh} />
         {remaining.length > 1 && <details><summary>Alternative journeys ({remaining.length - 1})</summary>
-          {remaining.slice(0, -1).slice(-limit).map(journey => <Journey key={journey.legs[0].tripKey} journey={journey} buffer={buffer} name={name} />)}
+          {remaining.slice(0, -1).slice(-limit).map(journey =>
+            <Journey key={journey.legs[0].tripKey} journey={journey} buffer={buffer} name={name}
+              liveFresh={liveFresh} alertsFresh={alertsFresh} />)}
           {remaining.length - 1 > limit && <button type="button" onClick={() => setLimit(value => value + 5)}>More alternatives</button>}
         </details>}
       </> : walkWarning ? <p>No complete journey remains reachable with the estimated walk to this stop.</p>

@@ -25,6 +25,7 @@ import { defaultWalkFactor, estimateWalk, isWalkFactor, isWalkingSpeedKmh } from
 import type { BoardingWalkEstimate } from './walking.ts'
 import './App.css'
 import { useSimulationClock } from './simulation.ts'
+import { WatchfinityPanel } from './WatchfinityPanel.tsx'
 declare const __SIMULATION_AVAILABLE__: boolean
 
 const emptyTrains: Train[] = []
@@ -325,6 +326,7 @@ export default function App() {
               </Suspense>}
             </details>
             <div className="sheet-group" data-panel="more"><AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} /></div>
+            <div className="panel" data-panel="more"><WatchfinityPanel /></div>
             {DevelopmentSimulationClock && <details className="panel history-section simulation-section" data-panel="more">
               <summary>Development simulator</summary>
               <Suspense fallback={<p>Loading simulator settings…</p>}><DevelopmentSimulationClock /></Suspense>
