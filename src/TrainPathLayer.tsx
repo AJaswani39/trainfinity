@@ -1,6 +1,6 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { CircleMarker, Pane, Polyline, useMap } from 'react-leaflet'
+import { CircleMarker, Polyline, useMap } from 'react-leaflet'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import type { TrainPath } from '../shared/history.ts'
 import type { Coordinate } from './railNetwork.ts'
@@ -24,12 +24,17 @@ async function loadPath(request: TrainPathRequest, signal?: AbortSignal, before?
 const atlantaClock = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
 })
+const pane = 'historical-train-path'
+const pathStyle = { className: 'historical-path-line', color: '#f6f8fc', weight: 4, dashArray: '6 7' }
+const isolatedStyle = { color: '#f6f8fc', fillOpacity: 1 }
+const latestStyle = { color: '#64e6d2', fillOpacity: 1 }
 
 export default memo(function TrainPathLayer({ request, onClose }: { request: TrainPathRequest; onClose: () => void }) {
   const map = useMap()
   const [path, setPath] = useState<TrainPath | null>()
   const [loadingMore, setLoadingMore] = useState(false)
   const [failed, setFailed] = useState(false)
+  const pagination = useRef<AbortController | null>(null)
 
   useEffect(() => {
     const abort = new AbortController()
@@ -45,35 +50,50 @@ export default memo(function TrainPathLayer({ request, onClose }: { request: Tra
     }).catch(() => {
       if (!abort.signal.aborted) setFailed(true)
     })
-    return () => abort.abort()
+    return () => {
+      abort.abort()
+      pagination.current?.abort()
+      pagination.current = null
+    }
   }, [request, map])
 
   function earlier() {
-    if (!path?.next || loadingMore) return
+    if (!path?.next || pagination.current) return
+    const abort = new AbortController()
+    pagination.current = abort
     setLoadingMore(true)
-    void loadPath({ runId: path.run.id }, undefined, path.next).then(older => {
-      if (older) setPath({ ...older, points: [...older.points, ...path.points] })
-    }, () => setFailed(true)).finally(() => setLoadingMore(false))
+    void loadPath({ runId: path.run.id }, abort.signal, path.next).then(older => {
+      if (!abort.signal.aborted && older) setPath({ ...older, points: [...older.points, ...path.points] })
+    }, () => {
+      if (!abort.signal.aborted) setFailed(true)
+    }).finally(() => {
+      if (pagination.current !== abort) return
+      pagination.current = null
+      setLoadingMore(false)
+    })
   }
 
-  const segments: Coordinate[][] = []
-  for (const [index, point] of (path?.points ?? []).entries()) {
-    const previous = path?.points[index - 1]
-    if (!previous || point.at - previous.at > 3 * 60_000) segments.push([])
-    segments.at(-1)?.push([point.latitude, point.longitude])
-  }
-  const isolated = segments.filter(segment => segment.length === 1)
-  const latest = segments.at(-1)?.at(-1)
+  const { lines, isolated, latest } = useMemo(() => {
+    const segments: Coordinate[][] = []
+    const points = path?.points ?? []
+    for (const [index, point] of points.entries()) {
+      const previous = points[index - 1]
+      if (!previous || point.at - previous.at > 3 * 60_000) segments.push([])
+      segments.at(-1)?.push([point.latitude, point.longitude])
+    }
+    return {
+      lines: segments.filter(segment => segment.length > 1),
+      isolated: segments.filter(segment => segment.length === 1),
+      latest: segments.at(-1)?.at(-1),
+    }
+  }, [path?.points])
 
   return (
     <>
-      <Pane name="historical-train-path" style={{ zIndex: 530, pointerEvents: 'none' }}>
-        <Polyline positions={segments.filter(segment => segment.length > 1)} interactive={false}
-          pathOptions={{ className: 'historical-path-line', color: '#f6f8fc', weight: 4, dashArray: '6 7' }} />
-        {isolated.map(([point], index) => <CircleMarker key={index} center={point} radius={3} interactive={false}
-          pathOptions={{ color: '#f6f8fc', fillOpacity: 1 }} />)}
-        {latest && <CircleMarker center={latest} radius={5} interactive={false} pathOptions={{ color: '#64e6d2', fillOpacity: 1 }} />}
-      </Pane>
+      {lines.length > 0 && <Polyline pane={pane} positions={lines} interactive={false} pathOptions={pathStyle} />}
+      {isolated.map(([point], index) => <CircleMarker pane={pane} key={index} center={point} radius={3} interactive={false}
+        pathOptions={isolatedStyle} />)}
+      {latest && <CircleMarker pane={pane} center={latest} radius={5} interactive={false} pathOptions={latestStyle} />}
       <div className="leaflet-top leaflet-left">
         <section className="leaflet-control history-path-control" aria-label="Historical train path">
           <div><strong>Recorded train path{path ? ' · ' + path.run.trainId : ''}</strong>

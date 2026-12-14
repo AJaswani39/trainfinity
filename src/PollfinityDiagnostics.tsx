@@ -49,12 +49,18 @@ export default function PollfinityDiagnostics() {
       ))}</ul>}
       <h3>Mapfinity diagnostics</h3>
       <dl>
+        <dt>Total vehicles in enabled layers</dt><dd>{mapMetrics.totalTrains + mapMetrics.totalBuses}</dd>
+        <dt>Rendered vehicle markers and clusters</dt><dd>{mapMetrics.renderedTrains + mapMetrics.renderedBuses + mapMetrics.renderedBusClusters}</dd>
+        <dt>Offscreen vehicle positions</dt><dd>{mapMetrics.offscreenTrains + mapMetrics.offscreenBuses}</dd>
         <dt>Trains total / rendered / offscreen</dt><dd>{mapMetrics.totalTrains} / {mapMetrics.renderedTrains} / {mapMetrics.offscreenTrains}</dd>
         <dt>Buses total / rendered / offscreen</dt><dd>{mapMetrics.totalBuses} / {mapMetrics.renderedBuses} / {mapMetrics.offscreenBuses}</dd>
         <dt>Rendered bus stops/clusters</dt><dd>{mapMetrics.renderedStops}</dd>
         <dt>Active vehicle animations</dt><dd>{mapMetrics.activeAnimations}</dd>
-        <dt>Active Leaflet layers</dt><dd>{mapMetrics.activeLayers ?? '—'}</dd>
+        <dt>Active Leaflet layers / marker layers</dt><dd>{mapMetrics.activeLayers ?? '—'} / {mapMetrics.activeMarkers ?? '—'}</dd>
         <dt>Marker updates</dt><dd>{mapMetrics.markerUpdates} · last {mapMetrics.lastMarkerUpdateMs ?? '—'} ms · max {mapMetrics.maxMarkerUpdateMs ?? '—'} ms</dd>
+        <dt>Last map movement frame timing</dt><dd>{mapMetrics.movementFrames
+          ? mapMetrics.meanMovementFrameMs + ' ms mean · ' + mapMetrics.maxMovementFrameMs + ' ms max · ' + mapMetrics.movementFrames + ' samples'
+          : '—'}</dd>
       </dl>
     </section>
   )

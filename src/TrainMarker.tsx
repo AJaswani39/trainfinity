@@ -39,9 +39,9 @@ export const TrainMarker = memo(function TrainMarker({ train, motion, smoothing,
   useEffect(() => {
     const instance = marker.current
     if (instance) {
-      const started = performance.now()
+      const started = import.meta.env.DEV ? performance.now() : 0
       motion.update(instance, train, smoothing, color)
-      recordMarkerUpdate(performance.now() - started)
+      if (import.meta.env.DEV) recordMarkerUpdate(performance.now() - started)
       const element = instance.getElement()
       element?.setAttribute('title', title)
       element?.setAttribute('aria-label', title)

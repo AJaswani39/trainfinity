@@ -40,6 +40,7 @@ interface TrainPosition {
   direction: string
   heading: number | undefined
   smoothing: boolean
+  color: string
 }
 
 interface Transition {
@@ -70,10 +71,28 @@ export class TrainMotion {
   private frame: number | undefined
   private paused = false
   private pausedAt: number | undefined
+  private inView?: (position: LatLngLike) => boolean
+  private lastFrame = -Infinity
 
-  get activeAnimations(): number { return this.transitions.size }
+  private minFrameMs = 0
+
+  setFrameInterval(interval: number) { this.minFrameMs = interval }
+
+  get activeAnimations(): number { return this.paused ? 0 : this.transitions.size }
   get trackedVehicles(): number { return this.reports.size }
   get isPaused(): boolean { return this.paused }
+
+  setViewport(inView?: (position: LatLngLike) => boolean) {
+    this.inView = inView
+    if (!inView) return
+    for (const [id, { marker, to }] of this.transitions) {
+      if (inView(marker.getLatLng()) || inView(to)) continue
+      marker.setLatLng(to)
+      marker.getElement()?.removeAttribute('data-interpolated')
+      this.transitions.delete(id)
+    }
+    this.cancelIdleFrame()
+  }
 
   setPaused(paused: boolean) {
     if (this.paused === paused) return
@@ -101,18 +120,21 @@ export class TrainMotion {
   update(marker: Marker, train: Pick<Train, 'id' | 'latitude' | 'longitude' | 'line' | 'direction'>, smoothing: boolean,
     color: string, busBearing?: { degrees: number | null }) {
     const previous = this.reports.get(train.id)
-    const reported = latLng(train.latitude, train.longitude)
-    const changed = !!previous && !samePosition(previous.reported, reported)
+    const unchanged = previous?.reported.lat === train.latitude && previous.reported.lng === train.longitude
+    const reported = unchanged ? previous.reported : latLng(train.latitude, train.longitude)
+    const changed = !!previous && !unchanged
     const nearby = changed && previous.reported.distanceTo(reported) <= maxDistanceMetres
     const heading = busBearing?.degrees ?? (nearby ? bearing(previous.reported, reported)
       : !changed && previous?.direction === train.direction ? previous.heading
       : cardinalHeadings.get(train.direction))
-    this.reports.set(train.id, { reported, line: train.line, direction: train.direction, heading, smoothing })
+    this.reports.set(train.id, { reported, line: train.line, direction: train.direction, heading, smoothing, color })
 
     const element = marker.getElement()
-    element?.style.setProperty('--line-color', color)
-    element?.style.setProperty('--heading', (heading ?? 0) + 'deg')
-    element?.toggleAttribute('data-heading', heading !== undefined)
+    if (previous?.color !== color) element?.style.setProperty('--line-color', color)
+    if (previous?.heading !== heading) {
+      element?.style.setProperty('--heading', (heading ?? 0) + 'deg')
+      element?.toggleAttribute('data-heading', heading !== undefined)
+    }
 
     if (!changed && smoothing && previous?.smoothing) return
 
@@ -128,13 +150,17 @@ export class TrainMotion {
     this.transitions.delete(train.id)
     const from = marker.getLatLng()
     if (smoothing && previous?.smoothing && nearby && !samePosition(from, reported)
+      && (!this.inView || this.inView(from) || this.inView(reported))
       && from.distanceTo(reported) <= maxDistanceMetres) {
       const route = !busBearing && previous.line === train.line && samePosition(from, previous.reported)
         ? matchRailPath(train.line, [from.lat, from.lng], [reported.lat, reported.lng])
         : undefined
       this.transitions.set(train.id, { marker, from, to: reported, startedAt: performance.now(), route })
       element?.setAttribute('data-interpolated', '')
-      if (this.frame === undefined) this.frame = requestAnimationFrame(this.advance)
+      if (this.frame === undefined) {
+        this.lastFrame = -Infinity
+        this.frame = requestAnimationFrame(this.advance)
+      }
       return
     }
 
@@ -159,9 +185,14 @@ export class TrainMotion {
   private advance = (timestamp: number) => {
     this.frame = undefined
     if (this.paused) return
+    if (timestamp - this.lastFrame < this.minFrameMs) {
+      this.frame = requestAnimationFrame(this.advance)
+      return
+    }
+    this.lastFrame = timestamp
     for (const [id, { marker, from, to, startedAt, route }] of this.transitions) {
       const progress = Math.max(0, Math.min(1, (timestamp - startedAt) / durationMs))
-      if (progress === 1) {
+      if (progress === 1 || this.inView && !this.inView(marker.getLatLng()) && !this.inView(to)) {
         marker.setLatLng(to)
         marker.getElement()?.removeAttribute('data-interpolated')
         this.transitions.delete(id)
@@ -176,13 +207,13 @@ export class TrainMotion {
   }
 }
 
-export function bindTrainMotionVisibility(motion: TrainMotion): () => void {
+export function bindTrainMotionVisibility(motion: TrainMotion, canAnimate = () => true): () => void {
   if (typeof document === 'undefined') return () => {}
-  const sync = () => motion.setPaused(document.visibilityState === 'hidden')
+  const sync = () => motion.setPaused(document.visibilityState === 'hidden' || !canAnimate())
   sync()
   document.addEventListener('visibilitychange', sync)
   return () => {
     document.removeEventListener('visibilitychange', sync)
-    motion.setPaused(false)
+    motion.setPaused(true)
   }
 }

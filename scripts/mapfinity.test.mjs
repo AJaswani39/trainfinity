@@ -97,11 +97,12 @@ test('Mapfinity viewport filtering, zoom-adaptive clustering, motion pause, diag
   assert.equal(frames.size, 0, 'pausing cancels the animation frame')
   pendingFrame(performance.now() + 5_000)
   assert.equal(marker.getLatLng().lat, 33.75, 'paused animation does not extrapolate to the target')
-  assert.equal(motion.activeAnimations, 1)
+  assert.equal(motion.activeAnimations, 0, 'paused transitions do not count as running animations')
 
   motion.setPaused(false)
   assert.equal(frames.size, 1, 'resuming restarts the animation frame')
-  const [resumeFrame] = [...frames.values()]
+  const [[resumeId, resumeFrame]] = [...frames]
+  frames.delete(resumeId)
   resumeFrame(performance.now() + 1_300)
   assert.equal(marker.getLatLng().lat, 33.7545, 'resumed animation reaches the reported position')
   assert.equal(motion.activeAnimations, 0)
@@ -111,6 +112,17 @@ test('Mapfinity viewport filtering, zoom-adaptive clustering, motion pause, diag
   assert.equal(marker.getLatLng().lat, 33.759, 'updates while paused snap to the reported position')
   assert.equal(motion.activeAnimations, 0)
   motion.setPaused(false)
+
+  motion.setViewport(point => point.lat >= 33.75)
+  motion.update(marker, report(33.76), true, '#fa6675')
+  assert.equal(motion.activeAnimations, 1)
+  motion.setViewport(() => false)
+  assert.equal(motion.activeAnimations, 0, 'panning away cancels a buffered animation')
+  assert.equal(marker.getLatLng().lat, 33.76, 'the retained marker snaps to its latest report')
+  assert.equal(frames.size, 0, 'offscreen work releases the shared frame')
+  motion.update(marker, report(33.761), true, '#fa6675')
+  assert.equal(motion.activeAnimations, 0, 'a new offscreen report skips interpolation')
+  assert.equal(marker.getLatLng().lat, 33.761)
 
   const unbind = bindTrainMotionVisibility(motion)
   document.visibilityState = 'hidden'

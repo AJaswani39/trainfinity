@@ -4,6 +4,8 @@ import type { Coordinate } from './railNetwork.ts'
 const metresPerLatitude = 111_320
 const metresPerLongitude = metresPerLatitude * Math.cos(34 * Math.PI / 180)
 const matchRadius = 25
+const latitudeMargin = matchRadius / metresPerLatitude
+const longitudeMargin = matchRadius / metresPerLongitude
 const equivalentPathTolerance = 18
 
 function distance(a: Coordinate, b: Coordinate) {
@@ -28,14 +30,18 @@ const shapesByLine = new Map<string, ReturnType<typeof measure>[]>(
 
 function project(position: Coordinate, { points, offsets }: ReturnType<typeof measure>) {
   let best: { point: Coordinate; error: number; offset: number; segment: number } | undefined
+  const [latitude, longitude] = position
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]
     const b = points[i]
+    // Segments outside this padded rectangle cannot be within the match radius.
+    if (latitude < Math.min(a[0], b[0]) - latitudeMargin || latitude > Math.max(a[0], b[0]) + latitudeMargin
+      || longitude < Math.min(a[1], b[1]) - longitudeMargin || longitude > Math.max(a[1], b[1]) + longitudeMargin) continue
     const x = (b[1] - a[1]) * metresPerLongitude
     const y = (b[0] - a[0]) * metresPerLatitude
     const lengthSquared = x * x + y * y
     if (!lengthSquared) continue
-    const t = ((position[1] - a[1]) * metresPerLongitude * x + (position[0] - a[0]) * metresPerLatitude * y) / lengthSquared
+    const t = ((longitude - a[1]) * metresPerLongitude * x + (latitude - a[0]) * metresPerLatitude * y) / lengthSquared
     const fraction = Math.max(0, Math.min(1, t))
     const point = between(a, b, fraction)
     const error = distance(position, point)
