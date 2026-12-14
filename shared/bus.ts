@@ -95,6 +95,8 @@ export interface TransitJourney {
   legs: TransitLeg[]
   depart: number
   arrive: number
+  origin?: string
+  originWalkMs?: number
 }
 export interface TransitFailure {
   tripKey: string

@@ -132,6 +132,21 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
   app.get('/api/bus/journeys', async (request, response) => {
     const { origin, destination } = request.query
     const buffer = Number(request.query.buffer ?? 5)
+    let origins: { origin: string; walkMs: number }[] | undefined
+    if (typeof request.query.origins === 'string') {
+      try {
+        const parsed = JSON.parse(request.query.origins)
+        if (!Array.isArray(parsed) || parsed.length < 1 || parsed.length > 20 ||
+          !parsed.every(candidate => candidate && typeof candidate.origin === 'string'
+            && validStop(candidate.origin) && Number.isFinite(candidate.walkMs) && candidate.walkMs >= 0 && candidate.walkMs <= 3600000)) {
+          throw new Error('invalid candidates')
+        }
+        origins = parsed
+      } catch {
+        response.status(400).json({ message: 'Choose valid nearby boarding stops.' })
+        return
+      }
+    }
     if (!validStop(origin) || !validStop(destination) || origin === destination || !Number.isInteger(buffer) || buffer < 1 || buffer > 30) {
       response.status(400).json({ message: 'Choose two different stops and a buffer from 1 to 30 minutes.' })
       return
@@ -144,10 +159,10 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
       const bucket = Math.floor(data.now / 20_000)
       if (bucket !== planBucket || cachedPlans.size >= 12) { planBucket = bucket; cachedPlans.clear() }
       const key = JSON.stringify([origin, destination, buffer, data.predictions, data.websiteAlerts, data.gtfsAlerts,
-        currentRail?.lastSuccessfulRefresh, currentRail?.status, currentAlerts?.sources])
+        currentRail?.lastSuccessfulRefresh, currentRail?.status, currentAlerts?.sources, origins])
       let plan = cachedPlans.get(key)
       if (!plan) {
-        plan = router.request<MultimodalResult>({ kind: 'journeys', origin, destination, buffer, evidence: data,
+        plan = router.request<MultimodalResult>({ kind: 'journeys', origin, destination, buffer, origins, evidence: data,
           rail: currentRail, railAlerts: currentAlerts, busAlertsFresh }).catch(error => { cachedPlans.delete(key); throw error })
         cachedPlans.set(key, plan)
       }

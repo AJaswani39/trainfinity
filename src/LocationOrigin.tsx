@@ -11,7 +11,7 @@ export function LocationOrigin({ enabled, setEnabled, options, choice, setChoice
     <label><input type="checkbox" checked={enabled} onChange={event => {
       setEnabled(event.target.checked)
       if (event.target.checked && !hasFix) locate()
-    }} /> Use my location as origin</label>
+    }} /> My Current Location</label>
     {enabled && <>
       <label><input type="checkbox" checked={wheelchairOnly} onChange={event => setWheelchairOnly(event.target.checked)} />
         {' '}GTFS wheelchair boarding listed only</label>

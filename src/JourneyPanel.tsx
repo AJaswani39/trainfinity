@@ -63,11 +63,14 @@ function Countdown({ until, now }: { until: number; now: number }) {
   return <span className="journey-countdown">{duration(until - now)}</span>
 }
 
-function JourneyCard({ journey, buffer, final = false }: { journey: PlannedJourney; buffer: number; final?: boolean }) {
+function JourneyCard({ journey, buffer, final = false, walkMs = 0 }: { journey: PlannedJourney; buffer: number; final?: boolean; walkMs?: number }) {
   const margins = transferMargins(journey, buffer)
   const tight = margins.some(transfer => transfer.margin <= 2 * minuteMs)
   const atRisk = margins.some(transfer => transfer.threatened)
   const scheduled = journey.legs.every(leg => leg.arrivalBasis === 'scheduled' && leg.departureBasis === 'scheduled')
+  const limiting = margins.slice().sort((a, b) => a.margin - b.margin)[0]
+  const transitMs = journey.legs.reduce((total, leg) => total + leg.arrive - leg.depart, 0)
+  const waitingMs = Math.max(0, journey.depart - walkMs - Date.now())
   return <article className="journey-card">
     <div className="journey-badges">
       {final && <strong>FINAL CONNECTION</strong>}
@@ -77,6 +80,17 @@ function JourneyCard({ journey, buffer, final = false }: { journey: PlannedJourn
     <p><ClockTime at={journey.depart} /> → <ClockTime at={journey.arrive} /> · {margins.length
       ? margins.length + (margins.length === 1 ? ' transfer' : ' transfers') : 'Direct'}</p>
     <p>{scheduled ? 'Scheduled feasibility and destination arrival' : 'Prediction-adjusted feasibility and estimated destination arrival'}</p>
+    <ul className="journey-breakdown">
+      {walkMs > 0 && <li>Estimated walk to initial boarding stop: {minutes(walkMs)} min.</li>}
+      <li>Initial departure: <ClockTime at={journey.depart} /></li>
+      <li>Estimated waiting time: {minutes(waitingMs)} min.</li>
+      <li>Transit travel time: {minutes(transitMs)} min.</li>
+      <li>Required transfers: {margins.length}</li>
+      <li>Transfer safety margins: {margins.map(item => minutes(item.margin)).join(', ') || 'None'}</li>
+      <li>Estimated destination arrival: <ClockTime at={journey.arrive} /></li>
+      <li>Final viable journey status: {final ? 'Viable, but no connection is guaranteed' : 'Alternative, but no connection is guaranteed'}</li>
+      {limiting && <li>Connection limiting feasibility: {stationName(limiting.station)} · {minutes(limiting.margin)} min margin.</li>}
+    </ul>
     <details open={final || undefined}>
       <summary>Journey legs and transfer margins</summary>
       <ol>{journey.legs.map((leg, index) => <li key={leg.from.id}>
@@ -210,10 +224,10 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
         <p>{remaining.length} remaining viable {remaining.length === 1 ? 'departure' : 'departures'} to {stationName(destination)}.</p>
         <p>{boarding.choice ? 'Time to start the estimated walk' : 'Time until destination Cosmic Silence'}{' '}
           <Countdown until={boardingCutoff(final.depart, boarding.choice)} now={now} /></p>
-        <JourneyCard key={final.legs[0].from.id} journey={final} buffer={buffer} final />
+        <JourneyCard key={final.legs[0].from.id} journey={final} buffer={buffer} walkMs={boarding.choice?.walkMs ?? 0} final />
         <p>Transfers use the selected buffer. Connecting trains may leave as shown without waiting.</p>
         {remaining.length > 1 && <details><summary>Alternative journeys ({remaining.length - 1})</summary>
-          {remaining.slice(0, -1).slice(0, limit).map(journey => <JourneyCard key={journey.legs[0].from.id} journey={journey} buffer={buffer} />)}
+          {remaining.slice(0, -1).slice(0, limit).map(journey => <JourneyCard key={journey.legs[0].from.id} journey={journey} buffer={buffer} walkMs={boarding.choice?.walkMs ?? 0} />)}
           {remaining.length - 1 > limit && <button type="button" onClick={() => setLimit(limit + pageSize)}>More alternatives</button>}
         </details>}
       </> : walkWarning ? <p>No complete journey remains reachable with the estimated walk to this station.</p>

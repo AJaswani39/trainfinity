@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { atlantaInstant, dayMs } from '../shared/atlantaTime.ts'
 import type { AlertSnapshot } from '../shared/alerts.ts'
 import { warnsAt } from '../shared/alerts.ts'
-import type { BusAlert, BusStatus, BusTripUpdate, BusVehicle, MultimodalResult, TransitJourney } from '../shared/bus.ts'
+import type { BusAlert, BusStatus, BusTripUpdate, BusVehicle, MultimodalResult, TransitFailure, TransitJourney } from '../shared/bus.ts'
 import type { RailSnapshot } from '../shared/rail.ts'
 import type { RailTripIndex } from '../shared/railTrips.ts'
 import { journeyEvidence, materializeJourneys, operatingDay } from '../src/journeyTimetable.ts'
@@ -27,6 +27,7 @@ export type BusCommand =
   | { kind: 'geometry'; route: string }
   | { kind: 'board'; stop: string; evidence: DepartureEvidence }
   | { kind: 'journeys'; origin: string; destination: string; buffer: number; evidence: DepartureEvidence;
+    origins?: { origin: string; walkMs: number }[];
     rail?: RailSnapshot; railAlerts?: AlertSnapshot; busAlertsFresh: boolean }
 
 const timetable = new BusTimetable()
@@ -80,13 +81,32 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
   }
   const hasUpdates = updates.length || evidence.timing.size || evidence.canceled.size || evidence.blocked.size || evidence.departureBlocked.size
   const buffer = command.buffer * 60_000
-  const key = JSON.stringify([from, cutoff, origin, destination, buffer])
-  if (hasUpdates && lastReference?.key !== key) {
-    lastReference = { key, journeys: scheduledReference(trips([]), origin, destination, buffer, from, cutoff, walks) }
+  const candidates = command.origins?.length ? command.origins : [{ origin, walkMs: 0 }]
+  const journeys: TransitJourney[] = []
+  const laterBoardings: { depart: number; route: string; mode: 'rail' | 'bus' }[] = []
+  const failures = new Map<string, TransitFailure>()
+  for (const candidate of candidates) {
+    if (!locations.has(candidate.origin) || candidate.origin === destination) continue
+    const key = JSON.stringify([from, cutoff, candidate.origin, destination, buffer])
+    if (hasUpdates && lastReference?.key !== key) {
+      lastReference = { key, journeys: scheduledReference(trips([]), candidate.origin, destination, buffer, from, cutoff, walks) }
+    }
+    const plan = multimodalPlan(trips([]), hasUpdates ? [...trips(updates, evidence)] : undefined,
+      candidate.origin, destination, buffer, now, start, cutoff, walks,
+      lastReference?.key === key ? lastReference.journeys : undefined)
+    for (const journey of plan.journeys) {
+      if (journey.depart - candidate.walkMs <= now) continue
+      const tagged = { ...journey, origin: candidate.origin, originWalkMs: candidate.walkMs }
+      const duplicate = journeys.some(existing => existing.origin === tagged.origin
+        && existing.legs.map(leg => leg.tripKey).join('|') === tagged.legs.map(leg => leg.tripKey).join('|')
+        && existing.depart === tagged.depart)
+      if (!duplicate) journeys.push(tagged)
+    }
+    laterBoardings.push(...plan.laterBoardings)
+    for (const failure of plan.failures) failures.set(candidate.origin + '/' + failure.tripKey, failure)
   }
-  const plan = multimodalPlan(trips([]), hasUpdates ? [...trips(updates, evidence)] : undefined,
-    origin, destination, buffer, now, start, cutoff, walks, lastReference?.key === key ? lastReference.journeys : undefined)
-  const final = plan.journeys.at(-1)
+  journeys.sort((a, b) => a.depart - b.depart || a.arrive - b.arrive)
+  const final = journeys.at(-1)
   const routeIds = new Set(Object.entries(timetable.catalog.routes).filter(([, [route]]) =>
     final?.legs.some(leg => leg.mode === 'bus' && leg.route === route)).map(([id]) => id))
   const possible = alerts.filter(alert => final?.legs.some(leg => leg.mode === 'bus'
@@ -103,7 +123,16 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
     if (affected) possible.push({ id: 'rail/' + alert.id, text: alert.text || alert.title, url: alert.url,
       routes: [], stops: [], startsAt: null, endsAt: null })
   }
-  return { ...result, ...plan, alerts: possible.slice(0, 20) }
+  const laterMap = new Map<string, { depart: number; route: string; mode: 'rail' | 'bus' }>()
+  for (const boarding of laterBoardings) {
+    laterMap.set(boarding.depart + '/' + boarding.mode + '/' + boarding.route, boarding)
+  }
+  const later = [...laterMap.values()]
+    .filter(boarding => boarding.depart > now)
+    .sort((a, b) => a.depart - b.depart)
+  return { ...result, journeys, laterBoardings: later,
+    failures: [...failures.values()].sort((a, b) => b.depart - a.depart).slice(0, 24),
+    alerts: possible.slice(0, 20) }
 }
 
 function handle(command: BusCommand) {

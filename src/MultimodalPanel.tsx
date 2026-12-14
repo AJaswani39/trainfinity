@@ -7,7 +7,6 @@ import { isSmallString, isTransferBuffer, useDisplayPreference } from './useDisp
 import { LocationOrigin } from './LocationOrigin.tsx'
 import type { PlannerLocation } from './LocationOrigin.tsx'
 import { useBoardingOrigin } from './useBoardingOrigin.ts'
-import { boardingCutoff } from './location.ts'
 
 const time = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -60,6 +59,11 @@ function Journey({ journey, buffer, name, final = false }: {
   const tight = margins.some(item => item && item.margin <= 2 * 60_000)
   const atRisk = margins.some(item => item?.atRisk)
   const realtime = legs.some(leg => leg.departureBasis !== 'scheduled' || leg.arrivalBasis !== 'scheduled')
+  const limiting = margins.filter((item): item is { margin: number; scheduledMargin: number; atRisk: boolean } => !!item)
+    .sort((a, b) => a.margin - b.margin)[0]
+  const limitingIndex = margins.findIndex(item => item === limiting)
+  const waitingMs = Math.max(0, legs[0].depart - (journey.originWalkMs ?? 0) - Date.now())
+  const transitMs = legs.reduce((total, leg) => total + leg.arrive - leg.depart, 0)
   return <article className="journey-card">
     <div className="journey-badges">
       {final && <strong>FINAL CONNECTION</strong>}
@@ -68,6 +72,17 @@ function Journey({ journey, buffer, name, final = false }: {
     </div>
     <p>{realtime ? 'Prediction-adjusted' : 'Scheduled'} boarding <time>{time.format(journey.depart)}</time></p>
     <p>Arrival at {name(legs.at(-1)!.to)} <time>{time.format(journey.arrive)}</time></p>
+    <ul className="journey-breakdown">
+      {journey.originWalkMs !== undefined && <li>Estimated walk to {name(journey.origin!)}: {minutes(journey.originWalkMs)} min.</li>}
+      <li>Initial departure: <time>{time.format(journey.depart)}</time></li>
+      <li>Estimated waiting time: {minutes(waitingMs)} min.</li>
+      <li>Transit travel time: {minutes(transitMs)} min.</li>
+      <li>Required transfers: {Math.max(0, legs.length - 1)}</li>
+      <li>Transfer safety margins: {margins.filter(Boolean).map(item => minutes(item!.margin)).join(', ') || 'None'}</li>
+      <li>Estimated destination arrival: <time>{time.format(journey.arrive)}</time></li>
+      <li>Final viable journey status: {final ? 'Viable, but no connection is guaranteed' : 'Alternative, but no connection is guaranteed'}</li>
+      {limiting && limitingIndex > 0 && <li>Connection limiting feasibility: {name(legs[limitingIndex].from)} · {minutes(limiting.margin)} min margin.</li>}
+    </ul>
     <details open={final || undefined}><summary>Journey legs and transfers ({legs.length - 1})</summary>
       <ol>{legs.map((leg, index) => <li key={leg.tripKey + '/' + index}>
         {index > 0 && <p className="bus-transfer">
@@ -95,27 +110,40 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
   const [manualOrigin, setOrigin] = useDisplayPreference('multimodal-origin', '', isSmallString)
   const [destination, setDestination] = useDisplayPreference('multimodal-destination', '', isSmallString)
   const boarding = useBoardingOrigin(location.nearby, destination)
-  const origin = boarding.enabled ? boarding.choice ? boarding.choice.mode + '/' + boarding.choice.id : '' : manualOrigin
+  const origin = boarding.enabled
+    ? boarding.options[0] ? boarding.options[0].mode + '/' + boarding.options[0].id : ''
+    : manualOrigin
   const [buffer, setBuffer] = useDisplayPreference('multimodal-buffer', 5, isTransferBuffer)
   const [limit, setLimit] = useState(5)
   const [swap, setSwap] = useState(0)
   const [now, setNow] = useState(Date.now)
+  const nearbyOrigins = boarding.enabled ? boarding.options.map(stop => ({
+    origin: stop.mode + '/' + stop.id,
+    walkMs: stop.walkMs,
+  })) : []
   const path = origin && destination && origin !== destination
-    ? '/api/bus/journeys?' + new URLSearchParams({ origin, destination, buffer: String(buffer) }) : null
+    ? '/api/bus/journeys?' + new URLSearchParams({
+      origin,
+      destination,
+      buffer: String(buffer),
+      ...(nearbyOrigins.length ? { origins: JSON.stringify(nearbyOrigins) } : {}),
+    }) : null
   const plan = useBusResource<MultimodalResult>(path, 35_000)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [])
-  const remaining = plan?.data?.journeys.filter(journey => boardingCutoff(journey.depart, boarding.choice) > now) ?? []
+  const remaining = plan?.data?.journeys.filter(journey =>
+    journey.depart - (journey.originWalkMs ?? boarding.choice?.walkMs ?? 0) > now) ?? []
   const final = remaining.at(-1)
   const last = plan?.data?.journeys.at(-1)
-  const walkWarning = boarding.choice && last && last.depart > now && boardingCutoff(last.depart, boarding.choice) <= now
+  const walkWarning = boarding.choice && last && last.depart > now
+    && last.depart - (last.originWalkMs ?? boarding.choice.walkMs) <= now
   const finalBus = final?.legs.findLast(leg => leg.mode === 'bus')
   const departures = plan?.data?.laterBoardings.filter(boarding => boarding.depart > now) ?? []
   const later = final ? departures.filter(boarding => boarding.depart > final.depart) : departures
   const failures = plan?.data?.failures.filter(failure => failure.depart > now) ?? []
-  const seconds = Math.max(0, Math.ceil((boardingCutoff(final?.depart ?? now, boarding.choice) - now) / 1000))
+  const seconds = Math.max(0, Math.ceil(((final?.depart ?? now) - (final?.originWalkMs ?? boarding.choice?.walkMs ?? 0) - now) / 1000))
   const countdown = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map(value => String(value).padStart(2, '0')).join(':')
   return <div className="journey-panel">
