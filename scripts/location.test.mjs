@@ -35,11 +35,14 @@ test('finds official rail and bus stops inside the selected radius and honors wh
 
 test('refreshes nearby results only after a significant move and preserves serving lines and routes', () => {
   const fix = readFix(raw, now)
-  const shifted = delta => readFix({ ...raw, coords: { ...raw.coords, latitude: raw.coords.latitude + delta } }, now)
+  const shifted = (delta, accuracy = raw.coords.accuracy) =>
+    readFix({ ...raw, coords: { ...raw.coords, latitude: raw.coords.latitude + delta, accuracy } }, now)
   assert.equal(shouldRefreshNearby(undefined, fix), true)
   assert.equal(shouldRefreshNearby(fix, undefined), true)
   assert.equal(shouldRefreshNearby(fix, shifted(0.0002)), false)
   assert.equal(shouldRefreshNearby(fix, shifted(0.001)), true)
+  assert.equal(shouldRefreshNearby(fix, shifted(0, 60)), false)
+  assert.equal(shouldRefreshNearby(fix, shifted(0, 500)), true)
   const [rail] = findNearby(fix, [{ id: 'r', name: 'Rail', mode: 'rail', point: [raw.coords.latitude, raw.coords.longitude], lines: ['RED', 'GOLD'] }], 500)
   assert.deepEqual(rail.lines, ['RED', 'GOLD'])
   const [bus] = findNearby(fix, [{ id: 'b', name: 'Bus', mode: 'bus', point: [raw.coords.latitude, raw.coords.longitude], routes: ['1', '2'] }], 500)

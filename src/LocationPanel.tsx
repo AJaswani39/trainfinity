@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { shortDistance, wheelchairLabel, nearbyRadii } from './location.ts'
 import type { NearbyStop, Point } from './location.ts'
 import { railLines } from './railNetwork.ts'
@@ -8,6 +9,7 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
   setRadius: (radius: number) => void; onBoard: (id: string, mode: 'bus' | 'rail') => void
   onCenter: (point: Point) => void; busMissing: boolean
 }) {
+  const [expanded, setExpanded] = useState<Partial<Record<'rail' | 'bus', boolean>>>({})
   return <section className="panel" data-panel="more stops" aria-label="Nearbyfinity">
     <h2>Nearbyfinity</h2>
     <div className="journey-controls">
@@ -30,9 +32,10 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
       {(['rail', 'bus'] as const).map(mode => {
         const stops = nearby.filter(stop => stop.mode === mode)
         if (!stops.length) return null
+        const showAll = expanded[mode] === true
         return <details key={mode} open>
           <summary>{mode === 'rail' ? 'Nearby rail stations' : 'Nearby bus stops'} ({stops.length})</summary>
-          <ul className="nearby-stops">{stops.slice(0, 5).map(stop => <li key={stop.id}>
+          <ul className="nearby-stops">{(showAll ? stops : stops.slice(0, 5)).map(stop => <li key={stop.id}>
             <div>
               <strong>{stop.name}</strong><br />
               {shortDistance(stop.meters)} straight-line · {wheelchairLabel(stop.wheelchair)}
@@ -47,7 +50,10 @@ export function LocationPanel({ location, nearby, radius, setRadius, onBoard, on
               <button type="button" className="board-button" onClick={() => onBoard(stop.id, mode)}>Departures</button>
             </div>
           </li>)}</ul>
-          {stops.length > 5 && <p>Showing the 5 nearest.</p>}
+          {stops.length > 5 && <button type="button" className="board-button"
+            onClick={() => setExpanded(previous => ({ ...previous, [mode]: !showAll }))}>
+            {showAll ? 'Show fewer' : 'Show all ' + stops.length + (mode === 'rail' ? ' stations' : ' stops')}
+          </button>}
         </details>
       })}
     </>}

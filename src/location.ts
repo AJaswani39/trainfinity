@@ -59,6 +59,7 @@ export function shouldRefreshNearby(previous: LocationFix | undefined, next: Loc
   if (!next) return previous !== undefined
   if (!previous) return true
   return straightLineMeters(previous.point, next.point) >= nearbyRefreshMeters
+    || Math.abs(next.accuracy - previous.accuracy) >= nearbyRefreshMeters
 }
 
 export function boardingCutoff(departure: number, stop?: NearbyStop) {
