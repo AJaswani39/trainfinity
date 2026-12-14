@@ -28,6 +28,7 @@ import { refreshWatchedJourney, useAppDispatch, useWatchedJourney, watchJourney 
 import { updateRescue } from './store.ts'
 import type { RescueAlternative } from './rescuefinity.ts'
 import { rankRescueAlternatives, rescueState } from './rescuefinity.ts'
+import { useDisruptions } from './store.ts'
 
 const stations = new Map(railStations.map(station => [station.id, station.name]))
 const stationOptions = [...railStations].sort((a, b) => a.name.localeCompare(b.name))
@@ -175,6 +176,7 @@ function Failure({ failure }: { failure: JourneyFailure }) {
 export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSnapshot; alerts?: AlertSnapshot; location: PlannerLocation }) {
   const dispatch = useAppDispatch()
   const watched = useWatchedJourney()
+  const disruptions = useDisruptions()
   const [includeBuses, setIncludeBuses] = useDisplayPreference('plan-bus', false, isBoolean)
   const [manualOrigin, setOrigin] = useDisplayPreference('rail-origin', '', isSmallString)
   const [destination, setDestination] = useDisplayPreference('rail-destination', '', isSmallString)
@@ -205,8 +207,55 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
   const clockMinute = Math.floor(now / minuteMs) * minuteMs
   const timetable = useMemo(() => !includeBuses && data ? materializeJourneys(data[1], data[0], stations, day) : undefined,
     [data, day, includeBuses])
-  const evidence = useMemo(() => timetable?.covered ? journeyEvidence(timetable, stations, clockMinute, rail, alerts) : undefined,
-    [timetable, clockMinute, rail, alerts])
+  const evidence = useMemo(() => {
+    if (!timetable?.covered) return undefined
+    const base = journeyEvidence(timetable, stations, clockMinute, rail, alerts)
+    const adjusted = {
+      ...base,
+      timing: new Map(base.timing),
+      blocked: new Map(base.blocked),
+      departureBlocked: new Map(base.departureBlocked),
+      canceled: new Map(base.canceled),
+      railFresh: disruptions.stalePredictions || disruptions.backendOffline ? false : base.railFresh,
+      alertsFresh: disruptions.alertExpired || disruptions.backendOffline ? false : base.alertsFresh,
+    }
+    if (disruptions.alertExpired || disruptions.backendOffline) adjusted.warnings = []
+    for (const disruption of disruptions.trips) {
+      if (disruption.mode !== 'rail') continue
+      const trip = timetable.trips.find(candidate => candidate.id === disruption.tripKey
+        || candidate.tripId === disruption.tripKey)
+      if (!trip) continue
+      if (disruption.canceled) {
+        adjusted.canceled.set(trip.id, { id: 'simulation/' + disruption.id, text: 'Simulated cancellation',
+          title: 'SIMULATED cancellation', source: 'GTFS trip updates', sourceId: disruption.id,
+          url: '', publishedAt: null, listingExpiresAt: null, periods: [],           category: 'cancellation',
+          severity: 'warning', stations: [], lines: [trip.line], tripIds: [trip.tripId],
+          calls: [], segments: [], tripImpacts: [] })
+      }
+      for (const call of trip.calls) {
+        const existing = adjusted.timing.get(call.id)
+        const callTiming = existing ?? { arrival: call.arrival, departure: call.departure, basis: 'scheduled' as const }
+        if (disruption.departureDelayMs || disruption.arrivalDelayMs) {
+          adjusted.timing.set(call.id, {
+            arrival: callTiming.arrival === null ? null : callTiming.arrival + disruption.arrivalDelayMs,
+            departure: callTiming.departure === null ? null : callTiming.departure + disruption.departureDelayMs,
+            basis: 'prediction',
+          })
+        }
+        if (disruption.shortTurnStation && call.station === disruption.shortTurnStation) {
+          const index = trip.calls.indexOf(call)
+          for (const later of trip.calls.slice(index + 1)) {
+            adjusted.blocked.set(later.id, { id: 'simulation/short/' + later.id, text: 'Simulated short-turn',
+              title: 'SIMULATED short-turn', source: 'GTFS trip updates', sourceId: disruption.id,
+              url: '', publishedAt: null, listingExpiresAt: null, periods: [], category: 'disruption',
+              severity: 'warning', stations: [], lines: [trip.line], tripIds: [trip.tripId],
+              calls: [], segments: [], tripImpacts: [] })
+          }
+        }
+      }
+    }
+    return adjusted
+  }, [timetable, clockMinute, rail, alerts, disruptions])
   const result = useMemo(() => timetable && evidence && origin && destination && origin !== destination
     ? planJourneys(timetable, origin, destination, buffer, evidence) : undefined, [timetable, evidence, origin, destination, buffer])
   useEffect(() => {

@@ -9,6 +9,7 @@ import type { BusCommand } from './busWorker.ts'
 import { getBusAlerts, getBusUpdates, getBusVehicles, getWebsiteBusAlerts } from './busFeeds.ts'
 import { readBusCatalog } from './busTimetable.ts'
 import type { HistoryService } from './history/service.ts'
+import type { DisruptionState } from '../src/disruptionSimulator.ts'
 
 function cached<T>(interval: number, read: () => Promise<{ at: number; data: T[]; fresh?: boolean }>) {
   let value: { at: number | null; data: T[]; fresh: boolean } = { at: null, data: [], fresh: false }
@@ -80,16 +81,43 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
   let planBucket = 0
   let enriched: { at: number | null; request: Promise<BusVehicle[]> } | undefined
 
-  async function evidence(simulated = false, simulatedNow = Date.now()) {
+  async function evidence(simulated = false, simulatedNow = Date.now(), disruptionState?: DisruptionState) {
     const [predictions, gtfs, website] = await Promise.all([updates(), officialAlerts(), siteAlerts()])
     const alerts = [...gtfs.data, ...website.data]
     const now = simulated ? simulatedNow : Date.now()
+    const stale = !!disruptionState?.stalePredictions || !!disruptionState?.backendOffline
+    const syntheticUpdates: BusTripUpdate[] = (disruptionState?.trips ?? [])
+      .filter(disruption => disruption.mode === 'bus')
+      .map(disruption => {
+        const parts = disruption.tripKey.split('/')
+        const tripId = parts.at(-1) ?? disruption.tripKey
+        const serviceDate = parts.length >= 3
+          ? parts[1] : new Date(now).toISOString().slice(0, 10).replaceAll('-', '')
+        return {
+          tripId, routeId: null, serviceDate, observedAt: now,
+          canceled: disruption.canceled,
+          calls: [{
+            sequence: null,
+            stopId: disruption.shortTurnStation ?? null,
+            skipped: !!disruption.shortTurnStation,
+            noData: false,
+            arrival: disruption.arrivalDelayMs ? now + disruption.arrivalDelayMs : null,
+            departure: disruption.departureDelayMs ? now + disruption.departureDelayMs : null,
+            arrivalDelay: disruption.arrivalDelayMs ? disruption.arrivalDelayMs / 1000 : null,
+            departureDelay: disruption.departureDelayMs ? disruption.departureDelayMs / 1000 : null,
+          }],
+        }
+      })
+    const liveUpdates = stale ? [] : predictions.fresh ? predictions.data : []
+    const simulatedAlerts = disruptionState?.alertExpired || disruptionState?.backendOffline ? [] : alerts
     return { now,
-      updates: simulated ? [] : predictions.fresh ? predictions.data : [],
-      predictions: { at: simulated ? null : predictions.at, fresh: simulated ? false : predictions.fresh },
-      alerts: simulated ? [] : alerts,
-      gtfsAlerts: { at: simulated ? null : gtfs.at, fresh: simulated ? false : gtfs.fresh },
-      websiteAlerts: { at: simulated ? null : website.at, fresh: simulated ? false : website.fresh } }
+      updates: simulated ? syntheticUpdates : liveUpdates,
+      predictions: { at: stale || simulated ? null : predictions.at, fresh: simulated ? !stale : predictions.fresh },
+      alerts: simulated ? simulatedAlerts : alerts,
+      gtfsAlerts: { at: simulated ? null : gtfs.at,
+        fresh: simulated ? !disruptionState?.alertExpired && !disruptionState?.backendOffline : gtfs.fresh },
+      websiteAlerts: { at: simulated ? null : website.at,
+        fresh: simulated ? !disruptionState?.alertExpired && !disruptionState?.backendOffline : website.fresh } }
   }
 
   app.get('/api/bus/catalog', (_request, response) => response.sendFile(catalogPath, { maxAge: 3_600_000 }))
@@ -127,13 +155,23 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
     if (simulated && (!Number.isSafeInteger(now) || now! < 0)) { response.status(400).json({ message: 'Invalid simulation time.' }); return }
     try {
       response.set('Cache-Control', 'no-store')
-        .json(await jobs.request({ kind: 'board', stop: request.params.stop, evidence: await evidence(simulated, now) }))
+        .json(await jobs.request({ kind: 'board', stop: request.params.stop,
+          evidence: await evidence(simulated, now, disruptionState(request.query.disruptionState)) }))
     } catch { response.status(503).json({ message: 'Bus departures unavailable.' }) }
   })
 
   function validStop(value: unknown): value is string {
     return typeof value === 'string' && value.length < 100 && (value.startsWith('bus/') && Object.hasOwn(catalog.stops, value.slice(4))
       || value.startsWith('rail/') && railIds.has(value.slice(5)))
+  }
+
+  function disruptionState(value: unknown): DisruptionState | undefined {
+    if (typeof value !== 'string') return undefined
+    try {
+      const parsed = JSON.parse(value)
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.trips)) return undefined
+      return parsed as DisruptionState
+    } catch { return undefined }
   }
 
   app.get('/api/bus/journeys', async (request, response) => {
@@ -162,7 +200,7 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
       return
     }
     try {
-      const data = await evidence(simulated, now)
+      const data = await evidence(simulated, now, disruptionState(request.query.disruptionState))
       const currentRail = rail()
       const currentAlerts = railAlerts()
       const busAlertsFresh = data.websiteAlerts.fresh && data.gtfsAlerts.fresh

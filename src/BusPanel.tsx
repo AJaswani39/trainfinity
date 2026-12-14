@@ -6,15 +6,20 @@ import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import { classifyDeparture, reachabilityClassNames } from './walking.ts'
 import type { BoardingWalkEstimate } from './walking.ts'
 import { getSimulationNow, useSimulationClock } from './simulation.ts'
+import { useDisruptions } from './store.ts'
 
 const time = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 const routesCollator = new Intl.Collator('en', { numeric: true })
 
 export function StopBoard({ id, catalog, close, walk }: { id: string; catalog: BusCatalog; close: () => void; walk?: BoardingWalkEstimate }) {
   const simulation = useSimulationClock()
+  const disruptions = useDisruptions()
   const board = useBusResource<BusBoard>(
     '/api/bus/stops/' + encodeURIComponent(id)
-      + (simulation.enabled ? '?simulation=1&now=' + simulation.now : ''), 30_000)
+      + (simulation.enabled ? '?' + new URLSearchParams({
+        simulation: '1', now: String(simulation.now),
+        disruptionState: JSON.stringify(disruptions),
+      }).toString() : ''), 30_000)
   const [now, setNow] = useState(getSimulationNow)
   useEffect(() => {
     setNow(getSimulationNow())

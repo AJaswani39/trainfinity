@@ -5,6 +5,8 @@ import { connectionSnapshot } from './connectivity.ts'
 import { fetchApi } from './transitApi.ts'
 import type { WatchedJourney } from './watchfinity.ts'
 import type { RescueAlternative, RescueState } from './rescuefinity.ts'
+import type { DisruptionState, TripDisruption, DisruptionEvent } from './disruptionSimulator.ts'
+import { initialDisruptionState } from './disruptionSimulator.ts'
 
 export const refreshRail = createAsyncThunk('rail/refresh', async (_, { signal }) => {
   const epoch = connectionSnapshot().epoch
@@ -93,9 +95,36 @@ const rescue = createSlice({
 })
 
 export const { updateRescue } = rescue.actions
-export const store = configureStore({ reducer: { rail: rail.reducer, watch: watch.reducer, rescue: rescue.reducer } })
+const disruptions = createSlice({
+  name: 'disruptions',
+  initialState: initialDisruptionState as DisruptionState,
+  reducers: {
+    setTripDisruption(state, action: { payload: TripDisruption }) {
+      const existing = state.trips.findIndex(trip => trip.id === action.payload.id)
+      if (existing >= 0) state.trips[existing] = action.payload
+      else state.trips.push(action.payload)
+    },
+    removeTripDisruption(state, action: { payload: string }) {
+      state.trips = state.trips.filter(trip => trip.id !== action.payload)
+    },
+    setStalePredictions(state, action: { payload: boolean }) { state.stalePredictions = action.payload },
+    setBackendOffline(state, action: { payload: boolean }) { state.backendOffline = action.payload },
+    setAlertExpired(state, action: { payload: boolean }) { state.alertExpired = action.payload },
+    resetDisruptions() { return initialDisruptionState },
+    addDisruptionEvent(state, action: { payload: DisruptionEvent }) { state.events.push(action.payload) },
+  },
+})
+
+export const {
+  setTripDisruption, removeTripDisruption, setStalePredictions,
+  setBackendOffline, setAlertExpired, resetDisruptions, addDisruptionEvent,
+} = disruptions.actions
+export const store = configureStore({
+  reducer: { rail: rail.reducer, watch: watch.reducer, rescue: rescue.reducer, disruptions: disruptions.reducer },
+})
 type RootState = ReturnType<typeof store.getState>
 export const useRail = () => useSelector((state: RootState) => state.rail)
 export const useWatchedJourney = () => useSelector((state: RootState) => state.watch)
 export const useRescue = () => useSelector((state: RootState) => state.rescue)
+export const useDisruptions = () => useSelector((state: RootState) => state.disruptions)
 export const useAppDispatch = useDispatch.withTypes<typeof store.dispatch>()

@@ -451,6 +451,11 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .watchfinity-details { max-height: min(58vh, 520px); overflow-y: auto; padding: 0 9px 9px; border-top: 1px solid #263344; }
 .watchfinity-details[hidden] { display: none; }
 .watch-stop-button { margin-top: 8px; }
+.disruption-controls { display: grid; gap: 6px; margin-top: 8px; }
+.disruption-controls label { display: grid; gap: 3px; }
+.disruption-controls select, .disruption-controls input { min-width: 0; }
+.disruption-log { max-height: 150px; overflow-y: auto; margin-top: 8px; border-top: 1px solid #45576b; padding-top: 6px; }
+.disruption-log ol { margin: 4px 0 0; padding-left: 18px; }
 .watchfinity-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .watchfinity-heading h2 { margin: 0; }
 .watchfinity-panel dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 4px 8px; }

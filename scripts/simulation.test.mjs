@@ -4,6 +4,7 @@ import { advanceSimulation, disableSimulation, formatAtlantaDateTime, parseAtlan
   setSimulationNow, useSimulationClock } from '../src/simulation.ts'
 import { atlantaDay, serviceDayStart } from '../shared/atlantaTime.ts'
 import { operatingDay } from '../src/journeyTimetable.ts'
+import { cancelConsecutive, cancelTripState, reinstateTrip } from '../src/disruptionSimulator.ts'
 
 test('parses Atlanta date-time strings and formats midnight accurately', () => {
   const midnight = parseAtlantaDateTime('2026-12-14T00:00')
@@ -42,4 +43,15 @@ test('handles DST spring gaps and fall ambiguity without choosing an arbitrary i
   const fall = parseAtlantaDateTime('2026-11-01T02:00')
   assert.ok(fall)
   assert.equal(formatAtlantaDateTime(fall), '2026-11-01T02:00')
+})
+
+test('disruption simulator cancels, reinstates and resets deterministic trip fixtures', () => {
+  let state = { trips: [], stalePredictions: false, backendOffline: false, alertExpired: false, events: [] }
+  const trip = { id: 'rail/red/1', mode: 'rail', tripKey: 'red/1', route: 'RED' }
+  state = { ...state, trips: cancelTripState(state, trip) }
+  assert.equal(state.trips[0].canceled, true)
+  state = reinstateTrip(state, trip.id)
+  assert.equal(state.trips[0].canceled, false)
+  state = { ...state, trips: cancelConsecutive(state, { ...trip, canceled: false, departureDelayMs: 0, arrivalDelayMs: 0 }, 3) }
+  assert.equal(state.trips.filter(item => item.canceled).length, 3)
 })

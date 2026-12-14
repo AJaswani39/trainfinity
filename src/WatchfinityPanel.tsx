@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { assessDeathGate, assessWatchState, formatCountdown, latestViableJourneyStart,
   minimumTransferMargin, nextRequiredAction, nextWatchedDeparture } from './watchfinity.ts'
-import { stopWatching, useAppDispatch, useWatchedJourney } from './store.ts'
+import { stopWatching, useAppDispatch, useDisruptions, useWatchedJourney } from './store.ts'
 import { getSimulationNow, useSimulationClock } from './simulation.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { useRescue, watchJourney as watchJourneyAction } from './store.ts'
@@ -17,6 +17,7 @@ function minutes(milliseconds: number) {
 export function WatchfinityPanel() {
   const journey = useWatchedJourney()
   const rescue = useRescue()
+  const disruptions = useDisruptions()
   const dispatch = useAppDispatch()
   const connection = useConnectivity()
   const simulation = useSimulationClock()
@@ -27,7 +28,7 @@ export function WatchfinityPanel() {
     return () => window.clearInterval(timer)
   }, [])
   if (!journey) return null
-  const connected = !isDisconnected(connection.status)
+  const connected = !disruptions.backendOffline && !isDisconnected(connection.status)
   const state = assessWatchState(journey, now, connected, simulation.enabled)
   const next = nextWatchedDeparture(journey, now)
   const walkingDeadline = journey.depart - journey.originWalkMs

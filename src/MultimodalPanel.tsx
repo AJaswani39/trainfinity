@@ -15,6 +15,7 @@ import { refreshWatchedJourney, useAppDispatch, useWatchedJourney, watchJourney 
 import { updateRescue } from './store.ts'
 import type { RescueAlternative } from './rescuefinity.ts'
 import { rankRescueAlternatives, rescueState } from './rescuefinity.ts'
+import { useDisruptions } from './store.ts'
 
 const time = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -151,6 +152,7 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
   const dispatch = useAppDispatch()
   const watched = useWatchedJourney()
   const simulation = useSimulationClock()
+  const disruptions = useDisruptions()
   const catalog = useBusCatalog(true)
   const options = useMemo(() => [
     ...railStations.map(station => ({ id: 'rail/' + station.id, name: station.name })),
@@ -179,6 +181,7 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
       buffer: String(buffer),
       ...(nearbyOrigins.length ? { origins: JSON.stringify(nearbyOrigins) } : {}),
       ...(simulation.enabled ? { simulation: '1', now: String(simulation.now) } : {}),
+      ...(simulation.enabled ? { disruptionState: JSON.stringify(disruptions) } : {}),
     }) : null
   const plan = useBusResource<MultimodalResult>(path, 35_000)
   useEffect(() => {
