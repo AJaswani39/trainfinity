@@ -4,6 +4,7 @@ import type { RailSnapshot } from '../shared/rail.ts'
 import { connectionSnapshot } from './connectivity.ts'
 import { fetchApi } from './transitApi.ts'
 import type { WatchedJourney } from './watchfinity.ts'
+import type { RescueAlternative, RescueState } from './rescuefinity.ts'
 
 export const refreshRail = createAsyncThunk('rail/refresh', async (_, { signal }) => {
   const epoch = connectionSnapshot().epoch
@@ -69,8 +70,32 @@ const watch = createSlice({
 })
 
 export const { watchJourney, refreshWatchedJourney, stopWatching } = watch.actions
-export const store = configureStore({ reducer: { rail: rail.reducer, watch: watch.reducer } })
+interface RescueStoreState {
+  state: RescueState
+  reason: string
+  alternatives: RescueAlternative[]
+  searching: boolean
+}
+
+const rescue = createSlice({
+  name: 'rescue',
+  initialState: {
+    state: 'NO VIABLE ALTERNATIVE FOUND',
+    reason: '',
+    alternatives: [],
+    searching: false,
+  } as RescueStoreState,
+  reducers: {
+    updateRescue(_state, action: { payload: Partial<RescueStoreState> }) {
+      return { state: 'NO VIABLE ALTERNATIVE FOUND', reason: '', alternatives: [], searching: false, ...action.payload }
+    },
+  },
+})
+
+export const { updateRescue } = rescue.actions
+export const store = configureStore({ reducer: { rail: rail.reducer, watch: watch.reducer, rescue: rescue.reducer } })
 type RootState = ReturnType<typeof store.getState>
 export const useRail = () => useSelector((state: RootState) => state.rail)
 export const useWatchedJourney = () => useSelector((state: RootState) => state.watch)
+export const useRescue = () => useSelector((state: RootState) => state.rescue)
 export const useAppDispatch = useDispatch.withTypes<typeof store.dispatch>()

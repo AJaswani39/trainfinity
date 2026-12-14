@@ -417,6 +417,8 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .watch-idm, .watch-death-gate { color: #ffcb90; }
 .watch-strandfinity, .watch-cosmic-silence { color: #ffb0ba; }
 .watch-unverified { color: #b8cada; }
+.rescuefinity-panel { margin-top: 10px; border-top: 1px solid #45576b; padding-top: 8px; }
+.rescue-alternative { display: grid; gap: 4px; margin-top: 8px; padding: 8px; border: 1px solid #45576b; border-radius: 7px; }
 .death-gate-countdown { display: grid; gap: 2px; margin: 8px 0; padding: 7px; border: 1px solid #45576b; border-radius: 6px; }
 .reach-likely { color: #84efcf; }
 .reach-tight { color: #ffcb90; }

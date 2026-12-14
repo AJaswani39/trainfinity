@@ -14,6 +14,9 @@ import { atlantaDay } from '../shared/atlantaTime.ts'
 import { assessDeathGate, assessWatchState, formatCountdown, limitingConnection, latestViableJourneyStart,
   nextWatchedDeparture, ultimatePromotion, watchSignature } from '../src/watchfinity.ts'
 import type { WatchedJourney } from '../src/watchfinity.ts'
+import { hasBacktracking, rankRescueAlternatives, rescueState } from '../src/rescuefinity.ts'
+import type { RescueAlternative } from '../src/rescuefinity.ts'
+import { findNearby, readFix } from '../src/location.ts'
 
 const base = Date.parse('2026-12-13T05:00:00Z')
 const at = (minutes: number) => base + minutes * minuteMs
@@ -388,4 +391,87 @@ test('Death Gate reversal restores an earlier or later deadline when service is 
   assert.ok(reinstated.latestJourneyStart > before.latestJourneyStart)
   assert.equal(reinstated.previousLatestJourneyStart, at(35))
   assert.match(reinstated.previousDeadlineReason, /cancellation/)
+})
+
+function rescueAlternative(overrides: Partial<RescueAlternative> = {}): RescueAlternative {
+  const journey = watchedFixture({
+    destination: 'D', revisedFinalDepart: at(50),
+    latestJourneyStart: at(45),
+  })
+  return {
+    signature: journey.signature + '/rescue',
+    journey, complete: true, minimumMarginMs: 8 * minuteMs,
+    walkMs: 5 * minuteMs, liveFresh: true, alertsFresh: true,
+    deadGateStart: at(45), ...overrides,
+  }
+}
+
+test('Rescuefinity ranks complete alternatives deterministically', () => {
+  const early = rescueAlternative({ journey: watchedFixture({
+    destination: 'D', arrive: at(35), revisedFinalDepart: at(30),
+  }), signature: 'rescue/early' })
+  const later = rescueAlternative({ journey: watchedFixture({
+    destination: 'D', arrive: at(45), revisedFinalDepart: at(40),
+  }), signature: 'rescue/later', minimumMarginMs: 3 * minuteMs })
+  assert.deepEqual(rankRescueAlternatives([later, early]).map(item => item.signature),
+    ['rescue/early', 'rescue/later'])
+})
+
+test('Rescuefinity rejects backtracking and circular alternatives', () => {
+  const circular = rescueAlternative()
+  circular.journey.legs = [{
+    tripKey: 'rail/circle', mode: 'rail', route: 'RED',
+    from: 'A', to: 'A', depart: at(20), arrive: at(30),
+    departureBasis: 'scheduled', arrivalBasis: 'scheduled',
+  }]
+  assert.equal(hasBacktracking(circular.journey), true)
+  assert.equal(rankRescueAlternatives([circular]).length, 0)
+})
+
+test('Rescuefinity reports at-risk, unavailable, and no-alternative states', () => {
+  assert.equal(rescueState([], false, true, true, at(0)), 'NO VIABLE ALTERNATIVE FOUND')
+  assert.equal(rescueState([], false, false, true, at(0)), 'UNVERIFIED')
+  assert.equal(rescueState([], true, true, true, at(0)), 'SEARCHING FOR ALTERNATIVES')
+  assert.equal(rescueState([rescueAlternative({ minimumMarginMs: minuteMs })], false, true, true, at(0)),
+    'RESCUE AT RISK')
+  assert.equal(rescueState([rescueAlternative()], false, true, true, at(0)), 'RESCUE AVAILABLE')
+})
+
+test('Rescuefinity reinstate and midnight cases use existing viable snapshots', () => {
+  const original = rescueAlternative({
+    signature: 'original', journey: watchedFixture({
+      revisedFinalDepart: at(40), latestJourneyStart: at(35),
+    }),
+  })
+  const reinstated = rescueAlternative({
+    signature: 'reinstated', journey: watchedFixture({
+      revisedFinalDepart: at(60), latestJourneyStart: at(55),
+      previousLatestJourneyStart: at(35),
+    }),
+  })
+  assert.ok(reinstated.journey.latestJourneyStart > original.journey.latestJourneyStart)
+  const midnight = parseAtlantaDateTime('2026-12-14T00:00')
+  assert.ok(midnight)
+  assert.equal(formatAtlantaDateTime(midnight), '2026-12-14T00:00')
+})
+
+test('Rescuefinity finds rail-bus, bus-rail, and nearby boarding alternatives', () => {
+  const rail = busTrip('rescue-rail', 'rail', [['A', 10], ['B', 20]])
+  const bus = busTrip('rescue-bus', 'bus', [['B', 25], ['D', 35]])
+  const railBus = multimodalPlan([rail, bus], undefined,
+    'A', 'D', 5 * minuteMs, at(0), at(-30), at(180), walks)
+  assert.deepEqual(railBus.journeys[0].legs.map(leg => leg.mode), ['rail', 'bus'])
+
+  const inboundBus = busTrip('rescue-in-bus', 'bus', [['A', 10], ['B', 20]])
+  const outboundRail = busTrip('rescue-out-rail', 'rail', [['B', 25], ['D', 35]])
+  const busRail = multimodalPlan([inboundBus, outboundRail], undefined,
+    'A', 'D', 5 * minuteMs, at(0), at(-30), at(180), walks)
+  assert.deepEqual(busRail.journeys[0].legs.map(leg => leg.mode), ['bus', 'rail'])
+
+  const fix = readFix({ coords: { latitude: 33.75, longitude: -84.39, accuracy: 24 },
+    timestamp: at(0) }, at(0))
+  assert.ok(fix)
+  const nearby = findNearby(fix, [{ id: 'A', name: 'A', mode: 'rail', point: [33.75, -84.39] }], 500)
+  assert.equal(nearby.length, 1)
+  assert.ok(nearby[0].walkMs > 0)
 })

@@ -25,6 +25,9 @@ import { watchSignature } from './watchfinity.ts'
 import { ultimatePromotion } from './watchfinity.ts'
 import type { WatchedJourney, WatchedLeg } from './watchfinity.ts'
 import { refreshWatchedJourney, useAppDispatch, useWatchedJourney, watchJourney } from './store.ts'
+import { updateRescue } from './store.ts'
+import type { RescueAlternative } from './rescuefinity.ts'
+import { rankRescueAlternatives, rescueState } from './rescuefinity.ts'
 
 const stations = new Map(railStations.map(station => [station.id, station.name]))
 const stationOptions = [...railStations].sort((a, b) => a.name.localeCompare(b.name))
@@ -220,6 +223,83 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
       alertsFresh: evidence.alertsFresh,
       calculatedAt: getSimulationNow(),
     }))
+    const timeout = window.setTimeout(() => {
+      const threatened = !result.journeys.some(journey =>
+        journey.legs.every((leg, index) => watched.legs[index]?.tripKey === leg.trip.id
+          && watched.legs[index]?.depart === leg.depart))
+        || watched.transfers.some(transfer => transfer.threatened)
+        || watched.departureDeadlineChangeMs !== 0
+        || watched.revisedFinalDepart <= getSimulationNow()
+        || failures.some(failure => failure.kind === 'canceled')
+      if (!threatened) {
+        dispatch(updateRescue({
+          state: 'NO VIABLE ALTERNATIVE FOUND',
+          searching: false,
+          reason: 'The original watched journey is viable again.',
+          alternatives: [],
+        }))
+        return
+      }
+      dispatch(updateRescue({ state: 'SEARCHING FOR ALTERNATIVES', searching: true,
+        reason: failures.find(failure => failure.kind === 'canceled')?.kind === 'canceled'
+          ? 'A required trip was confirmed cancelled.'
+          : watched.transfers.some(transfer => transfer.threatened)
+            ? 'A required transfer is threatened.'
+            : 'The watched journey is no longer feasible.',
+        alternatives: [] }))
+      const alternatives: RescueAlternative[] = result.journeys
+        .filter(journey => journey.legs.every((leg, index) =>
+          watched.legs[index]?.tripKey !== leg.trip.id || watched.legs[index]?.depart !== leg.depart))
+        .map(journey => {
+          const margins = transferMargins(journey, buffer)
+          const legs: WatchedLeg[] = journey.legs.map(leg => ({
+            tripKey: leg.trip.id, mode: 'rail', route: leg.trip.line,
+            from: stationName(leg.from.station), to: stationName(leg.to.station),
+            depart: leg.depart, arrive: leg.arrive,
+            departureBasis: leg.departureBasis, arrivalBasis: leg.arrivalBasis,
+          }))
+          const minimumMarginMs = margins.length ? Math.min(...margins.map(transfer => transfer.margin)) : Infinity
+          const deadGateStart = journey.depart - (boarding.choice?.walkMs ?? 0)
+          const snapshot: WatchedJourney = {
+            mode: 'rail', signature: watchSignature('rail', legs),
+            origin: stationName(journey.legs[0].from.station),
+            destination: stationName(journey.legs.at(-1)!.to.station),
+            depart: journey.depart, arrive: journey.arrive,
+            originWalkMs: boarding.choice?.walkMs ?? 0, bufferMinutes: buffer, legs,
+            transfers: margins.map(transfer => ({
+              station: stationName(transfer.station), windowMs: transfer.window,
+              marginMs: transfer.margin, threatened: transfer.threatened,
+            })),
+            feasible: true, cosmicSilence: false,
+            liveFresh: evidence.railFresh, alertsFresh: evidence.alertsFresh,
+            calculatedAt: getSimulationNow(),
+            originalScheduledDepart: journey.depart, revisedFinalDepart: journey.depart,
+            departureDeadlineChangeMs: 0, promotionReason: 'No confirmed schedule change',
+            affectedDestination: stationName(journey.legs.at(-1)!.to.station),
+            threateningLeg: margins.slice().sort((a, b) => a.margin - b.margin)[0]
+              ? stationName(margins.slice().sort((a, b) => a.margin - b.margin)[0].station) : undefined,
+            latestJourneyStart: deadGateStart,
+            previousLatestJourneyStart: deadGateStart,
+            limitingConnection: margins.length
+              ? stationName(margins.slice().sort((a, b) => a.margin - b.margin)[0].station)
+              : 'No downstream transfer',
+            previousDeadlineReason: 'No confirmed schedule change',
+          }
+          return {
+            signature: snapshot.signature, journey: snapshot, complete: true,
+            minimumMarginMs: minimumMarginMs === Infinity ? 0 : minimumMarginMs,
+            walkMs: boarding.choice?.walkMs ?? 0,
+            liveFresh: evidence.railFresh, alertsFresh: evidence.alertsFresh,
+            deadGateStart,
+          }
+        })
+      const ranked = rankRescueAlternatives(alternatives)
+      dispatch(updateRescue({
+        state: rescueState(ranked, false, evidence.railFresh, evidence.alertsFresh, getSimulationNow()),
+        searching: false, alternatives: ranked,
+      }))
+    }, 300)
+    return () => window.clearTimeout(timeout)
   }, [result, evidence, timetable, watched?.signature, dispatch])
   const remaining = result?.journeys.filter(journey => boardingCutoff(journey.depart, boarding.choice) > now) ?? []
   const final = remaining.at(-1)

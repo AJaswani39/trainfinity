@@ -4,6 +4,7 @@ import { assessDeathGate, assessWatchState, formatCountdown, latestViableJourney
 import { stopWatching, useAppDispatch, useWatchedJourney } from './store.ts'
 import { getSimulationNow, useSimulationClock } from './simulation.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
+import { useRescue, watchJourney as watchJourneyAction } from './store.ts'
 
 const time = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -15,6 +16,7 @@ function minutes(milliseconds: number) {
 
 export function WatchfinityPanel() {
   const journey = useWatchedJourney()
+  const rescue = useRescue()
   const dispatch = useAppDispatch()
   const connection = useConnectivity()
   const simulation = useSimulationClock()
@@ -50,6 +52,26 @@ export function WatchfinityPanel() {
       <span className="journey-countdown">{formatCountdown(countdownRemaining)}</span>
     </div>
     <p>{journey.origin} → {journey.destination}</p>
+    <section className="rescuefinity-panel" aria-label="Rescue alternatives">
+      <div className="watchfinity-heading">
+        <h3>Rescuefinity</h3>
+        <strong>{rescue.searching ? 'SEARCHING FOR ALTERNATIVES' : rescue.state}</strong>
+      </div>
+      {rescue.reason && <p>{rescue.reason}</p>}
+      {rescue.alternatives.map(alternative => {
+        const deadGate = latestViableJourneyStart(alternative.journey)
+        return <article key={alternative.signature} className="rescue-alternative">
+          <strong>{alternative.journey.origin} → {alternative.journey.destination}</strong>
+          <div>Arrival <time>{time.format(alternative.journey.arrive)}</time></div>
+          <div>Walking estimate: {minutes(alternative.walkMs)} min · minimum margin: {minutes(alternative.minimumMarginMs)} min</div>
+          <div>Alternative Death Gate: {time.format(deadGate)} · {formatCountdown(deadGate - now)}</div>
+          <div>Freshness: {alternative.liveFresh && alternative.alertsFresh ? 'Fresh live and alert data'
+            : 'Unavailable or stale live data'}</div>
+          <button type="button" className="board-button"
+            onClick={() => dispatch(watchJourneyAction(alternative.journey))}>Watch This Journey</button>
+        </article>
+      })}
+    </section>
     <dl>
       <dt>Latest viable journey start</dt>
       <dd>{time.format(latestStart)}</dd>
