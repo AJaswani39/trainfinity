@@ -12,7 +12,7 @@ import type { RailTripIndex } from '../shared/railTrips.ts'
 import type { RailSchedule } from '../src/departures.ts'
 import { atlantaDay } from '../shared/atlantaTime.ts'
 import { assessDeathGate, assessWatchState, formatCountdown, limitingConnection, latestViableJourneyStart,
-  nextWatchedDeparture, ultimatePromotion, watchSignature } from '../src/watchfinity.ts'
+  minimumTransferMargin, nextRequiredAction, nextWatchedDeparture, ultimatePromotion, watchSignature } from '../src/watchfinity.ts'
 import type { WatchedJourney } from '../src/watchfinity.ts'
 import { hasBacktracking, rankRescueAlternatives, rescueState } from '../src/rescuefinity.ts'
 import type { RescueAlternative } from '../src/rescuefinity.ts'
@@ -474,4 +474,19 @@ test('Rescuefinity finds rail-bus, bus-rail, and nearby boarding alternatives', 
   const nearby = findNearby(fix, [{ id: 'A', name: 'A', mode: 'rail', point: [33.75, -84.39] }], 500)
   assert.equal(nearby.length, 1)
   assert.ok(nearby[0].walkMs > 0)
+})
+
+test('Persistent panel exposes minimum margin and next required action', () => {
+  const journey = watchedFixture({
+    originWalkMs: 5 * minuteMs,
+    revisedFinalDepart: at(60),
+    latestJourneyStart: at(55),
+    transfers: [
+      { station: 'B', windowMs: 10 * minuteMs, marginMs: 7 * minuteMs, threatened: false },
+      { station: 'C', windowMs: 8 * minuteMs, marginMs: 3 * minuteMs, threatened: true },
+    ],
+  })
+  assert.equal(minimumTransferMargin(journey), 3 * minuteMs)
+  assert.equal(nextRequiredAction(journey, at(20)).kind, 'walk')
+  assert.equal(nextRequiredAction(journey, at(26)).kind, 'board')
 })

@@ -310,6 +310,15 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
   }
   .mobile-dock button[aria-pressed="true"] { color: #8aefdd; background: #172733; border-top-color: #64e6d2; }
   .mobile-dock button:focus-visible { outline-offset: -3px; }
+  .watchfinity-panel {
+    inset-inline: max(8px, var(--safe-left)) max(8px, var(--safe-right));
+    inset-block-end: calc(var(--dock-height) + 8px);
+    right: auto;
+    bottom: auto;
+    width: auto;
+    max-height: min(54vh, calc(100% - var(--dock-height) - 16px));
+  }
+  .watchfinity-details { max-height: min(42vh, calc(100vh - var(--dock-height) - 120px)); }
   .transit-sheet {
     position: absolute; inset-inline: 0; inset-block-end: var(--dock-height); z-index: 1200;
     display: flex; flex-direction: column; gap: 0; min-height: 0;
@@ -407,6 +416,41 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .nearby-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .nearby-walk { display: block; margin-top: 2px; }
 .watchfinity-panel { font-size: 12px; line-height: 1.5; }
+.watchfinity-panel {
+  position: fixed;
+  z-index: 1250;
+  right: 16px;
+  bottom: 16px;
+  width: min(360px, calc(100vw - 32px));
+  max-height: 72vh;
+  overflow: hidden;
+  border: 1px solid #45576b;
+  border-radius: 10px;
+  background: #121b28;
+  box-shadow: 0 12px 32px #0008;
+}
+.watchfinity-toggle {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.watchfinity-toggle > span:first-child { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.watchfinity-toggle .watch-state { margin: 0; }
+.watchfinity-compact { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0 9px 9px; }
+.watchfinity-compact > div { min-width: 0; display: grid; gap: 2px; }
+.watchfinity-compact span { color: #a6b5c8; font-size: 10px; }
+.watchfinity-compact strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.watchfinity-details { max-height: min(58vh, 520px); overflow-y: auto; padding: 0 9px 9px; border-top: 1px solid #263344; }
+.watchfinity-details[hidden] { display: none; }
+.watch-stop-button { margin-top: 8px; }
 .watchfinity-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .watchfinity-heading h2 { margin: 0; }
 .watchfinity-panel dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 4px 8px; }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { assessDeathGate, assessWatchState, formatCountdown, latestViableJourneyStart,
-  nextWatchedDeparture } from './watchfinity.ts'
+  minimumTransferMargin, nextRequiredAction, nextWatchedDeparture } from './watchfinity.ts'
 import { stopWatching, useAppDispatch, useWatchedJourney } from './store.ts'
 import { getSimulationNow, useSimulationClock } from './simulation.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
@@ -21,6 +21,7 @@ export function WatchfinityPanel() {
   const connection = useConnectivity()
   const simulation = useSimulationClock()
   const [now, setNow] = useState(getSimulationNow)
+  const [expanded, setExpanded] = useState(false)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(getSimulationNow()), 1000)
     return () => window.clearInterval(timer)
@@ -36,21 +37,31 @@ export function WatchfinityPanel() {
     ? 0 : latestStart - now
   const previousDeadlineText = journey.previousLatestJourneyStart
     ? time.format(journey.previousLatestJourneyStart) : 'No previous deadline'
+  const minimumMargin = minimumTransferMargin(journey)
+  const action = nextRequiredAction(journey, now)
   const freshness = journey.liveFresh && journey.alertsFresh
     ? 'Live and alert data fresh'
     : !journey.liveFresh && !journey.alertsFresh
       ? 'Live predictions and alerts unavailable'
       : !journey.liveFresh ? 'Live predictions unavailable' : 'Alert data unavailable'
-  return <section className="watchfinity-panel" aria-label="Watched journey">
-    <div className="watchfinity-heading">
-      <h2>Watchfinity</h2>
-      <button type="button" className="board-button" onClick={() => dispatch(stopWatching())}>Stop watching</button>
+  return <section className={'watchfinity-panel' + (expanded ? ' watchfinity-expanded' : '')}
+    aria-label="Watched journey" data-expanded={expanded}>
+    <header className="watchfinity-heading">
+      <button type="button" className="watchfinity-toggle" aria-expanded={expanded}
+        aria-controls="watchfinity-details" onClick={() => setExpanded(value => !value)}>
+        <span>
+          <strong>Watchfinity</strong>
+          <span className={'watch-state watch-' + state.toLowerCase().replaceAll(' ', '-')} role="status">{state}</span>
+        </span>
+        <span aria-hidden="true">{expanded ? '−' : '+'}</span>
+      </button>
+    </header>
+    <div className="watchfinity-compact" aria-live="polite">
+      <div><strong>{countdownState}</strong><span className="journey-countdown">{formatCountdown(countdownRemaining)}</span></div>
+      <div><span>{action.label}</span><strong>{action.at === undefined ? 'None' : time.format(action.at)}</strong></div>
+      <div><span>Rescue</span><strong>{rescue.searching ? 'SEARCHING' : rescue.state}</strong></div>
     </div>
-    <strong className={'watch-state watch-' + state.toLowerCase().replaceAll(' ', '-')}>{state}</strong>
-    <div className="death-gate-countdown">
-      <strong>{countdownState}</strong>
-      <span className="journey-countdown">{formatCountdown(countdownRemaining)}</span>
-    </div>
+    <div id="watchfinity-details" className="watchfinity-details" hidden={!expanded}>
     <p>{journey.origin} → {journey.destination}</p>
     <section className="rescuefinity-panel" aria-label="Rescue alternatives">
       <div className="watchfinity-heading">
@@ -79,6 +90,14 @@ export function WatchfinityPanel() {
       <dd>{previousDeadlineText}</dd>
       <dt>Limiting connection</dt>
       <dd>{journey.limitingConnection}</dd>
+      {minimumMargin !== undefined && <>
+        <dt>Minimum transfer margin</dt>
+        <dd>{minutes(minimumMargin)} min</dd>
+      </>}
+      {journey.departureDeadlineChangeMs !== 0 && <>
+        <dt>Ultimate Promotion</dt>
+        <dd>{journey.promotionReason}</dd>
+      </>}
       <dt>Original final scheduled departure</dt>
       <dd>{time.format(journey.originalScheduledDepart)}</dd>
       <dt>Revised final viable departure</dt>
@@ -110,5 +129,15 @@ export function WatchfinityPanel() {
       <dt>Connectivity</dt>
       <dd>{connected ? 'Backend connected' : connection.status}</dd>
     </dl>
+    <details className="watch-journey-breakdown">
+      <summary>Complete journey breakdown</summary>
+      <ol>{journey.legs.map(leg => <li key={leg.tripKey + '/' + leg.depart}>
+        <strong>{leg.mode === 'bus' ? 'Bus ' : ''}{leg.route}</strong>
+        <div>{leg.from} · <time>{time.format(leg.depart)}</time> → {leg.to} · <time>{time.format(leg.arrive)}</time></div>
+      </li>)}</ol>
+    </details>
+    <button type="button" className="board-button watch-stop-button"
+      onClick={() => dispatch(stopWatching())}>Stop watching</button>
+    </div>
   </section>
 }

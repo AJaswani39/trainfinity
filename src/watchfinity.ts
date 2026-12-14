@@ -75,6 +75,22 @@ export function latestViableJourneyStart(journey: WatchedJourney) {
   return journey.revisedFinalDepart - Math.max(0, journey.originWalkMs)
 }
 
+export function minimumTransferMargin(journey: WatchedJourney) {
+  return journey.transfers.length
+    ? Math.min(...journey.transfers.map(transfer => transfer.marginMs))
+    : undefined
+}
+
+export function nextRequiredAction(journey: WatchedJourney, now: number) {
+  const walkingDeadline = journey.depart - journey.originWalkMs
+  if (walkingDeadline > now) return { kind: 'walk', at: walkingDeadline,
+    label: 'Latest estimated walking start' }
+  const nextDeparture = nextWatchedDeparture(journey, now)
+  if (nextDeparture !== undefined) return { kind: 'board', at: nextDeparture,
+    label: 'Next required departure' }
+  return { kind: 'none', at: undefined, label: 'No remaining departure' }
+}
+
 export function limitingConnection(journey: WatchedJourney) {
   if (!journey.transfers.length) return 'No downstream transfer'
   return journey.transfers.slice().sort((a, b) => a.marginMs - b.marginMs)[0].station

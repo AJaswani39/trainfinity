@@ -252,6 +252,7 @@ export default function App() {
             locating={location.busy} locationNotice={location.message} onLocateDevice={locateDevice} />
           </Suspense>
           <MobileDock view={mobileView} onSelect={selectView} />
+          <WatchfinityPanel />
           <aside id="transit-sheet" className="transit-sheet" data-view={mobileView} data-expanded={sheetExpanded}
             data-stop-mode={stopMode} aria-label={compact ? undefined : 'Transit feed details'}
             aria-labelledby={compact ? 'transit-sheet-title' : undefined}>
@@ -326,7 +327,6 @@ export default function App() {
               </Suspense>}
             </details>
             <div className="sheet-group" data-panel="more"><AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} /></div>
-            <div className="panel" data-panel="more"><WatchfinityPanel /></div>
             {DevelopmentSimulationClock && <details className="panel history-section simulation-section" data-panel="more">
               <summary>Development simulator</summary>
               <Suspense fallback={<p>Loading simulator settings…</p>}><DevelopmentSimulationClock /></Suspense>
