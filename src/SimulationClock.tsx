@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { advanceSimulation, disableSimulation, enableSimulation, formatAtlantaDateTime,
   parseAtlantaDateTime, useSimulationClock } from './simulation.ts'
 
 export default function SimulationClock() {
   const clock = useSimulationClock()
   const [draft, setDraft] = useState(() => formatAtlantaDateTime(clock.enabled ? clock.now : Date.now()))
+  useEffect(() => {
+    if (clock.enabled) setDraft(formatAtlantaDateTime(clock.now))
+  }, [clock.enabled, clock.now])
   return <section className="simulation-panel" aria-label="Development simulated clock">
     <strong>DEVELOPMENT SIMULATOR</strong>
     {clock.enabled && <span className="simulation-banner" role="status">

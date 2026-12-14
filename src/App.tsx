@@ -207,7 +207,7 @@ export default function App() {
     return () => window.removeEventListener('trainfinity:android-back', back, true)
   }, [mobileView, compact, closeSheet, trainPath, closeTrainPath])
 
-  const trains = snapshot?.trains ?? emptyTrains
+  const trains = simulation.enabled ? emptyTrains : snapshot?.trains ?? emptyTrains
   const station = railStations.find(item => item.id === stationId)
   const selectedLine = trains.find(train => train.id === selectedId)?.line
   const stale = !!snapshot && (failed || snapshot.status === 'stale' || snapshot.positionsStale)
@@ -220,6 +220,7 @@ export default function App() {
       <header className="topbar">
         <div className="brand"><div className="brand-icon"><TrainFront size={23} /></div>train<span>Finity</span></div>
         <div className="topbar-tools">
+          {simulation.enabled && <span className="simulation-mode-badge" role="status">SIMULATION MODE</span>}
           {disconnected && <span className="connection-badge" role="status">{backendLabel}</span>}
           {!androidBuild && <PwaControls placement="header" />}
           <div className="location"><MapPin size={15} /> Atlanta, GA</div>
@@ -232,13 +233,10 @@ export default function App() {
             <p>Track MARTA rail and buses across Atlanta.</p>
           </div>
           <button className="refresh" aria-label={pending ? 'Refreshing rail feed' : 'Refresh rail feed'}
-            disabled={pending || disconnected} onClick={() => void dispatch(refreshRail())}>
+            disabled={pending || disconnected || simulation.enabled} onClick={() => void dispatch(refreshRail())}>
             <RefreshCw size={16} className={pending ? 'spinning' : ''} /> <span>{pending ? 'Refreshing' : 'Refresh'}</span>
           </button>
         </div>
-        {DevelopmentSimulationClock && <Suspense fallback={null}>
-          <DevelopmentSimulationClock />
-        </Suspense>}
         <div className="dashboard">
           <Suspense fallback={<section className="map-panel map-loading" aria-label="Loading transit map" />}>
           <TransitMap trains={trains} motion={motion} smooth={smooth} connected={status === 'connected'} offline={offline}
@@ -327,6 +325,10 @@ export default function App() {
               </Suspense>}
             </details>
             <div className="sheet-group" data-panel="more"><AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} /></div>
+            {DevelopmentSimulationClock && <details className="panel history-section simulation-section" data-panel="more">
+              <summary>Development simulator</summary>
+              <Suspense fallback={<p>Loading simulator settings…</p>}><DevelopmentSimulationClock /></Suspense>
+            </details>}
             <details className="panel history-section ttl-section" data-panel="more" onToggle={event => setTTLOpen(event.currentTarget.open)}>
               <summary>TTLfinity</summary>
               {ttlOpen && <Suspense fallback={<p>Loading alert lifecycle…</p>}><TTLPanel /></Suspense>}

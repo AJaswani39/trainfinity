@@ -13,8 +13,11 @@
 .brand-icon { display: grid; place-items: center; width: 39px; height: 39px; margin-right: 11px; border-radius: 10px; background: #183638; }
 .location { gap: 6px; color: #a6b5c8; font-size: 14px; }
 .topbar-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-.simulation-panel { margin-bottom: 16px; padding: 12px 14px; border: 2px solid #e4b64a; border-radius: 10px; background: #302711; color: #fff2b8; }
-.simulation-banner { display: block; margin: 6px 0; font-size: 18px; font-weight: 800; letter-spacing: .04em; color: #ffd76a; }
+.simulation-mode-badge { padding: 5px 7px; border: 1px solid #ffd76a; border-radius: 6px; background: #4a3a12; color: #ffd76a; font-size: 11px; font-weight: 800; letter-spacing: .04em; white-space: nowrap; }
+.simulation-section > summary { font-weight: 700; cursor: pointer; }
+.simulation-section .simulation-panel { margin: 8px 0 0; }
+.simulation-panel { margin: 8px 0 0; padding: 8px; border: 1px solid #a98a3f; border-radius: 8px; background: #302711; color: #fff2b8; }
+.simulation-banner { display: block; margin: 4px 0; font-size: 12px; font-weight: 800; letter-spacing: .04em; color: #ffd76a; }
 .simulation-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .simulation-controls label { display: grid; gap: 4px; }
 .simulation-controls input, .simulation-controls button { border: 1px solid #6d5b30; border-radius: 7px; background: #19170f; color: #fff5cf; padding: 8px; }
@@ -234,10 +237,11 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
   .brand-icon { width: 34px; height: 34px; margin-right: 8px; }
   .location { display: none; }
   .topbar-tools { gap: 4px; margin-inline-start: 5px; }
+  .simulation-mode-badge { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
   .connection-badge { font-size: 11px; }
   .pwa-update { min-height: 44px; flex: none; }
   .topbar-tools:has(.connection-badge) .pwa-update { font-size: 0; width: 44px; justify-content: center; }
-  main { display: flex; min-width: 0; min-height: 0; max-width: none; margin: 0; padding: 0; }
+  main { position: relative; display: flex; min-width: 0; min-height: 0; max-width: none; margin: 0; padding: 0; }
   .intro { display: contents; }
   .intro > div {
     position: absolute;
@@ -358,6 +362,11 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
   .sheet-content :is(.alert-filters select, .departure-filter select) { min-width: 0; max-width: 100%; }
   .sheet-content summary { padding-block: 10px; }
   .sheet-content :is(.departure-feed, .departure-times, .bus-panel, .journey-panel) { font-size: 13px; }
+  .simulation-section .simulation-panel { padding: 8px; }
+  .simulation-section .simulation-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+  .simulation-section .simulation-controls label { grid-column: 1 / -1; }
+  .simulation-section .simulation-controls input,
+  .simulation-section .simulation-controls button { width: 100%; min-width: 0; }
   .sheet-content .bus-board { margin-top: 0; border-top: 0; padding-top: 0; }
   .sheet-content .journey-mode { margin-top: 0; }
   .sheet-content .journey-panel { margin-top: 7px; }
