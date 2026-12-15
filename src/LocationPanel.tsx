@@ -11,7 +11,8 @@ import type { RailSchedule } from './departures.ts'
 import { assessArrivals, defaultWalkFactor, estimateWalk, reachabilityClassNames,
   walkFactorOptions, walkingSpeedOptions } from './walking.ts'
 import type { ArrivalAssessment, WalkFactor, WalkingSpeedKmh } from './walking.ts'
-import type { useDeviceLocation } from './useDeviceLocation.ts'
+import { recordWalkRecalculation } from './useDeviceLocation.ts'
+import type { useDeviceLocation as useDeviceLocationType } from './useDeviceLocation.ts'
 import { useSimulationClock } from './simulation.ts'
 import { useNowTick } from './useNow.ts'
 
@@ -19,7 +20,7 @@ const clock = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'n
 
 export const LocationPanel = memo(function LocationPanel({ location, nearby, radius, setRadius, onBoard, onCenter, busMissing, railArrivals, railVerified,
   walkingSpeed, setWalkingSpeed, walkFactor, setWalkFactor, boardingBuffer, setBoardingBuffer }: {
-  location: ReturnType<typeof useDeviceLocation>; nearby: NearbyStop[]; radius: number
+  location: ReturnType<typeof useDeviceLocationType>; nearby: NearbyStop[]; radius: number
   setRadius: (radius: number) => void; onBoard: (id: string, mode: 'rail' | 'bus') => void
   onCenter: (point: Point) => void; busMissing: boolean; railArrivals?: RailArrival[]; railVerified: boolean
   walkingSpeed: WalkingSpeedKmh; setWalkingSpeed: (value: WalkingSpeedKmh) => void
@@ -54,6 +55,7 @@ export const LocationPanel = memo(function LocationPanel({ location, nearby, rad
   const walkEstimates = useMemo(() => {
     const estimates = new Map<string, { distanceMeters: number; durationMs: number }>()
     if (!displayFix) return estimates
+    recordWalkRecalculation()
     for (const stop of nearby) {
       estimates.set(stop.id, estimateWalk(stop.meters, displayFix.accuracy, walkingSpeed, walkFactor))
     }

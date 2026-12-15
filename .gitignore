@@ -29,6 +29,7 @@ dist-mobile
 !.env.example
 
 .trainfinity/
+scripts/benchmark-results.json
 *.sqlite
 *.sqlite-*
 *.sqlite3

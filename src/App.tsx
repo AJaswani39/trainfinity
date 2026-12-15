@@ -17,7 +17,7 @@ import { PwaControls } from './PwaControls.tsx'
 import { AndroidBackendPanel } from './AndroidBackendPanel.tsx'
 import { androidBuild } from './transitApi.ts'
 import { MobileDock, MobileSheetHeader } from './MobileWorkspace.tsx'
-import { useDeviceLocation } from './useDeviceLocation.ts'
+import { recordNearbyRecalculation, useDeviceLocation } from './useDeviceLocation.ts'
 import { findNearby, nearbyRadii, shouldRefreshNearby } from './location.ts'
 import type { BoardingStop, LocationFix, Point } from './location.ts'
 import type { MobileView } from './MobileWorkspace.tsx'
@@ -116,8 +116,11 @@ export default function App() {
   ], [busCatalog.data])
   const [nearbyFix, setNearbyFix] = useState<LocationFix>()
   if (shouldRefreshNearby(nearbyFix, location.fix)) setNearbyFix(location.fix)
-  const nearby = useMemo(() => nearbyFix ? findNearby(nearbyFix, boardingStops, nearbyRadius) : [],
-    [nearbyFix, boardingStops, nearbyRadius])
+  const nearby = useMemo(() => {
+    if (!nearbyFix) return []
+    recordNearbyRecalculation()
+    return findNearby(nearbyFix, boardingStops, nearbyRadius)
+  }, [nearbyFix, boardingStops, nearbyRadius])
   const selectedBusWalk = useMemo<BoardingWalkEstimate | undefined>(() => {
     const stop = nearby.find(item => item.mode === 'bus' && item.id === busStop)
     if (!stop || !nearbyFix) return undefined

@@ -150,48 +150,52 @@ export function journeyEvidence(timetable: JourneyTimetable, stations: ReadonlyM
     rows.push(row)
     predictions.set(row.station, rows)
   }
-  const scheduled = new Map<string, Departure[]>()
-  const calls = new Map<string, JourneyCall>()
-  const tripByCall = new Map<string, string>()
-  for (const trip of timetable.trips) {
-    for (const call of trip.calls) {
-      const station = stationKey(stations.get(call.station) ?? '')
-      const when = call.arrival ?? call.departure
-      if (when === null || !predictions.has(station) || Math.abs(at - when) > 4 * 3600_000) continue
-      calls.set(call.id, call)
-      tripByCall.set(call.id, trip.id)
-      const list = scheduled.get(station) ?? []
-      list.push({ id: call.id, line: trip.line, direction: trip.direction, destination: trip.destination,
-        when, scheduledArrival: call.arrival ?? undefined, scheduledDeparture: call.departure ?? undefined })
-      scheduled.set(station, list)
+  // With no usable predictions there is nothing to reconcile; the delay
+  // propagation below still runs because it also guards out-of-order calls.
+  if (predictions.size) {
+    const scheduled = new Map<string, Departure[]>()
+    const calls = new Map<string, JourneyCall>()
+    const tripByCall = new Map<string, string>()
+    for (const trip of timetable.trips) {
+      for (const call of trip.calls) {
+        const station = stationKey(stations.get(call.station) ?? '')
+        const when = call.arrival ?? call.departure
+        if (when === null || !predictions.has(station) || Math.abs(at - when) > 4 * 3600_000) continue
+        calls.set(call.id, call)
+        tripByCall.set(call.id, trip.id)
+        const list = scheduled.get(station) ?? []
+        list.push({ id: call.id, line: trip.line, direction: trip.direction, destination: trip.destination,
+          when, scheduledArrival: call.arrival ?? undefined, scheduledDeparture: call.departure ?? undefined })
+        scheduled.set(station, list)
+      }
     }
-  }
-  const matches = new Map<string, NonNullable<Departure['prediction']>>()
-  const tripsByTrain = new Map<string, Set<string>>()
-  const trainsByTrip = new Map<string, Set<string>>()
-  for (const [station, rows] of scheduled) {
-    for (const departure of reconcileDepartures(rows, predictions.get(station)!)) {
-      const id = departure.scheduleMatchId
-      const prediction = departure.prediction
-      if (!id || !prediction || !calls.has(id)) continue
-      matches.set(id, prediction)
-      if (!prediction.trainId) continue
-      const trip = tripByCall.get(id)!
-      const tripIds = tripsByTrain.get(prediction.trainId) ?? new Set()
-      const trainIds = trainsByTrip.get(trip) ?? new Set()
-      tripIds.add(trip)
-      trainIds.add(prediction.trainId)
-      tripsByTrain.set(prediction.trainId, tripIds)
-      trainsByTrip.set(trip, trainIds)
+    const matches = new Map<string, NonNullable<Departure['prediction']>>()
+    const tripsByTrain = new Map<string, Set<string>>()
+    const trainsByTrip = new Map<string, Set<string>>()
+    for (const [station, rows] of scheduled) {
+      for (const departure of reconcileDepartures(rows, predictions.get(station)!)) {
+        const id = departure.scheduleMatchId
+        const prediction = departure.prediction
+        if (!id || !prediction || !calls.has(id)) continue
+        matches.set(id, prediction)
+        if (!prediction.trainId) continue
+        const trip = tripByCall.get(id)!
+        const tripIds = tripsByTrain.get(prediction.trainId) ?? new Set()
+        const trainIds = trainsByTrip.get(trip) ?? new Set()
+        tripIds.add(trip)
+        trainIds.add(prediction.trainId)
+        tripsByTrain.set(prediction.trainId, tripIds)
+        trainsByTrip.set(trip, trainIds)
+      }
     }
-  }
-  for (const [id, prediction] of matches) {
-    if ((trainsByTrip.get(tripByCall.get(id)!)?.size ?? 0) > 1
-      || prediction.trainId && tripsByTrain.get(prediction.trainId)!.size > 1) continue
-    const call = calls.get(id)!
-    const arrival = prediction.arrivalAt
-    const dwell = (call.departure ?? arrival) - (call.arrival ?? call.departure ?? arrival)
-    evidence.timing.set(call.id, { basis: 'prediction', arrival, departure: call.departure === null ? null : arrival + dwell })
+    for (const [id, prediction] of matches) {
+      if ((trainsByTrip.get(tripByCall.get(id)!)?.size ?? 0) > 1
+        || prediction.trainId && tripsByTrain.get(prediction.trainId)!.size > 1) continue
+      const call = calls.get(id)!
+      const arrival = prediction.arrivalAt
+      const dwell = (call.departure ?? arrival) - (call.arrival ?? call.departure ?? arrival)
+      evidence.timing.set(call.id, { basis: 'prediction', arrival, departure: call.departure === null ? null : arrival + dwell })
+    }
   }
 
   for (const trip of timetable.trips) {

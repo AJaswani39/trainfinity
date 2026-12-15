@@ -81,6 +81,16 @@ function recordUpdateFiltered() {
   if (import.meta.env.DEV) globalMetrics.updatesFiltered++
 }
 
+/** Called by App's nearby memo whenever findNearby actually recomputes. */
+export function recordNearbyRecalculation() {
+  if (import.meta.env.DEV) globalMetrics.nearbyRecalculations++
+}
+
+/** Called by LocationPanel's walk memo whenever walk estimates actually recompute. */
+export function recordWalkRecalculation() {
+  if (import.meta.env.DEV) globalMetrics.walkRecalculations++
+}
+
 setInterval(() => {
   if (import.meta.env.DEV && globalMetrics.lastFixAgeMs !== null) {
     globalMetrics.lastFixAgeMs += 1000

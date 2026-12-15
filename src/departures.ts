@@ -63,13 +63,25 @@ function sameService(a: Pick<Departure, 'line' | 'direction' | 'destination'>, b
 }
 
 function matchSchedules(rows: RailArrival[], scheduled: Departure[], expected: (row: RailArrival) => number) {
+  // Group scheduled departures by the sameService signature first, so each row
+  // only time-filters its own line/direction/destination pool. Match sets,
+  // claim counting, and candidate selection are unchanged.
+  const signature = (item: Pick<Departure, 'line' | 'direction' | 'destination'>) =>
+    item.line + '\0' + item.direction + '\0' + stationKey(item.destination)
+  const pools = new Map<string, Departure[]>()
+  for (const item of scheduled) {
+    const key = signature(item)
+    const pool = pools.get(key) ?? []
+    pool.push(item)
+    pools.set(key, pool)
+  }
   const candidates = new Map<string, Departure>()
   const claims = new Map<string, number>()
   for (const row of rows) {
     const time = expected(row)
     const tolerance = row.realtime && row.delaySeconds === undefined ? 30_000 : matchWindowMs
-    const matches = scheduled.filter(item => sameService(row, item)
-      && Math.abs((item.scheduledArrival ?? item.when) - time) <= tolerance)
+    const matches = (pools.get(signature(row)) ?? []).filter(item =>
+      Math.abs((item.scheduledArrival ?? item.when) - time) <= tolerance)
     for (const match of matches) claims.set(match.id, (claims.get(match.id) ?? 0) + 1)
     if (matches.length === 1) candidates.set(row.id, matches[0])
   }
