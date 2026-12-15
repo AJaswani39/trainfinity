@@ -1,0 +1,136 @@
+# Data Quality — Historical Data Integrity and Coverage (Phase 8.1)
+
+This document records the findings of the Phase 8.1 historical data audit for trainFinity. It is grounded in the retained SQLite history (`.trainfinity/history.sqlite`) and the collection logic in `server/history/`. No records were fabricated, simulated, or inferred beyond what the database contains.
+
+## Scope
+
+- Audit available historical transit records.
+- Observation coverage by date and hour.
+- Coverage by rail line and bus route.
+- Gaps in historical data collection.
+- Backend downtime vs. service downtime.
+- Scheduled, predicted, and observed events.
+- Explicitly confirmed cancellations.
+- Duplicate and inconsistent records.
+- Incomplete service days.
+- GTFS service-day attribution.
+- Data freshness and observation timestamps.
+- Sample sizes for future analytics.
+- Supported vs. unsupported metrics.
+
+The coverage report is served at `GET /api/history/coverage` and displayed by the **Coveragefinity** panel (More → Coveragefinity). It is computed read-only, preserves retention policies, introduces no cloud infrastructure, and implements no notifications.
+
+## Audit findings (retained history database)
+
+### Observation period and volume
+
+| Measure | Value |
+|---|---|
+| First event | 2026-12-10 |
+| Last event | 2026-12-14 |
+| Service days with events | 5 (2026-12-10 … 2026-12-14) |
+| Total recorded events | 1,047,728 |
+| Departure records | 78,255 |
+| Train position records | 82,413 |
+| Train runs | 4,332 |
+| Service alerts | 46 |
+| Bus position records | 0 |
+
+### Coverage by rail line
+
+| Line | Runs | Events |
+|---|---|---|
+| GOLD | 1,367 | — |
+| RED | 1,241 | — |
+| BLUE | 1,014 | — |
+| GREEN | 710 | — |
+
+Four rail lines are covered. Rail positions and departures are retained per run.
+
+### Coverage by bus route
+
+No bus position history has been collected (`bus_positions` is empty). Bus route coverage is therefore empty, and any bus-related analytics (headway, frequency, on-time) are unsupported until bus position collection is retained.
+
+### Collection gaps
+
+101 gaps are recorded, split into two scopes:
+
+- `feed` — monitoring/backend gaps. These are **backend downtime / collection interruptions**, not service downtime.
+- `positions` — train position feed gaps.
+
+Examples from the retained data:
+- `MARTA refresh unavailable` — the upstream MARTA rail refresh failed (backend downtime).
+- `Monitoring restarted` — collection resumed after an interruption.
+
+### Confirmed cancellations
+
+Zero explicitly confirmed cancellations are recorded. Per the constraints, absence of observations is **not** interpreted as a cancellation or as Cosmic Silence.
+
+### Event classification
+
+Events are distinguished by kind and certainty:
+
+| Category | Kinds | Role |
+|---|---|---|
+| Scheduled | `Scheduled` | GTFS schedule events |
+| Predicted | `Prediction received/updated/expired/withdrawn`, `Delay increased/decreased` | MARTA predictions |
+| Observed | `Train last observed` | Observed monitor events |
+| Inferred | `Arrival inferred` | Inferred, not confirmed |
+| Alerts | `Alert observed/modified/withdrawn`, `Confirmed cancellation` | Alert lifecycle |
+
+Predictions are **not** treated as confirmed departures; MARTA provides no confirmed arrival or departure times.
+
+### Duplicates and inconsistencies
+
+Exact-duplicate groups are tracked for train positions, bus positions, and alert events (keyed by `run_id/at/latitude/longitude`, `vehicle_id/observed_at`, and `alert_key` respectively). Foreign-key violations and the last integrity status are reported via Storagefinity's integrity check.
+
+One data inconsistency was identified: **alert events store `service_date` in GTFS `YYYYMMDD` form**, while history events store it in `YYYY-MM-DD` form. The coverage report normalizes both before attributing service days; this should be unified in collection.
+
+### GTFS service-day attribution
+
+Records use a 3:00 AM Atlanta cutoff: trains after midnight are attributed to the preceding service day. The coverage report validates retained service dates against the bundled GTFS calendar (December 12, 2026 – April 16, 2027) and reports events falling outside it.
+
+### Data freshness
+
+- Newest event timestamp (`last`).
+- Newest departure `last_seen`.
+- Monitor `last_success` / `last_attempt` / `healthy`.
+- Last alert sample per source.
+
+### Sample sizes
+
+Per-service-day event counts, position observations per train run, and departure records per rail line are available (min/median/max/count) for sizing future analytics.
+
+## Supported vs. unsupported metrics
+
+Supported by available data:
+- Observation period, total observations, data freshness.
+- Rail coverage by line, positions, runs, departures.
+- Coverage by date and hour.
+- GTFS service-day attribution (within the bundled calendar).
+- Backend vs. collection downtime (via monitoring gaps).
+- Sample sizes for analytics.
+- Gap and duplicate tracking.
+
+Not supported (or only partially):
+- **Bus coverage by route** — no bus position history collected.
+- **On-time performance by line** — scheduled times and predictions exist, but MARTA provides no confirmed arrival/departure times; computing reliability would conflate predictions with confirmed departures.
+- **Service reliability / cancellations** — no confirmed cancellations recorded; missing observations are not interpreted as cancellations.
+- **Service downtime** — cannot be determined from absence of observations; only backend/collection unavailability is reported.
+
+## Constraints honored
+
+- No missing historical records were fabricated.
+- Missing observations are not interpreted as cancellations.
+- Backend downtime is not interpreted as Cosmic Silence.
+- Predictions are not treated as confirmed departures.
+- No misleading reliability percentages are calculated.
+- No simulated data is included (simulated records are rejected at the database boundary).
+- No personal location history is collected or persisted.
+- Existing storage retention policies are preserved.
+- No cloud infrastructure is introduced.
+- No notifications are implemented.
+
+## Tests
+
+Deterministic tests live in `server/history/coverage.test.ts` (11 tests) covering hour bucketing, event classification, gap/backend-downtime distinction, incomplete-day detection, confirmed-cancellation handling, duplicate/integrity warnings, metric support, and end-to-end `HistoryDatabase.coverageReport()`. All history tests pass (`npm run test:history`), alongside `eslint`, `tsc -b`, and `npm run build`.

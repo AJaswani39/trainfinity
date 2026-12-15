@@ -1,4 +1,4 @@
-import { mkdirSync, statSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { SQLInputValue } from 'node:sqlite'
@@ -24,7 +24,7 @@ import { historyServiceDate } from '../../shared/historyDate.ts'
 import { stationKey } from '../../shared/stationNames.ts'
 import { alertSources, alertStatus } from '../../shared/alerts.ts'
 import type { AlertCall, AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.ts'
-import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, StorageReport, StorageTable, TrainPath, TrainRun } from '../../shared/history.ts'
+import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, StorageReport, StorageTable, TrainPath, TrainRun, CoverageReport, CoverageTotals } from '../../shared/history.ts'
 import type { RailArrival, RailData, Train } from '../../shared/rail.ts'
 import type { LifecycleFilter } from '../../shared/lifecycle.ts'
 import type { BusVehicle } from '../../shared/bus.ts'
@@ -32,6 +32,7 @@ import { railStations } from '../../src/railNetwork.ts'
 import { migrate } from './migrations.ts'
 import { HistorySchedule } from './schedule.ts'
 import type { PublishedSchedule } from './schedule.ts'
+import { buildCoverageReport, type CoverageReportInputs, normalizeServiceDate, mergeDateStats, mergeDateCount } from './coverage.ts'
 import { AlertLifecycle } from './lifecycle.ts'
 
 interface Context {
@@ -784,6 +785,135 @@ export class HistoryDatabase {
     }
     this.storageCache = { at: Date.now(), report }
     return report
+  }
+
+  coverageReport(): CoverageReport {
+    const generatedAt = Date.now()
+    const schemaVersion = Number(this.one<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
+
+    const period = this.one<{ first: number | null; last: number | null }>('SELECT MIN(at) AS first, MAX(at) AS last FROM events')!
+    const dateCount = Number(this.one<{ n: number }>('SELECT COUNT(DISTINCT service_date) AS n FROM events')?.n ?? 0)
+
+    const totals = this.one<CoverageTotals>(`SELECT
+      (SELECT count(*) FROM events) AS events,
+      (SELECT count(*) FROM departures) AS departures,
+      (SELECT count(*) FROM positions) AS positions,
+      (SELECT count(*) FROM bus_positions) AS busPositions,
+      (SELECT count(*) FROM train_runs) AS runs,
+      (SELECT count(*) FROM service_alerts) AS alerts`)!
+
+    const atBlob = this.one<{ at: string | null }>('SELECT group_concat(at) AS at FROM events')
+    const eventAtValues = atBlob?.at ? atBlob.at.split(',').map(Number).filter(value => Number.isFinite(value)) : []
+
+    const dateStats = mergeDateStats(this.all<{ serviceDate: string; events: number; firstObserved: number; lastObserved: number }>(
+      'SELECT service_date AS serviceDate, count(*) AS events, MIN(at) AS firstObserved, MAX(at) AS lastObserved FROM events GROUP BY service_date'))
+    const predictionsByDate = mergeDateCount(this.all<{ serviceDate: string; n: number }>(`SELECT service_date AS serviceDate, count(*) AS n FROM events
+      WHERE kind IN ('Prediction received','Prediction updated','Prediction expired','Prediction withdrawn','Delay increased','Delay decreased')
+      GROUP BY service_date`))
+    const cancellationsByDate = mergeDateCount(this.all<{ serviceDate: string; n: number }>(
+      "SELECT service_date AS serviceDate, count(*) AS n FROM events WHERE kind='Confirmed cancellation' GROUP BY service_date"))
+    const cancellationRecords = this.all<{ id: number; at: number; station: string | null; line: string; direction: string; destination: string; serviceDate: string }>(
+      "SELECT id, at, station, line, direction, destination, service_date AS serviceDate FROM events WHERE kind='Confirmed cancellation' ORDER BY at DESC LIMIT 50")
+
+    const gaps = this.all<{ id: number; start: number; end: number | null; reason: string; scope: string }>(
+      'SELECT id, start, end, reason, scope FROM gaps ORDER BY start DESC')
+
+    const eventsByLine = new Map<string, number>()
+    for (const row of this.all<{ line: string; events: number }>('SELECT line, count(*) AS events FROM events GROUP BY line')) {
+      eventsByLine.set(row.line, row.events)
+    }
+    const runsByLine = this.all<{ line: string; runs: number; firstObserved: number; lastObserved: number }>(
+      'SELECT line, count(*) AS runs, MIN(first_seen) AS firstObserved, MAX(last_seen) AS lastObserved FROM train_runs GROUP BY line')
+    const positionsByLine = new Map<string, number>()
+    for (const row of this.all<{ line: string; positions: number }>(
+      'SELECT r.line AS line, count(p.id) AS positions FROM positions p JOIN train_runs r ON r.id = p.run_id GROUP BY r.line')) {
+      positionsByLine.set(row.line, row.positions)
+    }
+    const departuresByLine = new Map<string, number>()
+    for (const row of this.all<{ line: string; departures: number }>('SELECT line, count(*) AS departures FROM departures GROUP BY line')) {
+      departuresByLine.set(row.line, row.departures)
+    }
+    const lineStats: { line: string; events: number; runs: number; positions: number; departures: number; firstObserved: number | null; lastObserved: number | null }[] = []
+    for (const run of runsByLine) {
+      lineStats.push({
+        line: run.line, events: eventsByLine.get(run.line) ?? 0, runs: run.runs,
+        positions: positionsByLine.get(run.line) ?? 0, departures: departuresByLine.get(run.line) ?? 0,
+        firstObserved: run.firstObserved, lastObserved: run.lastObserved,
+      })
+    }
+    for (const [line, events] of eventsByLine) {
+      if (!lineStats.some(row => row.line === line)) {
+        lineStats.push({ line, events, runs: 0, positions: positionsByLine.get(line) ?? 0, departures: departuresByLine.get(line) ?? 0, firstObserved: null, lastObserved: null })
+      }
+    }
+
+    const routeStats = this.all<{ routeId: string | null; positions: number; vehicles: number; firstObserved: number; lastObserved: number }>(
+      'SELECT route_id AS routeId, count(*) AS positions, count(DISTINCT vehicle_id) AS vehicles, MIN(observed_at) AS firstObserved, MAX(observed_at) AS lastObserved FROM bus_positions GROUP BY route_id')
+
+    const byKind = this.all<{ kind: string; certainty: string; source: string; records: number }>(
+      'SELECT kind, certainty, source, count(*) AS records FROM events GROUP BY kind, certainty, source')
+    const departureStates = this.all<{ state: string; n: number }>('SELECT state, count(*) AS n FROM departures GROUP BY state')
+
+    const duplicateCount = (sql: string) => Number(this.one<{ n: number }>(sql)?.n ?? 0)
+    const duplicates = {
+      positions: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM positions GROUP BY run_id,at,latitude,longitude HAVING count(*)>1)'),
+      busPositions: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM bus_positions GROUP BY vehicle_id,observed_at HAVING count(*)>1)'),
+      alertEvents: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM events WHERE alert_key IS NOT NULL GROUP BY alert_key HAVING count(*)>1)'),
+    }
+
+    const integrity = { status: this.meta('last_integrity_status') ?? null, fkViolations: this.metaNumber('last_fk_violations') }
+
+    const simulatedRecords = Number(this.one<{ n: number }>("SELECT count(*) AS n FROM events WHERE source='Simulation'")?.n ?? 0)
+
+    let calendarStart: string | null = null
+    let calendarEnd: string | null = null
+    let withinCalendar = 0
+    let outsideCalendar = 0
+    try {
+      const calendar = JSON.parse(readFileSync(new URL('../../src/data/martaSchedule.json', import.meta.url), 'utf8')).calendar as Record<string, [string, string, number[]]>
+      const format = (value: string) => `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`
+      const starts = Object.values(calendar).map(([start]) => format(start))
+      const ends = Object.values(calendar).map(([, end]) => format(end))
+      if (starts.length > 0 && ends.length > 0) {
+        calendarStart = [...starts].sort()[0]
+        calendarEnd = [...ends].sort().pop() ?? null
+        withinCalendar = dateStats.filter(row => {
+          const serviceDate = normalizeServiceDate(row.serviceDate)
+          return calendarStart !== null && calendarEnd !== null && serviceDate >= calendarStart && serviceDate <= calendarEnd
+        }).reduce((sum, row) => sum + row.events, 0)
+        outsideCalendar = totals.events - withinCalendar
+      }
+    } catch { /* No bundled GTFS calendar available to validate attribution against. */ }
+
+    const monitor = this.one<{ lastSuccess: number | null; lastAttempt: number | null; healthy: number | null }>(
+      'SELECT last_success AS lastSuccess, last_attempt AS lastAttempt, healthy FROM monitor_state WHERE id=1')
+    const alertMonitors = this.all<{ source: string; lastSample: number | null }>('SELECT source, last_sample AS lastSample FROM alert_monitors')
+    const newestDeparture = this.one<{ n: number | null }>('SELECT MAX(last_seen) AS n FROM departures')?.n ?? null
+
+    const positionsPerRun = this.all<{ n: number }>('SELECT count(*) AS n FROM positions GROUP BY run_id').map(row => row.n)
+    const departuresPerLine = [...departuresByLine.values()]
+
+    const inputs: CoverageReportInputs = {
+      generatedAt, schemaVersion,
+      observationPeriod: { first: period.first, last: period.last },
+      dateCount,
+      totals,
+      eventAtValues,
+      dateStats: dateStats.map(row => ({ serviceDate: row.serviceDate, events: row.events, firstObserved: row.firstObserved, lastObserved: row.lastObserved })),
+      predictionsByDate: predictionsByDate.map(row => ({ serviceDate: row.serviceDate, n: row.n })),
+      cancellationsByDate: cancellationsByDate.map(row => ({ serviceDate: row.serviceDate, n: row.n })),
+      cancellationRecords,
+      gaps: gaps.map(row => ({ id: row.id, start: row.start, end: row.end, reason: row.reason, scope: row.scope })),
+      lineStats: lineStats.map(row => ({ line: row.line, events: row.events, runs: row.runs, positions: row.positions, departures: row.departures, firstObserved: row.firstObserved, lastObserved: row.lastObserved })),
+      routeStats: routeStats.map(row => ({ routeId: row.routeId, positions: row.positions, vehicles: row.vehicles, firstObserved: row.firstObserved, lastObserved: row.lastObserved })),
+      byKind, departureStates, duplicates, integrity, simulatedRecords,
+      calendarStart, calendarEnd, withinCalendar, outsideCalendar,
+      monitor: monitor ?? null, alertMonitors, newestDeparture,
+      eventsPerDay: dateStats.map(row => row.events),
+      positionsPerRun,
+      departuresPerLine,
+    }
+    return buildCoverageReport(inputs)
   }
 
   checkpointNow() {

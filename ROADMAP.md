@@ -30,6 +30,15 @@ subjects.
   benchmarks reusing the existing diagnostics, with deterministic fixtures,
   median/worst-case reporting, leak checks, and a physical-Android checklist.
   Results: [BENCHMARKS.md](BENCHMARKS.md)
+- **Phase 8.1 — Historical Data Integrity and Coverage** — coverage audit over
+  the retained history database (`GET /api/history/coverage`, Coveragefinity
+  panel): observation period, rail/bus coverage by route, per-date and per-hour
+  coverage, collection gaps, backend-vs-service downtime distinction, scheduled
+  / predicted / observed classification, confirmed cancellations, duplicate and
+  inconsistency detection, incomplete service days, GTFS service-day
+  attribution, freshness, sample sizes, and supported vs. unsupported metrics,
+  with deterministic tests and a DATA_QUALITY.md findings document.
+  Results: [DATA_QUALITY.md](DATA_QUALITY.md)
 
 ## Outstanding (from BENCHMARKS.md)
 

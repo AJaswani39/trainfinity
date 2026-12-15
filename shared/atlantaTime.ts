@@ -6,6 +6,10 @@ const wallClock = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 })
 
+const atlantaHourClock = new Intl.DateTimeFormat('en-US', {
+  timeZone: atlantaZone, hour: '2-digit', hourCycle: 'h23',
+})
+
 function wallEpoch(instant: number) {
   const fields = Object.fromEntries(wallClock.formatToParts(instant).map(part => [part.type, Number(part.value)]))
   return Date.UTC(fields.year, fields.month - 1, fields.day, fields.hour, fields.minute, fields.second)
@@ -13,6 +17,11 @@ function wallEpoch(instant: number) {
 
 export function atlantaDay(instant: number) {
   return Math.floor(wallEpoch(instant) / dayMs) * dayMs
+}
+
+export function atlantaHour(instant: number): number {
+  const fields = Object.fromEntries(atlantaHourClock.formatToParts(instant).map(part => [part.type, Number(part.value)]))
+  return fields.hour
 }
 
 const offsetsByDay = new Map<number, number[]>()

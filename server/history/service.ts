@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import type { HistoryCommand } from './worker.ts'
+import type { CoverageReport } from '../../shared/history.ts'
 
 export class HistoryService {
   private worker: Worker | undefined
@@ -74,6 +75,10 @@ export class HistoryService {
   record(command: Extract<HistoryCommand, { kind: 'success' | 'failure' | 'alerts' | 'alert-conflicts' | 'bus-positions' }>) {
     if (this.closed || this.unavailable) return
     this.worker?.postMessage({ command })
+  }
+
+  coverage(): Promise<CoverageReport> {
+    return this.request<CoverageReport>({ kind: 'coverage' })
   }
 
   request<T>(command: HistoryCommand): Promise<T> {

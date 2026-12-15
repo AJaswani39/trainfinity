@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { HistoryDatabase } from './database.ts'
+import {
+  buildCoverageReport, bucketByHour, classifyEvents, classifyGaps, assembleDayCoverage,
+  buildWarnings, assembleMetricSupport, median, sampleSizeStats,
+  type CoverageReportInputs,
+} from './coverage.ts'
+import type { CoverageReport } from '../../shared/history.ts'
+import type { RailAlert } from '../../shared/alerts.ts'
+
+const base = Date.parse('2020-01-13T04:59:50Z')
+const settings = { path: ':memory:', retentionDays: 30, gapAfter: 90_000 }
+
+function cancellationAlert(): RailAlert {
+  return {
+    id: 'cancel-1', source: 'GTFS trip updates', sourceId: 'cancel-1', title: 'Red Line cancellation',
+    text: 'Red Line northbound departure from Five Points was cancelled.',
+    url: 'https://www.itsmarta.com/', publishedAt: null, listingExpiresAt: null,
+    periods: [{ start: base, end: base + 3_600_000 }], category: 'cancellation', severity: 'severe',
+    lines: ['RED'], stations: ['FIVE POINTS'], tripIds: [], segments: [],
+    calls: [{ tripId: 'trip-1', serviceDate: '20200112', station: 'FIVE POINTS', line: 'RED', direction: 'N',
+      destination: 'North Springs', kind: 'cancellation', scheduledArrival: base + 540_000,
+      scheduledDeparture: base + 600_000 }],
+  }
+}
+
+function baseInputs(overrides: Partial<CoverageReportInputs> = {}): CoverageReportInputs {
+  return {
+    generatedAt: base,
+    schemaVersion: 7,
+    observationPeriod: { first: base, last: base + 100_000 },
+    dateCount: 1,
+    totals: { events: 10, departures: 4, positions: 6, busPositions: 0, runs: 2, alerts: 1 },
+    eventAtValues: [base, base + 3_600_000, base + 7_200_000],
+    dateStats: [{ serviceDate: '2020-01-12', events: 10, firstObserved: base, lastObserved: base + 100_000 }],
+    predictionsByDate: [{ serviceDate: '2020-01-12', n: 4 }],
+    cancellationsByDate: [],
+    cancellationRecords: [],
+    gaps: [{ id: 1, start: base, end: base + 10_000, reason: 'Monitoring restarted', scope: 'feed' }],
+    lineStats: [{ line: 'RED', events: 6, runs: 1, positions: 4, departures: 3, firstObserved: base, lastObserved: base + 50_000 }],
+    routeStats: [],
+    byKind: [
+      { kind: 'Scheduled', certainty: 'observed', source: 'GTFS', records: 2 },
+      { kind: 'Prediction received', certainty: 'observed', source: 'MARTA', records: 3 },
+      { kind: 'Prediction updated', certainty: 'observed', source: 'MARTA', records: 1 },
+      { kind: 'Train last observed', certainty: 'observed', source: 'Monitor', records: 1 },
+      { kind: 'Arrival inferred', certainty: 'inferred', source: 'Monitor', records: 1 },
+      { kind: 'Alert observed', certainty: 'observed', source: 'MARTA', records: 2 },
+    ],
+    departureStates: [{ state: 'active', n: 1 }, { state: 'expired', n: 2 }, { state: 'withdrawn', n: 1 }],
+    duplicates: { positions: 0, busPositions: 0, alertEvents: 0 },
+    integrity: { status: 'ok', fkViolations: 0 },
+    simulatedRecords: 0,
+    calendarStart: '2026-12-12', calendarEnd: '2027-04-16', withinCalendar: 0, outsideCalendar: 10,
+    monitor: { lastSuccess: base, lastAttempt: base, healthy: 1 },
+    alertMonitors: [{ source: 'GTFS trip updates', lastSample: base }],
+    newestDeparture: base + 100_000,
+    eventsPerDay: [10],
+    positionsPerRun: [3, 3],
+    departuresPerLine: [3],
+    ...overrides,
+  }
+}
+
+test('bucketByHour groups observation timestamps by Atlanta hour', () => {
+  const hours = bucketByHour([base, base + 3_600_000, base + 7_200_000])
+  assert.equal(hours.length, 3)
+  assert.ok(hours.every(entry => entry.events === 1))
+  assert.deepEqual(hours.map(entry => entry.hour), [0, 1, 23])
+})
+
+test('classifyEvents separates scheduled, predicted, observed, inferred and alerts', () => {
+  const inputs = baseInputs()
+  const classification = classifyEvents(inputs.byKind)
+  assert.equal(classification.scheduled, 2)
+  assert.equal(classification.predicted, 4)
+  assert.equal(classification.observed, 1)
+  assert.equal(classification.inferred, 1)
+  assert.equal(classification.alerts, 2)
+  assert.equal(classification.byKind.length, 6)
+})
+
+test('classifyGaps distinguishes backend downtime and never infers service downtime', () => {
+  const gap = { id: 1, start: base, end: base + 600_000, reason: 'Monitoring restarted', scope: 'feed' }
+  const gaps = classifyGaps([gap])
+  assert.equal(gaps.length, 1)
+  assert.equal(gaps[0].backendDowntime, false)
+  assert.equal(gaps[0].serviceDowntime, false)
+  assert.equal(gaps[0].minutes, 10)
+
+  const downtime = classifyGaps([{ ...gap, reason: 'MARTA refresh unavailable' }])
+  assert.equal(downtime[0].backendDowntime, true)
+  assert.equal(downtime[0].serviceDowntime, false)
+  assert.equal(downtime[0].minutes, 10)
+
+  const open = classifyGaps([{ ...gap, end: null }])
+  assert.equal(open[0].minutes, null)
+  assert.equal(open[0].backendDowntime, false)
+  assert.equal(open[0].serviceDowntime, false)
+})
+
+test('assembleDayCoverage flags incomplete days without treating absence as cancellation', () => {
+  const inputs = baseInputs()
+  const days = assembleDayCoverage(
+    inputs.dateStats, inputs.predictionsByDate, inputs.cancellationsByDate, inputs.gaps,
+    inputs.observationPeriod!.first, inputs.observationPeriod!.last,
+  )
+  assert.equal(days.length, 1)
+  assert.equal(days[0].complete, false)
+  assert.equal(days[0].confirmedCancellations, 0)
+  assert.equal(days[0].overlappingGaps, 1)
+  assert.ok(days[0].reason?.includes('gap'))
+})
+
+test('buildCoverageReport enforces core integrity constraints', () => {
+  const inputs = baseInputs()
+  const report = buildCoverageReport(inputs) as CoverageReport
+  assert.equal(report.schemaVersion, 7)
+  assert.equal(report.totals.events, 10)
+  assert.equal(report.observationPeriod.days, 1)
+  assert.equal(report.rail.totalLines, 1)
+  assert.equal(report.rail.lines[0].line, 'RED')
+  assert.equal(report.bus.totalPositions, 0)
+  assert.equal(report.bus.totalRoutes, 0)
+
+  // Scheduled / predicted / observed are distinguished.
+  assert.equal(report.classification.scheduled, 2)
+  assert.equal(report.classification.predicted, 4)
+  assert.equal(report.classification.observed, 1)
+  assert.equal(report.classification.inferred, 1)
+
+  // No explicit confirmations -> zero confirmed cancellations; absence is not a cancellation.
+  assert.equal(report.cancellations.confirmed, 0)
+
+  // Predictions are tracked separately from confirmed departures (none are reported as confirmed).
+  assert.equal(report.predictions.received, 3)
+  assert.equal(report.predictions.updated, 1)
+
+  // Service downtime is never inferred from missing observations.
+  assert.equal(report.serviceDowntime.determinable, false)
+  assert.ok(report.serviceDowntime.note.includes('not interpreted'))
+
+  // Gaps classify backend vs positions scope and never flag service downtime.
+  assert.equal(report.gaps.length, 1)
+  assert.equal(report.gaps[0].serviceDowntime, false)
+
+  // Simulated records are not counted as real observations.
+  assert.equal(report.totals.events, 10)
+
+  // Warnings reflect real conditions: no bus observations, incomplete days, outside-calendar dates.
+  assert.ok(report.warnings.some(w => w.code === 'no-bus-observations'))
+  assert.ok(report.warnings.some(w => w.code === 'incomplete-days'))
+  assert.ok(report.warnings.some(w => w.code === 'service-date-outside-calendar'))
+
+  // No personal location or device tables are reported.
+  assert.ok(!report.warnings.some(w => /location|gps|user/i.test(w.code)))
+  assert.equal(report.supportedMetrics.length, 10)
+})
+
+test('buildCoverageReport reports confirmed cancellations only when explicitly recorded', () => {
+  const inputs = baseInputs({
+    cancellationsByDate: [{ serviceDate: '2020-01-12', n: 2 }],
+    cancellationRecords: [
+      { id: 1, at: base, station: 'FIVE POINTS', line: 'RED', direction: 'N', destination: 'North Springs', serviceDate: '2020-01-12' },
+      { id: 2, at: base + 1000, station: 'NORTH SPRINGS', line: 'RED', direction: 'S', destination: 'Airport', serviceDate: '2020-01-12' },
+    ],
+  })
+  const report = buildCoverageReport(inputs)
+  assert.equal(report.cancellations.confirmed, 2)
+  assert.equal(report.coverageByDate[0].confirmedCancellations, 2)
+  assert.ok(!report.warnings.some(w => w.code === 'no-confirmed-cancellations'))
+})
+
+test('buildCoverageReport warns about duplicates, integrity failures and ongoing backend gaps', () => {
+  const inputs = baseInputs({
+    duplicates: { positions: 3, busPositions: 0, alertEvents: 0 },
+    integrity: { status: 'failed', fkViolations: 2 },
+    gaps: [{ id: 1, start: base, end: null, reason: 'MARTA refresh unavailable', scope: 'feed' }],
+  })
+  const report = buildCoverageReport(inputs)
+  assert.ok(report.warnings.some(w => w.code === 'duplicate-records' && w.severity === 'warning'))
+  assert.ok(report.warnings.some(w => w.code === 'integrity-failed' && w.severity === 'error'))
+  assert.ok(report.warnings.some(w => w.code === 'foreign-key-violations' && w.severity === 'error'))
+  assert.ok(report.warnings.some(w => w.code === 'ongoing-backend-gap' && w.severity === 'warning'))
+  assert.equal(report.backendDowntime.incidents, 1)
+  assert.equal(report.backendDowntime.totalMinutes, null)
+})
+
+test('assembleMetricSupport reflects which metrics the data can support', () => {
+  const inputs = baseInputs()
+  const warnings = buildWarnings({
+    totals: inputs.totals,
+    bus: { totalPositions: inputs.totals.busPositions, totalRoutes: inputs.routeStats.length },
+    gaps: classifyGaps(inputs.gaps),
+    duplicates: inputs.duplicates,
+    integrity: inputs.integrity,
+    simulatedRecords: inputs.simulatedRecords,
+    incompleteDays: [],
+    serviceDayAttribution: { calendarStart: '2026-12-12', calendarEnd: '2027-04-16', withinCalendar: 0, outsideCalendar: 10, cutoffRule: 'x' },
+    classification: classifyEvents(inputs.byKind),
+    cancellations: { confirmed: 0, records: [] },
+  })
+  const support = assembleMetricSupport({
+    totals: inputs.totals,
+    bus: { totalPositions: inputs.totals.busPositions },
+    classification: classifyEvents(inputs.byKind),
+    cancellations: { confirmed: 0, records: [] },
+    serviceDayAttribution: { calendarStart: '2026-12-12', calendarEnd: '2027-04-16', withinCalendar: 0, outsideCalendar: 10, cutoffRule: 'x' },
+    warnings,
+  })
+  const byMetric = new Map(support.map(item => [item.metric, item]))
+  assert.equal(byMetric.get('Rail coverage by line')?.supported, true)
+  assert.equal(byMetric.get('Bus coverage by route')?.supported, false)
+  assert.equal(byMetric.get('On-time performance by line')?.supported, false)
+  assert.ok(byMetric.get('On-time performance by line')?.limitation?.includes('confirmed'))
+  assert.equal(byMetric.get('Service reliability / cancellations')?.supported, false)
+})
+
+test('median and sampleSizeStats are deterministic', () => {
+  assert.equal(median([1, 2, 3]), 2)
+  assert.equal(median([1, 2, 3, 4]), 2.5)
+  assert.equal(median([]), 0)
+  const stats = sampleSizeStats('Events per day', [1, 5, 3])
+  assert.deepEqual(stats, { label: 'Events per day', min: 1, median: 3, max: 5, count: 3 })
+})
+
+test('HistoryDatabase.coverageReport runs end to end on an empty database', () => {
+  const db = new HistoryDatabase(settings)
+  try {
+    db.start(base)
+    const report = db.coverageReport()
+    assert.equal(report.totals.events, 0)
+    assert.equal(report.observationPeriod.first, null)
+    assert.equal(report.observationPeriod.last, null)
+    assert.equal(report.observationPeriod.days, 0)
+    assert.equal(report.cancellations.confirmed, 0)
+    assert.equal(report.serviceDowntime.determinable, false)
+    assert.equal(report.rail.totalLines, 0)
+    assert.ok(report.warnings.some(w => w.code === 'no-bus-observations'))
+  } finally { db.close() }
+})
+
+test('HistoryDatabase.coverageReport reflects seeded rail data, bus positions and a cancellation', async () => {
+  const db = new HistoryDatabase(settings)
+  try {
+    const train = { id: '401', line: 'RED', direction: 'N', destination: 'North Springs',
+      latitude: 33.75387, longitude: -84.39157, observedAt: base }
+    const prediction = { id: 'p', station: 'FIVE POINTS', line: 'RED', direction: 'N', destination: 'North Springs',
+      trainId: '401', arrivalAt: base + 65_000, observedAt: base, realtime: true, delaySeconds: 30 }
+    db.start(base)
+    db.success(base + 1, { trains: [train], arrivals: [prediction] })
+    const vehicle = { id: 'bus-1', label: '1001', routeId: '10', tripId: 'trip-1', serviceDate: '20200112',
+      observedAt: base, latitude: 33.75, longitude: -84.39, bearing: null, destination: null }
+    db.recordBusPositions(base + 2, [vehicle])
+
+    const alert = cancellationAlert()
+    db.recordAlerts(base + 3, { 'GTFS trip updates': [alert] })
+
+    const report = db.coverageReport()
+    assert.ok(report.totals.events > 0)
+    assert.equal(report.totals.busPositions, 1)
+    assert.equal(report.bus.totalRoutes, 1)
+    assert.equal(report.bus.routes[0].routeId, '10')
+    assert.equal(report.cancellations.confirmed, 1)
+    assert.equal(report.classification.alerts, 2)
+    assert.ok(report.classification.predicted >= 1)
+    // Explicitly confirmed cancellation present; absence-of-observation is not one.
+    assert.equal(report.coverageByDate[0].confirmedCancellations, 1)
+    assert.ok(report.supportedMetrics.some(item => item.metric === 'Bus coverage by route' && item.supported === true))
+  } finally { db.close() }
+})

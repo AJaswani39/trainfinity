@@ -479,3 +479,24 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .reach-tight { color: #ffcb90; }
 .reach-unlikely { color: #ffb0ba; }
 .reach-unverified { color: #a6b5c8; }
+
+.coverage-dashboard h2 { margin: 0 0 10px; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+.coverage-dashboard section { border: 1px solid #263344; border-radius: 12px; background: #121b28; padding: 12px 14px; margin-top: 12px; }
+.coverage-dashboard section h3 { margin: 0 0 8px; font-size: 14px; }
+.coverage-dashboard p { margin: 6px 0 0; font-size: 13px; color: #a6b5c8; }
+.coverage-generated { color: #a6b5c8; font-size: 12px; margin: 4px 0 12px; }
+.coverage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 4px; }
+.coverage-metric { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid #263344; border-radius: 10px; background: #162130; align-items: center; }
+.coverage-metric-value { font-size: 15px; font-weight: 700; color: #ecf6ff; line-height: 1.25; }
+.coverage-metric-label { color: #a6b5c8; font-size: 11.5px; line-height: 1.35; }
+.coverage-metric-note { color: #7a8fa8; font-size: 10.5px; line-height: 1.4; margin-top: 2px; }
+.coverage-section table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.coverage-section th { text-align: left; color: #a6b5c8; padding: 6px 8px; border-bottom: 1px solid #263344; font-size: 11px; }
+.coverage-section td { padding: 6px 8px; border-bottom: 1px solid #212e40; color: #c9d6e8; }
+.coverage-section td time { color: #9cc3e8; }
+.coverage-note { color: #7a8fa8; font-size: 11.5px; }
+.severity { font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 4px; text-transform: uppercase; letter-spacing: .04em; }
+.severity-info { background: #1d3a5d; color: #9cc3e8; border: 1px solid #2c527a; }
+.severity-warning { background: #4a3a12; color: #ffd76a; border: 1px solid #7a5a1c; }
+.severity-error { background: #402124; color: #ffb0ba; border: 1px solid #7a3a41; }
+.warning-code { color: #7a8fa8; font-size: 10px; opacity: .8; }

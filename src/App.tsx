@@ -37,6 +37,7 @@ const isLineSelection = (value: unknown): value is RailLine[] =>
   Array.isArray(value) && value.length <= defaultLines.length && value.every(line => defaultLines.includes(line))
 const DepartureBoard = lazy(() => import('./DepartureBoard.tsx'))
 const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
+const CoverageDashboard = lazy(() => import('./CoverageDashboard.tsx'))
 const TTLPanel = lazy(() => import('./TTLPanel.tsx'))
 const JourneyPanel = lazy(() => import('./JourneyPanel.tsx'))
 const BusPanel = lazy(() => import('./BusPanel.tsx'))
@@ -375,6 +376,10 @@ export default function App() {
               {historyOpen && (simulation.enabled
                 ? <p role="status"><strong>Historyfinity unavailable in simulation mode.</strong> Simulated events are never recorded.</p>
                 : <Suspense fallback={<p>Loading history…</p>}><HistoryPanel onPath={showRun} /></Suspense>)}
+            </details>
+            <details className="panel history-section" data-panel="more">
+              <summary>Coveragefinity</summary>
+              <Suspense fallback={<p>Loading coverage report…</p>}><CoverageDashboard /></Suspense>
             </details>
             {PollfinityDiagnosticsPanel && <Suspense fallback={null}><PollfinityDiagnosticsPanel /></Suspense>}
             <section className="panel" data-panel="more">

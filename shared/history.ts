@@ -107,3 +107,173 @@ export interface TrainPath {
   points: { at: number; latitude: number; longitude: number }[]
   next: number | null
 }
+
+/* Phase 8.1 — Historical Data Integrity and Coverage */
+
+export interface CoverageTotals {
+  events: number
+  departures: number
+  positions: number
+  busPositions: number
+  runs: number
+  alerts: number
+}
+
+export interface LineCoverage {
+  line: string
+  events: number
+  runs: number
+  positions: number
+  departures: number
+  firstObserved: number | null
+  lastObserved: number | null
+}
+
+export interface RouteCoverage {
+  routeId: string | null
+  positions: number
+  vehicles: number
+  firstObserved: number | null
+  lastObserved: number | null
+}
+
+export interface DayCoverage {
+  serviceDate: string
+  events: number
+  firstObserved: number | null
+  lastObserved: number | null
+  predictions: number
+  confirmedCancellations: number
+  overlappingGaps: number
+  complete: boolean
+  reason: string | null
+}
+
+export interface HourCoverage {
+  hour: number
+  events: number
+}
+
+export interface GapClassification {
+  id: number
+  start: number
+  end: number | null
+  reason: string
+  scope: 'feed' | 'positions'
+  backendDowntime: boolean
+  serviceDowntime: boolean
+  minutes: number | null
+}
+
+export interface EventClassification {
+  scheduled: number
+  predicted: number
+  observed: number
+  inferred: number
+  alerts: number
+  byKind: { kind: string; certainty: string; source: string; records: number }[]
+}
+
+export interface CancellationSummary {
+  confirmed: number
+  records: { id: number; at: number; station: string | null; line: string; direction: string; destination: string; serviceDate: string }[]
+}
+
+export interface PredictionSummary {
+  received: number
+  updated: number
+  expired: number
+  withdrawn: number
+  delayIncreased: number
+  delayDecreased: number
+  activeDepartures: number
+  expiredDepartures: number
+  withdrawnDepartures: number
+}
+
+export interface DuplicateSummary {
+  positions: number
+  busPositions: number
+  alertEvents: number
+}
+
+export interface Inconsistency {
+  table: string
+  description: string
+  count: number
+}
+
+export interface IncompleteDay {
+  serviceDate: string
+  reason: string
+}
+
+export interface ServiceDayAttribution {
+  calendarStart: string | null
+  calendarEnd: string | null
+  withinCalendar: number
+  outsideCalendar: number
+  cutoffRule: string
+}
+
+export interface Freshness {
+  generatedAt: number
+  newestEvent: number | null
+  newestDeparture: number | null
+  monitorLastSuccess: number | null
+  monitorLastAttempt: number | null
+  monitorHealthy: number | null
+  lastAlertSample: Record<string, number | null>
+}
+
+export interface SampleSize {
+  label: string
+  min: number
+  median: number
+  max: number
+  count: number
+}
+
+export interface MetricSupport {
+  metric: string
+  supported: boolean
+  basis: string
+  limitation: string | null
+}
+
+export interface DataQualityWarning {
+  code: string
+  message: string
+  severity: 'info' | 'warning' | 'error'
+}
+
+export interface CoverageReport {
+  generatedAt: number
+  schemaVersion: number
+  observationPeriod: {
+    first: number | null
+    last: number | null
+    firstDate: string | null
+    lastDate: string | null
+    days: number
+  }
+  totals: CoverageTotals
+  rail: { lines: LineCoverage[]; totalLines: number; totalRuns: number; totalPositions: number; totalDepartures: number }
+  bus: { routes: RouteCoverage[]; totalRoutes: number; totalPositions: number; totalVehicles: number }
+  coverageByDate: DayCoverage[]
+  coverageByHour: HourCoverage[]
+  classification: EventClassification
+  gaps: GapClassification[]
+  backendDowntime: { incidents: number; totalMinutes: number | null }
+  serviceDowntime: { determinable: false; note: string }
+  cancellations: CancellationSummary
+  predictions: PredictionSummary
+  duplicates: DuplicateSummary
+  inconsistencies: Inconsistency[]
+  incompleteDays: IncompleteDay[]
+  serviceDayAttribution: ServiceDayAttribution
+  freshness: Freshness
+  sampleSizes: SampleSize[]
+  supportedMetrics: MetricSupport[]
+  warnings: DataQualityWarning[]
+}
