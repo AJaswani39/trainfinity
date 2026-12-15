@@ -20,7 +20,7 @@ const clock = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'n
 export const LocationPanel = memo(function LocationPanel({ location, nearby, radius, setRadius, onBoard, onCenter, busMissing, railArrivals, railVerified,
   walkingSpeed, setWalkingSpeed, walkFactor, setWalkFactor, boardingBuffer, setBoardingBuffer }: {
   location: ReturnType<typeof useDeviceLocation>; nearby: NearbyStop[]; radius: number
-  setRadius: (radius: number) => void; onBoard: (id: string, mode: 'bus' | 'rail') => void
+  setRadius: (radius: number) => void; onBoard: (id: string, mode: 'rail' | 'bus') => void
   onCenter: (point: Point) => void; busMissing: boolean; railArrivals?: RailArrival[]; railVerified: boolean
   walkingSpeed: WalkingSpeedKmh; setWalkingSpeed: (value: WalkingSpeedKmh) => void
   walkFactor: WalkFactor; setWalkFactor: (value: WalkFactor) => void
@@ -30,7 +30,8 @@ export const LocationPanel = memo(function LocationPanel({ location, nearby, rad
   const [expanded, setExpanded] = useState<Partial<Record<'rail' | 'bus', boolean>>>({})
   const now = useNowTick(30_000)
   const [schedule, setSchedule] = useState<RailSchedule | null>(null)
-  const hasFix = !!location.fix
+  const hasFix = !!location.fix || !!location.lastKnownFix
+  const displayFix = location.fix ?? location.lastKnownFix
   useEffect(() => {
     if (!hasFix) return
     let mounted = true
@@ -50,6 +51,24 @@ export const LocationPanel = memo(function LocationPanel({ location, nearby, rad
     }
     return times
   }, [nearby, now, railArrivals, schedule])
+  const walkEstimates = useMemo(() => {
+    const estimates = new Map<string, { distanceMeters: number; durationMs: number }>()
+    if (!displayFix) return estimates
+    for (const stop of nearby) {
+      estimates.set(stop.id, estimateWalk(stop.meters, displayFix.accuracy, walkingSpeed, walkFactor))
+    }
+    return estimates
+  }, [nearby, displayFix, walkingSpeed, walkFactor])
+  const reachability = useMemo(() => {
+    const assessments = new Map<string, ArrivalAssessment>()
+    if (!displayFix) return assessments
+    for (const stop of nearby.filter(item => item.mode === 'rail')) {
+      const walk = walkEstimates.get(stop.id)
+      if (!walk) continue
+      assessments.set(stop.id, assessArrivals(walk.durationMs, boardingBuffer * 60_000, now, railTimes.get(stop.id) ?? []))
+    }
+    return assessments
+  }, [nearby, walkEstimates, boardingBuffer, now, railTimes, displayFix])
   return <section className="panel" data-panel="more stops" aria-label="Nearbyfinity">
     <h2>Nearbyfinity</h2>
     <div className="journey-controls">
@@ -79,9 +98,22 @@ export const LocationPanel = memo(function LocationPanel({ location, nearby, rad
       </fieldset>
     </div>
     {location.message && <p role="status">{location.message}</p>}
-    {location.fix && <>
-      <p>{locationConfidenceLabel(location.fix.accuracy)} · accuracy ±{shortDistance(location.fix.accuracy)}.
+    {import.meta.env.DEV && location.metrics && <details className="gps-metrics">
+      <summary>GPS Diagnostics</summary>
+      <dl>
+        <dt>Active subscriptions</dt><dd>{location.metrics.activeSubscriptions}</dd>
+        <dt>Updates received</dt><dd>{location.metrics.updatesReceived}</dd>
+        <dt>Updates filtered</dt><dd>{location.metrics.updatesFiltered}</dd>
+        <dt>Last accuracy</dt><dd>{location.metrics.lastAccuracy !== null ? location.metrics.lastAccuracy + ' m' : '—'}</dd>
+        <dt>Nearby recalculations</dt><dd>{location.metrics.nearbyRecalculations}</dd>
+        <dt>Walk recalculations</dt><dd>{location.metrics.walkRecalculations}</dd>
+        <dt>Last fix age</dt><dd>{location.metrics.lastFixAgeMs !== null ? Math.round(location.metrics.lastFixAgeMs / 1000) + ' s' : '—'}</dd>
+      </dl>
+    </details>}
+    {displayFix && <>
+      <p>{locationConfidenceLabel(displayFix.accuracy)} · accuracy ±{shortDistance(displayFix.accuracy)}.
         {' '}Distances are straight-line distances from your location.</p>
+      {!location.fix && location.lastKnownFix && <p className="last-known">Showing last known location. <button type="button" className="board-button" onClick={() => void location.locate(true)}>Refresh</button></p>}
       {busMissing && <p>Bus stop catalog is unavailable.</p>}
       {!nearby.length && <p>No stops found within this radius.</p>}
       {(['rail', 'bus'] as const).map(mode => {
@@ -91,9 +123,9 @@ export const LocationPanel = memo(function LocationPanel({ location, nearby, rad
         return <details key={mode} open>
           <summary>{mode === 'rail' ? 'Nearby rail stations' : 'Nearby bus stops'} ({stops.length})</summary>
           <ul className="nearby-stops">{(showAll ? stops : stops.slice(0, 5)).map(stop => {
-            const walk = estimateWalk(stop.meters, location.fix?.accuracy ?? 0, walkingSpeed, walkFactor)
+            const walk = walkEstimates.get(stop.id) ?? { distanceMeters: 0, durationMs: 0 }
             const assessment: ArrivalAssessment = mode === 'rail'
-              ? assessArrivals(walk.durationMs, boardingBuffer * 60_000, now, railTimes.get(stop.id) ?? [])
+              ? reachability.get(stop.id) ?? { status: 'Unverified' }
               : { status: 'Unverified' }
             return <li key={stop.id}>
             <div>

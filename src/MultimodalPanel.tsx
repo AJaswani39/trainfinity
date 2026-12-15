@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import type { MultimodalResult, TransitJourney, TransitLeg } from '../shared/bus.ts'
 import { railStations } from './railNetwork.ts'
@@ -65,7 +65,7 @@ const Journey = memo(function Journey({ journey, buffer, stopNames, final = fals
   liveFresh?: boolean; alertsFresh?: boolean
   originalScheduledDepart?: number; revisedFinalDepart?: number; promotionReason?: string
 }) {
-  const name = (id: string) => stopNames.get(id) ?? id
+  const name = useCallback((id: string) => stopNames.get(id) ?? id, [stopNames])
   const dispatch = useAppDispatch()
   const watched = useWatchedJourney()
   const legs = journey.legs
@@ -93,7 +93,7 @@ const Journey = memo(function Journey({ journey, buffer, stopNames, final = fals
     departureBasis: leg.departureBasis, arrivalBasis: leg.arrivalBasis,
   }))
   const signature = watchSignature('multimodal', watchedLegs)
-  const watchedJourney: WatchedJourney = {
+  const watchedJourney = useMemo((): WatchedJourney => ({
     mode: 'multimodal', signature, origin: journey.origin ? name(journey.origin) : name(legs[0].from),
     destination: name(legs.at(-1)!.to), depart: journey.depart, arrive: journey.arrive,
     originWalkMs: journey.originWalkMs ?? 0, bufferMinutes: buffer, legs: watchedLegs,
@@ -113,10 +113,10 @@ const Journey = memo(function Journey({ journey, buffer, stopNames, final = fals
     previousLatestJourneyStart: watched?.latestJourneyStart ?? promotion.revisedFinalDepart - Math.max(0, journey.originWalkMs ?? 0),
     limitingConnection: limiting ? name(legs[limitingIndex].from) : 'No downstream transfer',
     previousDeadlineReason: watched?.promotionReason ?? promotionReason,
-  }
+  }), [signature, journey, buffer, liveFresh, alertsFresh, promotion, watched?.latestJourneyStart, watched?.promotionReason, limiting, limitingIndex, margins, watchedLegs, legs, name, promotionReason])
   useEffect(() => {
     if (watched?.signature === signature) dispatch(refreshWatchedJourney(watchedJourney))
-  }, [signature, liveFresh, alertsFresh, journey, watched?.signature, dispatch])
+  }, [signature, liveFresh, alertsFresh, journey, watched?.signature, dispatch, watchedJourney])
   return <article className="journey-card">
     <div className="journey-badges">
       {final && <strong>FINAL CONNECTION</strong>}
@@ -166,7 +166,7 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
     ...Object.entries(catalog.data?.stops ?? {}).map(([id, stop]) => ({ id: 'bus/' + id, name: stop[0] })),
   ], [catalog.data])
   const names = useMemo(() => new Map(options.map(option => [option.id, option.name])), [options])
-  const name = (id: string) => names.get(id) ?? id
+  const name = useCallback((id: string) => names.get(id) ?? id, [names])
   const [manualOrigin, setOrigin] = useDisplayPreference('multimodal-origin', '', isSmallString)
   const [destination, setDestination] = useDisplayPreference('multimodal-destination', '', isSmallString)
   const boarding = useBoardingOrigin(location.nearby, destination)
@@ -287,7 +287,7 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
       }))
     }, 300)
     return () => window.clearTimeout(timeout)
-  }, [plan?.data, watched?.signature, dispatch])
+  }, [plan?.data, watched?.signature, dispatch, watched, buffer, name])
   const remaining = plan?.data?.journeys.filter(journey =>
     journey.depart - (journey.originWalkMs ?? boarding.choice?.walkMs ?? 0) >= now) ?? []
   const final = remaining.at(-1)

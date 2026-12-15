@@ -190,8 +190,8 @@ export default function App() {
     if (compact) closeSheet()
   }, [compact, closeSheet])
   const plannerLocation = useMemo(() => ({
-    nearby, locate: locateForPlanner, locating: location.busy, hasFix: !!location.fix, message: location.message,
-  }), [nearby, locateForPlanner, location.busy, location.fix, location.message])
+    nearby, locate: locateForPlanner, locating: location.busy, hasFix: !!location.fix || !!location.lastKnownFix, message: location.message, permissionStatus: location.permissionStatus,
+  }), [nearby, locateForPlanner, location.busy, location.fix, location.lastKnownFix, location.message, location.permissionStatus])
 
   function toggleLine(line: RailLine) {
     setLines(current => current.includes(line) ? current.filter(item => item !== line) : [...current, line])

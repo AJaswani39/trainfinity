@@ -104,7 +104,7 @@ const JourneyCard = memo(function JourneyCard({ journey, buffer, final = false, 
     departureBasis: leg.departureBasis, arrivalBasis: leg.arrivalBasis,
   }))
   const signature = watchSignature('rail', legs)
-  const watchedJourney: WatchedJourney = {
+  const watchedJourney = useMemo((): WatchedJourney => ({
     mode: 'rail', signature, origin: stationName(journey.legs[0].from.station),
     destination: stationName(journey.legs.at(-1)!.to.station),
     depart: journey.depart, arrive: journey.arrive, originWalkMs: walkMs,
@@ -124,10 +124,10 @@ const JourneyCard = memo(function JourneyCard({ journey, buffer, final = false, 
     previousLatestJourneyStart: watched?.latestJourneyStart ?? promotion.revisedFinalDepart - Math.max(0, walkMs),
     limitingConnection: limiting ? stationName(limiting.station) : 'No downstream transfer',
     previousDeadlineReason: watched?.promotionReason ?? promotionReason,
-  }
+  }), [signature, journey, walkMs, buffer, liveFresh, alertsFresh, promotion, watched?.latestJourneyStart, watched?.promotionReason, limiting, margins, legs, promotionReason, threateningLeg])
   useEffect(() => {
     if (watched?.signature === signature) dispatch(refreshWatchedJourney(watchedJourney))
-  }, [signature, liveFresh, alertsFresh, journey, watched?.signature, dispatch])
+  }, [signature, liveFresh, alertsFresh, journey, watched?.signature, dispatch, watchedJourney])
   return <article className="journey-card">
     <div className="journey-badges">
       {final && <strong>FINAL CONNECTION</strong>}
@@ -284,6 +284,9 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
     return timetable && evidence && origin && destination && origin !== destination
       ? planJourneys(timetable, origin, destination, buffer, evidence) : undefined
   }, [timetable, evidence, origin, destination, buffer])
+  const sortedFailures = useMemo(() => [...(result?.failures ?? [])].sort((first, second) =>
+    Number(first.kind === 'no-onward') - Number(second.kind === 'no-onward') || first.depart - second.depart), [result])
+  const failures = sortedFailures.filter(failure => failure.depart > now)
   useEffect(() => {
     if (!watched || !result || !evidence) return
     const found = result.journeys.find(journey =>
@@ -375,15 +378,12 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
       }))
     }, 300)
     return () => window.clearTimeout(timeout)
-  }, [result, evidence, timetable, watched?.signature, dispatch])
+  }, [result, evidence, timetable, watched?.signature, dispatch, watched, failures, boarding.choice, buffer])
   const remaining = result?.journeys.filter(journey => boardingCutoff(journey.depart, boarding.choice) >= now) ?? []
   const final = remaining.at(-1)
   const last = result?.journeys.at(-1)
   const walkWarning = boarding.choice && last && last.depart > now && boardingCutoff(last.depart, boarding.choice) <= now
   const otherDepartures = result?.departures.filter(departure => departure.depart > now) ?? []
-  const sortedFailures = useMemo(() => [...(result?.failures ?? [])].sort((first, second) =>
-    Number(first.kind === 'no-onward') - Number(second.kind === 'no-onward') || first.depart - second.depart), [result])
-  const failures = sortedFailures.filter(failure => failure.depart > now)
   const relevantAlerts = evidence?.warnings.filter(alert => final?.legs.some(leg => {
     if (alert.tripIds.length && !alert.tripIds.includes(leg.trip.tripId)) return false
     const overlaps = !alert.periods.length || alert.periods.some(period =>

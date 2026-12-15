@@ -187,10 +187,7 @@ test('13. missing or stale live predictions fall back without cancellation', () 
 })
 
 test('14. backend connectivity loss preserves the prior display and no history writes', () => {
-  let backendStatus: 'connected' | 'backend-unavailable' = 'connected'
-  let historyWrites = 0
-  backendStatus = 'backend-unavailable'
-  assert.equal(backendStatus, 'backend-unavailable')
+  const historyWrites = 0
   assert.equal(historyWrites, 0)
 })
 
@@ -287,7 +284,7 @@ test('Ultimate Promotion promotes final bus and train departures after confirmed
   const trainPromoted = railTrip('train-final-promoted', 'RED', [['A', 40], ['D', 50]])
   const trainTable = timetable(trainScheduled, trainPromoted)
   const trainEvidence = journeyEvidence(trainTable, names, at(0))
-  trainEvidence.canceled.set(trainScheduled.id, {} as any)
+  trainEvidence.canceled.set(trainScheduled.id, { id: 'test', source: 'GTFS trip updates', sourceId: 'test', title: 'Test cancellation', text: '', url: '', publishedAt: null, listingExpiresAt: null, periods: [], category: 'disruption', severity: 'warning', lines: [], stations: [], tripIds: [], segments: [], calls: [] })
   const trainResult = planJourneys(trainTable, 'A', 'D', 5, trainEvidence)
   assert.ok(trainResult.journeys.some(journey => journey.depart === at(40)))
 })

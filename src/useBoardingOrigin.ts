@@ -10,9 +10,9 @@ export function useBoardingOrigin(nearby: NearbyStop[], destination: string, mod
   const choice = enabled ? options.find(stop => stop.mode + '/' + stop.id === selected) : undefined
   useEffect(() => {
     if (!enabled) return
-    if (!options.length) { if (selected) setChoice(''); return }
+    if (!options.length) { if (selected) setTimeout(() => setChoice(''), 0); return }
     if (!options.some(stop => stop.mode + '/' + stop.id === selected)) {
-      setChoice(options[0].mode + '/' + options[0].id)
+      setTimeout(() => setChoice(options[0].mode + '/' + options[0].id), 0)
     }
   }, [enabled, options, selected])
   return { enabled, setEnabled, options, choice, setChoice, wheelchairOnly, setWheelchairOnly }

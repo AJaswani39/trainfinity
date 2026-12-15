@@ -18,7 +18,10 @@ export default function SimulationClock() {
   const [shortTurnStation, setShortTurnStation] = useState('')
   const [consecutiveCount, setConsecutiveCount] = useState(2)
   useEffect(() => {
-    if (clock.enabled) setDraft(formatAtlantaDateTime(clock.now))
+    if (clock.enabled) {
+      const formatted = formatAtlantaDateTime(clock.now)
+      setTimeout(() => setDraft(prev => prev === formatted ? prev : formatted), 0)
+    }
   }, [clock.enabled, clock.now])
   function log(text: string) {
     dispatch(addDisruptionEvent({ id: text + '/' + Date.now(), at: clock.now || Date.now(), text }))
