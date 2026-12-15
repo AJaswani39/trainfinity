@@ -3,11 +3,28 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { SQLInputValue } from 'node:sqlite'
 import { dayMs } from '../../shared/atlantaTime.ts'
+const defaultStorageBudgetBytes = 128 * 1024 * 1024
+const storageTables: readonly (readonly [string, string])[] = [
+  ['train_runs', 'first_seen'], ['positions', 'at'], ['departures', 'first_seen'], ['events', 'at'],
+  ['gaps', 'start'], ['service_alerts', 'first_seen'], ['alert_monitors', 'last_sample'],
+  ['lifecycle_notices', 'first_seen'], ['lifecycle_events', 'at'], ['lifecycle_gaps', 'start'],
+  ['bus_positions', 'observed_at'], ['monitor_state', 'last_attempt'], ['storage_snapshots', 'at'],
+]
+
+function validCoordinates(latitude: unknown, longitude: unknown) {
+  return typeof latitude === 'number' && typeof longitude === 'number' && Number.isFinite(latitude)
+    && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
+    && !(latitude === 0 && longitude === 0)
+}
+
+function simulatedValue(value: unknown) {
+  return !!value && typeof value === 'object' && (value as Record<string, unknown>).simulated === true
+}
 import { historyServiceDate } from '../../shared/historyDate.ts'
 import { stationKey } from '../../shared/stationNames.ts'
 import { alertSources, alertStatus } from '../../shared/alerts.ts'
 import type { AlertCall, AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.ts'
-import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, TrainPath, TrainRun } from '../../shared/history.ts'
+import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, StorageReport, StorageTable, TrainPath, TrainRun } from '../../shared/history.ts'
 import type { RailArrival, RailData, Train } from '../../shared/rail.ts'
 import type { LifecycleFilter } from '../../shared/lifecycle.ts'
 import type { BusVehicle } from '../../shared/bus.ts'
@@ -92,6 +109,10 @@ export class HistoryDatabase {
   private statements = new Map<string, ReturnType<DatabaseSync['prepare']>>()
   private timetable = new HistorySchedule()
   private nextPrune = 0
+  private maintenanceRunning = false
+  private snapshotDue = false
+  private pendingSnapshotAt: number | undefined
+  private storageCache: { at: number; report: StorageReport } | undefined
   private settings: Settings
   private lifecycle: AlertLifecycle
 
@@ -99,10 +120,12 @@ export class HistoryDatabase {
     this.settings = settings
     if (this.settings.path !== ':memory:') mkdirSync(dirname(this.settings.path), { recursive: true })
     this.db = new DatabaseSync(this.settings.path)
-    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=2000; PRAGMA foreign_keys=ON')
-    migrate(this.db)
+    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=2000; PRAGMA foreign_keys=ON; PRAGMA journal_size_limit=16777216')
+    migrate(this.db, this.settings.path)
     this.lifecycle = new AlertLifecycle(this.db, settings.alertRenewalWindow ?? 30 * 60_000,
       settings.alertGapAfter ?? 250_000)
+    const lastCleanup = Number(this.meta('last_cleanup_at') ?? 0)
+    if (Number.isSafeInteger(lastCleanup) && lastCleanup > 0) this.nextPrune = lastCleanup + 3_600_000
   }
 
   private statement(sql: string) {
@@ -127,15 +150,80 @@ export class HistoryDatabase {
     return this.statement(sql).run(...params)
   }
 
+  private meta(key: string) {
+    const row = this.one<{ value: string }>('SELECT value FROM storage_meta WHERE key=?', key)
+    return row?.value
+  }
+
+  private setMeta(key: string, value: string) {
+    this.run(`INSERT INTO storage_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+  }
+
+  private metaNumber(key: string) {
+    const value = this.meta(key)
+    if (value === undefined) return null
+    const number = Number(value)
+    return Number.isSafeInteger(number) ? number : null
+  }
+
+  private fileBytes(suffix: string) {
+    if (this.settings.path === ':memory:') return 0
+    try { return statSync(this.settings.path + suffix).size } catch { return 0 }
+  }
+
+  private recordSnapshot(at: number) {
+    const databaseBytes = this.fileBytes('')
+    const walBytes = this.fileBytes('-wal')
+    const shmBytes = this.fileBytes('-shm')
+    const row = this.one<{ records: number }>(`SELECT (SELECT count(*) FROM train_runs)+(SELECT count(*) FROM positions)
+      +(SELECT count(*) FROM departures)+(SELECT count(*) FROM events)+(SELECT count(*) FROM gaps)
+      +(SELECT count(*) FROM service_alerts)+(SELECT count(*) FROM alert_monitors)+(SELECT count(*) FROM lifecycle_notices)
+      +(SELECT count(*) FROM lifecycle_events)+(SELECT count(*) FROM lifecycle_gaps)+(SELECT count(*) FROM bus_positions)
+      +(SELECT count(*) FROM monitor_state) AS records`)
+    this.run('INSERT INTO storage_snapshots(at,total_bytes,database_bytes,wal_bytes,records) VALUES(?,?,?,?,?)',
+      at, databaseBytes + walBytes + shmBytes, databaseBytes, walBytes, Number(row?.records ?? 0))
+    this.run('DELETE FROM storage_snapshots WHERE at<?', at - Math.max(this.settings.retentionDays + 7, 35) * dayMs)
+  }
+
+  private afterCommit() {
+    try {
+      if (this.snapshotDue) {
+        this.snapshotDue = false
+        const at = this.pendingSnapshotAt ?? Date.now()
+        this.pendingSnapshotAt = undefined
+        this.recordSnapshot(at)
+      }
+      if (this.settings.path !== ':memory:' && !this.maintenanceRunning) {
+        const walBytes = this.fileBytes('-wal')
+        const lastCheckpoint = this.metaNumber('last_checkpoint_at') ?? 0
+        if (walBytes > 8 * 1024 * 1024 && Date.now() - lastCheckpoint > 300_000) {
+          const result = this.one<{ busy: number }>('PRAGMA wal_checkpoint(PASSIVE)')
+          if (!result?.busy) this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+          this.setMeta('last_checkpoint_at', String(Date.now()))
+        }
+      }
+      const lastIntegrity = this.metaNumber('last_integrity_at') ?? 0
+      if (Date.now() - lastIntegrity > 7 * dayMs) {
+        const rows = this.all<{ quick_check: string }>('PRAGMA quick_check(1)')
+        const status = rows.length === 1 && rows[0].quick_check === 'ok' ? 'ok' : 'failed'
+        const violations = this.all('PRAGMA foreign_key_check').length
+        this.setMeta('last_integrity_status', status)
+        this.setMeta('last_integrity_at', String(Date.now()))
+        this.setMeta('last_fk_violations', String(violations))
+      }
+    } catch { void 0 }
+  }
+
   private batch(work: () => void) {
     this.db.exec('BEGIN IMMEDIATE')
     try {
       work()
       this.db.exec('COMMIT')
     } catch (error) {
-      this.db.exec('ROLLBACK')
+      try { this.db.exec('ROLLBACK') } catch { void 0 }
       throw error
     }
+    this.afterCommit()
   }
 
   private monitor() {
@@ -187,6 +275,7 @@ export class HistoryDatabase {
   }
 
   success(at: number, data: RailData) {
+    if (simulatedValue(data)) return
     const published = this.timetable.at(at, data.arrivals)
     this.batch(() => {
       const previous = this.monitor()
@@ -220,9 +309,11 @@ export class HistoryDatabase {
     delay?: number | null; previousDelay?: number | null;
     source?: HistoryEvent['source']; certainty?: HistoryEvent['certainty']
   } = {}) {
+    const source = details.source ?? 'MARTA'
+    if (source !== 'MARTA' && source !== 'GTFS' && source !== 'Monitor') throw new Error('Unsupported history event source')
     this.run(`INSERT INTO events(departure_id,run_id,kind,certainty,source,at,target_at,previous_at,delay,
       previous_delay,station,train_id,service_date,line,direction,destination) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    details.departure ?? null, details.run ?? null, kind, details.certainty ?? 'observed', details.source ?? 'MARTA',
+    details.departure ?? null, details.run ?? null, kind, details.certainty ?? 'observed', source,
     at, details.target ?? null, details.previous ?? null, details.delay ?? null, details.previousDelay ?? null,
     details.station ?? null, context.train_id, context.service_date, context.line, context.direction, context.destination)
   }
@@ -231,6 +322,8 @@ export class HistoryDatabase {
     const active = new Map(this.all<Run>('SELECT * FROM train_runs WHERE active=1').map(run => [run.train_id, run]))
     const current = new Map<string, Run>()
     for (const train of trains) {
+      if (simulatedValue(train) || typeof train.id !== 'string' || !train.id
+        || !validCoordinates(train.latitude, train.longitude)) continue
       let run = active.get(train.id)
       let last = run && this.one<Position>(
         'SELECT at,latitude,longitude FROM positions WHERE run_id=? ORDER BY at DESC, id DESC LIMIT 1', run.id)
@@ -458,18 +551,37 @@ export class HistoryDatabase {
   }
 
   private prune(at: number) {
-    if (at < this.nextPrune) return
-    const cutoff = at - this.settings.retentionDays * dayMs
-    this.run('DELETE FROM events WHERE at < ?', cutoff)
-    this.run('DELETE FROM departures WHERE last_seen < ? AND NOT EXISTS (SELECT 1 FROM events WHERE departure_id=departures.id)', cutoff)
-    this.run('DELETE FROM positions WHERE at < ?', cutoff)
-    this.run('DELETE FROM bus_positions WHERE observed_at < ?', cutoff)
-    this.run('DELETE FROM train_runs WHERE last_seen < ? AND NOT EXISTS (SELECT 1 FROM events WHERE run_id=train_runs.id)', cutoff)
-    this.run('DELETE FROM gaps WHERE end < ?', cutoff)
-    this.run('DELETE FROM service_alerts WHERE last_seen < ?', cutoff)
-    this.lifecycle.prune(cutoff)
-    this.run('UPDATE gaps SET start=? WHERE start < ?', cutoff, cutoff)
-    this.nextPrune = at + 3600_000
+    if (this.maintenanceRunning || at < this.nextPrune) return
+    this.maintenanceRunning = true
+    try {
+      const cutoff = at - this.settings.retentionDays * dayMs
+      let deleted = 0
+      const expire = (sql: string) => {
+        for (let chunk = 0; chunk < 250; chunk++) {
+          const removed = Number(this.run(sql, cutoff, 2000).changes)
+          deleted += removed
+          if (!removed) break
+        }
+      }
+      expire('DELETE FROM events WHERE rowid IN (SELECT rowid FROM events WHERE at<? LIMIT ?)')
+      expire(`DELETE FROM departures WHERE rowid IN (SELECT rowid FROM departures WHERE last_seen<?
+        AND NOT EXISTS (SELECT 1 FROM events WHERE departure_id=departures.id) LIMIT ?)`)
+      expire('DELETE FROM positions WHERE rowid IN (SELECT rowid FROM positions WHERE at<? LIMIT ?)')
+      expire('DELETE FROM bus_positions WHERE rowid IN (SELECT rowid FROM bus_positions WHERE observed_at<? LIMIT ?)')
+      expire(`DELETE FROM train_runs WHERE rowid IN (SELECT rowid FROM train_runs WHERE last_seen<?
+        AND NOT EXISTS (SELECT 1 FROM events WHERE run_id=train_runs.id) LIMIT ?)`)
+      expire('DELETE FROM gaps WHERE rowid IN (SELECT rowid FROM gaps WHERE end<? LIMIT ?)')
+      expire('DELETE FROM service_alerts WHERE rowid IN (SELECT rowid FROM service_alerts WHERE last_seen<? LIMIT ?)')
+      deleted += this.lifecycle.prune(cutoff)
+      this.run('UPDATE gaps SET start=? WHERE start < ?', cutoff, cutoff)
+      this.nextPrune = at + 3600_000
+      this.setMeta('last_cleanup_at', String(at))
+      this.setMeta('last_cleanup_deleted', String(deleted))
+      this.snapshotDue = true
+      this.pendingSnapshotAt = at
+    } finally {
+      this.maintenanceRunning = false
+    }
   }
 
   alertLifecycle(filter: LifecycleFilter) {
@@ -481,24 +593,59 @@ export class HistoryDatabase {
   }
 
   history(filter: HistoryFilter, limit: number, ascending = false): HistoryPage {
-    const clauses: string[] = []
-    const params: SQLInputValue[] = []
-    if (filter.departure) { clauses.push('e.departure_id=?'); params.push(filter.departure) }
+    const common: string[] = []
+    const commonParams: SQLInputValue[] = []
+    if (filter.departure) { common.push('e.departure_id=?'); commonParams.push(filter.departure) }
+    if (filter.destination) { common.push('instr(upper(e.destination),upper(?))>0'); commonParams.push(filter.destination) }
+    if (filter.date) { common.push('e.service_date=?'); commonParams.push(filter.date) }
+    if (filter.before) { common.push(ascending ? 'e.id > ?' : 'e.id < ?'); commonParams.push(filter.before) }
+    if (filter.through) { common.push('e.id <= ?'); commonParams.push(filter.through) }
+    const special: string[] = []
+    const specialParams: SQLInputValue[] = []
+    const columns: string[] = []
+    const columnParams: SQLInputValue[] = []
     if (filter.station) {
-      clauses.push("(e.station=? OR EXISTS (SELECT 1 FROM json_each(e.alert_data,'$.stations') WHERE value=?))")
-      params.push(filter.station, filter.station)
+      special.push("(e.station=? OR EXISTS (SELECT 1 FROM json_each(e.alert_data,'$.stations') WHERE value=?))")
+      specialParams.push(filter.station, filter.station)
+      columns.push('e.station=?')
+      columnParams.push(filter.station)
     }
     if (filter.line) {
-      clauses.push("(e.line=? OR EXISTS (SELECT 1 FROM json_each(e.alert_data,'$.lines') WHERE value=?))")
-      params.push(filter.line, filter.line)
+      special.push("(e.line=? OR EXISTS (SELECT 1 FROM json_each(e.alert_data,'$.lines') WHERE value=?))")
+      specialParams.push(filter.line, filter.line)
+      columns.push('e.line=?')
+      columnParams.push(filter.line)
     }
-    if (filter.destination) { clauses.push('instr(upper(e.destination),upper(?))>0'); params.push(filter.destination) }
-    if (filter.date) { clauses.push('e.service_date=?'); params.push(filter.date) }
-    if (filter.before) { clauses.push(ascending ? 'e.id > ?' : 'e.id < ?'); params.push(filter.before) }
-    if (filter.through) { clauses.push('e.id <= ?'); params.push(filter.through) }
-    const where = clauses.length ? ' WHERE ' + clauses.join(' AND ') : ''
-    const events = this.all<HistoryEvent & { alertJson: string | null }>(
-      eventSelect + where + (ascending ? ' ORDER BY e.id ASC' : ' ORDER BY e.id DESC') + ' LIMIT ?', ...params, limit + 1)
+    const fetch = (extra: string[], extraParams: SQLInputValue[], count = limit + 1, notIndexed = false) => {
+      const clauses = [...common, ...extra]
+      const select = notIndexed ? eventSelect.replace('FROM events e', 'FROM events e NOT INDEXED') : eventSelect
+      return this.all<HistoryEvent & { alertJson: string | null }>(
+        select + (clauses.length ? ' WHERE ' + clauses.join(' AND ') : '')
+          + (ascending ? ' ORDER BY e.id ASC' : ' ORDER BY e.id DESC') + ' LIMIT ?',
+        ...commonParams, ...extraParams, count)
+    }
+    const ordered = (rows: (HistoryEvent & { alertJson: string | null })[]) => rows
+      .sort((left, right) => ascending ? left.id - right.id : right.id - left.id).slice(0, limit + 1)
+    const primary = () => {
+      if (!ascending) {
+        const top = filter.before ? filter.before - 1
+          : Number(this.one<{ top: number }>('SELECT max(id) AS top FROM events')?.top ?? 0)
+        const probeStart = top - 100_000
+        const probe = fetch(['e.alert_data IS NULL', ...columns, 'e.id>?'], [...columnParams, probeStart], limit + 1, true)
+        if (probe.length > limit || probeStart <= 0) return probe
+        return ordered([...probe, ...fetch(['e.alert_data IS NULL', ...columns, 'e.id<=?'],
+          [...columnParams, probeStart], limit + 1 - probe.length)])
+      }
+      const probeEnd = (filter.before ?? 0) + 100_000
+      const probe = fetch(['e.alert_data IS NULL', ...columns, 'e.id<?'], [...columnParams, probeEnd], limit + 1, true)
+      if (probe.length > limit) return probe
+      return ordered([...probe, ...fetch(['e.alert_data IS NULL', ...columns, 'e.id>=?'],
+        [...columnParams, probeEnd], limit + 1 - probe.length)])
+    }
+    const raw = special.length
+      ? ordered([...primary(), ...fetch(['e.alert_data IS NOT NULL', ...special], specialParams)])
+      : fetch([], [])
+    const events = raw
       .map(({ alertJson, ...event }) => alertJson ? { ...event, alert: JSON.parse(alertJson) as RailAlert } : event)
     const hasMore = events.length > limit
     if (hasMore) events.pop()
@@ -535,6 +682,8 @@ export class HistoryDatabase {
       trim()
       if (used() >= budget) return
       for (const vehicle of vehicles) {
+        if (simulatedValue(vehicle) || typeof vehicle.id !== 'string' || !vehicle.id
+          || !validCoordinates(vehicle.latitude, vehicle.longitude)) continue
         const last = this.one<{ observed_at: number; latitude: number; longitude: number; route_id: string | null; trip_id: string | null }>(
           'SELECT observed_at,latitude,longitude,route_id,trip_id FROM bus_positions WHERE vehicle_id=? ORDER BY observed_at DESC LIMIT 1',
           vehicle.id)
@@ -560,6 +709,88 @@ export class HistoryDatabase {
     }
     return { ...counts, bytes, retentionDays: this.settings.retentionDays,
       gaps: this.all<HistoryGap>('SELECT start,end,reason FROM gaps ORDER BY start DESC LIMIT 100') }
+  }
+
+  storageReport(fresh = false): StorageReport {
+    if (!fresh && this.storageCache && Date.now() - this.storageCache.at < 60_000) return this.storageCache.report
+    const pageSize = Number(this.one<{ page_size: number }>('PRAGMA page_size')?.page_size ?? 0)
+    const pageCount = Number(this.one<{ page_count: number }>('PRAGMA page_count')?.page_count ?? 0)
+    const freelistPages = Number(this.one<{ freelist_count: number }>('PRAGMA freelist_count')?.freelist_count ?? 0)
+    const schemaVersion = Number(this.one<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
+    const databaseBytes = this.settings.path === ':memory:' ? pageCount * pageSize : this.fileBytes('')
+    const walBytes = this.fileBytes('-wal')
+    const shmBytes = this.fileBytes('-shm')
+    const totalBytes = databaseBytes + walBytes + shmBytes
+    const occupiedBytes = Math.max(pageCount - freelistPages, 0) * pageSize
+    const budgetBytes = this.settings.storageBudgetBytes ?? defaultStorageBudgetBytes
+    const tables: StorageTable[] = storageTables.map(([name, column]) => {
+      const row = this.one<{ records: number; oldest: number | null; newest: number | null }>(
+        `SELECT count(*) AS records, min(${column}) AS oldest, max(${column}) AS newest FROM ${name}`)!
+      return { name, records: Number(row.records),
+        oldest: typeof row.oldest === 'number' ? row.oldest : null,
+        newest: typeof row.newest === 'number' ? row.newest : null }
+    })
+    const eventsByKind = this.all<{ kind: string; certainty: 'observed' | 'inferred'; source: string; records: number }>(
+      'SELECT kind,certainty,source,count(*) AS records FROM events GROUP BY kind,certainty,source')
+      .map(row => ({ ...row, records: Number(row.records) }))
+    const duplicateCount = (sql: string) => Number(this.one<{ n: number }>(sql)?.n ?? 0)
+    const snapshots = this.all<{ at: number; total_bytes: number; records: number }>(
+      'SELECT at,total_bytes,records FROM storage_snapshots ORDER BY at')
+      .map(row => ({ at: Number(row.at), totalBytes: Number(row.total_bytes), records: Number(row.records) }))
+    const totalRecords = tables.reduce((sum, table) => sum + table.records, 0)
+      - (tables.find(table => table.name === 'storage_snapshots')?.records ?? 0)
+    let growth: StorageReport['growth'] = { bytesPerDay: null, rowsPerDay: null, basedOnDays: null, source: 'insufficient' }
+    const firstSnapshot = snapshots[0]
+    const lastSnapshot = snapshots.at(-1)
+    if (firstSnapshot && lastSnapshot && snapshots.length > 1) {
+      const basedOnDays = (lastSnapshot.at - firstSnapshot.at) / dayMs
+      if (basedOnDays >= 1 / 24) {
+        growth = { bytesPerDay: Math.round((lastSnapshot.totalBytes - firstSnapshot.totalBytes) / basedOnDays),
+          rowsPerDay: Math.round((lastSnapshot.records - firstSnapshot.records) / basedOnDays),
+          basedOnDays, source: 'snapshots' }
+      }
+    }
+    if (growth.source === 'insufficient') {
+      const retained = tables.find(table => table.name === 'events')
+      if (retained && retained.oldest !== null && retained.newest !== null) {
+        const basedOnDays = (retained.newest - retained.oldest) / dayMs
+        if (basedOnDays > 0.05) {
+          growth = { bytesPerDay: Math.round(totalBytes / basedOnDays),
+            rowsPerDay: Math.round(totalRecords / basedOnDays), basedOnDays, source: 'retained-span' }
+        }
+      }
+    }
+    const report: StorageReport = {
+      generatedAt: Date.now(), schemaVersion, databaseBytes, walBytes, shmBytes, totalBytes,
+      pageSize, pageCount, freelistPages, freeBytes: freelistPages * pageSize, occupiedBytes,
+      budgetBytes, budgetUtilization: budgetBytes > 0 ? occupiedBytes / budgetBytes : null,
+      retentionDays: this.settings.retentionDays, tables, eventsByKind,
+      cancellations: eventsByKind.filter(row => row.kind === 'Confirmed cancellation')
+        .reduce((sum, row) => sum + row.records, 0),
+      promotionsRecorded: eventsByKind.filter(row => row.kind.toLowerCase().includes('promotion'))
+        .reduce((sum, row) => sum + row.records, 0),
+      simulatedRecords: eventsByKind.filter(row => row.source === 'Simulation')
+        .reduce((sum, row) => sum + row.records, 0),
+      duplicates: {
+        positions: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM positions GROUP BY run_id,at,latitude,longitude HAVING count(*)>1)'),
+        busPositions: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM bus_positions GROUP BY vehicle_id,observed_at HAVING count(*)>1)'),
+        alertEvents: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM events WHERE alert_key IS NOT NULL GROUP BY alert_key HAVING count(*)>1)'),
+      },
+      integrity: { status: this.meta('last_integrity_status') ?? null,
+        checkedAt: this.metaNumber('last_integrity_at'), foreignKeyViolations: this.metaNumber('last_fk_violations') },
+      cleanup: { lastAt: this.metaNumber('last_cleanup_at'), lastDeleted: this.metaNumber('last_cleanup_deleted') ?? 0,
+        running: this.maintenanceRunning },
+      growth,
+    }
+    this.storageCache = { at: Date.now(), report }
+    return report
+  }
+
+  checkpointNow() {
+    if (this.settings.path === ':memory:') return
+    const result = this.one<{ busy: number }>('PRAGMA wal_checkpoint(PASSIVE)')
+    if (!result?.busy) this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    this.setMeta('last_checkpoint_at', String(Date.now()))
   }
 
   close() {

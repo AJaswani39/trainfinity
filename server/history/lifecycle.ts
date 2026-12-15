@@ -211,10 +211,19 @@ export class AlertLifecycle {
   }
 
   prune(cutoff: number) {
-    this.stmt('DELETE FROM lifecycle_events WHERE at<?').run(cutoff)
-    this.stmt('DELETE FROM lifecycle_notices WHERE last_seen<?').run(cutoff)
-    this.stmt('DELETE FROM lifecycle_gaps WHERE end<?').run(cutoff)
+    let deleted = 0
+    const expire = (sql: string) => {
+      for (let chunk = 0; chunk < 250; chunk++) {
+        const result = this.stmt(sql).run(cutoff, 2000)
+        deleted += Number(result.changes)
+        if (!Number(result.changes)) break
+      }
+    }
+    expire('DELETE FROM lifecycle_events WHERE rowid IN (SELECT rowid FROM lifecycle_events WHERE at<? LIMIT ?)')
+    expire('DELETE FROM lifecycle_notices WHERE rowid IN (SELECT rowid FROM lifecycle_notices WHERE last_seen<? LIMIT ?)')
+    expire('DELETE FROM lifecycle_gaps WHERE rowid IN (SELECT rowid FROM lifecycle_gaps WHERE end<? LIMIT ?)')
     this.stmt('UPDATE lifecycle_gaps SET start=? WHERE start<?').run(cutoff, cutoff)
+    return deleted
   }
 
   page(filter: LifecycleFilter): LifecyclePage {

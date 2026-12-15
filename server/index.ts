@@ -37,7 +37,7 @@ const app = createApp(fetchMartaRail, ttl, poll, history, alertsTtl, busTtl)
 app.use('/api', (_request, response) => response.sendStatus(404))
 app.use(express.static('dist'))
 const host = '127.0.0.1'
-app.listen({ port, host }, (error?: Error) => {
+const server = app.listen({ port, host }, (error?: Error) => {
   const address = host
   if (error) {
     const code = (error as NodeJS.ErrnoException).code ?? 'UNKNOWN'
@@ -47,3 +47,17 @@ app.listen({ port, host }, (error?: Error) => {
   }
   console.log('trainFinity API listening on %s, port %d', address, port)
 })
+
+let shuttingDown = false
+async function shutdown() {
+  if (shuttingDown) return
+  shuttingDown = true
+  const force = setTimeout(() => process.exit(1), 10_000)
+  force.unref()
+  await new Promise<void>(resolve => server.close(() => resolve()))
+  await history.close()
+  clearTimeout(force)
+  process.exit(0)
+}
+process.once('SIGINT', () => void shutdown())
+process.once('SIGTERM', () => void shutdown())

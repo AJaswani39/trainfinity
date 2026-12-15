@@ -33,6 +33,46 @@ export interface HistoryPage {
   next: number | null
 }
 
+export interface StorageTable {
+  name: string
+  records: number
+  oldest: number | null
+  newest: number | null
+}
+
+export interface StorageEventKind {
+  kind: string
+  certainty: 'observed' | 'inferred'
+  source: string
+  records: number
+}
+
+export interface StorageReport {
+  generatedAt: number
+  schemaVersion: number
+  databaseBytes: number
+  walBytes: number
+  shmBytes: number
+  totalBytes: number
+  pageSize: number
+  pageCount: number
+  freelistPages: number
+  freeBytes: number
+  occupiedBytes: number
+  budgetBytes: number
+  budgetUtilization: number | null
+  retentionDays: number
+  tables: StorageTable[]
+  eventsByKind: StorageEventKind[]
+  cancellations: number
+  promotionsRecorded: number
+  simulatedRecords: number
+  duplicates: { positions: number; busPositions: number; alertEvents: number }
+  integrity: { status: string | null; checkedAt: number | null; foreignKeyViolations: number | null }
+  cleanup: { lastAt: number | null; lastDeleted: number; running: boolean }
+  growth: { bytesPerDay: number | null; rowsPerDay: number | null; basedOnDays: number | null; source: 'snapshots' | 'retained-span' | 'insufficient' }
+}
+
 export interface HistoryGap {
   start: number
   end: number | null

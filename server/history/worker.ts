@@ -14,9 +14,11 @@ export type HistoryCommand =
   | { kind: 'history'; filter: HistoryFilter; limit: number; ascending?: boolean }
   | { kind: 'path'; trainId: string; runId?: number; before?: number }
   | { kind: 'stats' }
+  | { kind: 'storage'; fresh?: boolean }
   | { kind: 'alert-lifecycle'; filter: LifecycleFilter }
   | { kind: 'alert-timeline'; incident: number; before?: number }
   | { kind: 'bus-positions'; at: number; vehicles: BusVehicle[] }
+  | { kind: 'close' }
 
 const database = new HistoryDatabase(workerData)
 database.start(Date.now())
@@ -31,9 +33,15 @@ parentPort?.on('message', ({ id, command }: { id?: number; command: HistoryComma
       case 'history': result = database.history(command.filter, command.limit, command.ascending); break
       case 'path': result = database.trainPath(command.trainId, command.runId, command.before); break
       case 'stats': result = database.stats(); break
+      case 'storage': result = database.storageReport(command.fresh); break
       case 'alert-lifecycle': result = database.alertLifecycle(command.filter); break
       case 'alert-timeline': result = database.alertTimeline(command.incident, command.before); break
       case 'bus-positions': database.recordBusPositions(command.at, command.vehicles); break
+      case 'close': {
+        try { database.checkpointNow() } catch { void 0 }
+        database.close()
+        break
+      }
     }
     if (id !== undefined) parentPort?.postMessage({ id, result })
   } catch {

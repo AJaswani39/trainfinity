@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream'
 import type { Express, Request } from 'express'
-import type { HistoryEvent, HistoryPage, HistoryStats, TrainPath } from '../../shared/history.ts'
+import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport, TrainPath } from '../../shared/history.ts'
 import { stationKey } from '../../shared/stationNames.ts'
 import { lifecycleStatuses } from '../../shared/lifecycle.ts'
 import type { HistoryFilter } from './database.ts'
@@ -105,6 +105,16 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       response.json(await history.request<HistoryStats>({ kind: 'stats' }))
     } catch {
       response.status(503).json({ message: 'History is unavailable.' })
+    }
+  })
+
+  app.get('/api/history/storage', async (request, response) => {
+    try {
+      response.set('Cache-Control', 'no-store').json(await history.request<StorageReport>({
+        kind: 'storage', fresh: request.query.fresh === '1',
+      }))
+    } catch {
+      response.status(503).json({ message: 'Storage report is unavailable.' })
     }
   })
 

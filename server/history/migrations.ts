@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
 
 const migrations = [
@@ -95,9 +96,21 @@ const migrations = [
     UNIQUE(vehicle_id, observed_at)
   ) STRICT;
   CREATE INDEX bus_position_retention ON bus_positions(observed_at,id);`,
+  `CREATE TABLE storage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+    CREATE TABLE storage_snapshots (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, total_bytes INTEGER NOT NULL,
+      database_bytes INTEGER NOT NULL, wal_bytes INTEGER NOT NULL, records INTEGER NOT NULL) STRICT;
+    CREATE INDEX storage_snapshots_at ON storage_snapshots(at);
+    CREATE INDEX events_alert_data ON events(id) WHERE alert_data IS NOT NULL;`,
 ]
 
-export function migrate(db: DatabaseSync) {
+export function migrate(db: DatabaseSync, backupPath?: string) {
+  const version = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)
+  if (version > 0 && version < migrations.length && backupPath && backupPath !== ':memory:') {
+    const destination = `${backupPath}.pre-v${migrations.length}.sqlite`
+    if (!existsSync(destination)) {
+      db.prepare(`VACUUM INTO '${destination.replaceAll("'", "''")}'`).run()
+    }
+  }
   db.exec('BEGIN IMMEDIATE')
   try {
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)

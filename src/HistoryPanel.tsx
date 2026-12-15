@@ -2,7 +2,7 @@ import { memo, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { atlantaZone } from '../shared/atlantaTime.ts'
 import { stationKey } from '../shared/stationNames.ts'
-import type { HistoryEvent, HistoryPage, HistoryStats } from '../shared/history.ts'
+import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { AlertDetails } from './AlertsPanel.tsx'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
@@ -109,6 +109,83 @@ const HistoryEntry = memo(function HistoryEntry({ event, onPath }: { event: Hist
   )
 })
 
+function formatBytes(bytes: number) {
+  const sign = bytes < 0 ? '-' : ''
+  let value = Math.abs(bytes)
+  for (const unit of ['B', 'KB', 'MB', 'GB']) {
+    if (value < 1024 || unit === 'GB') return sign + value.toLocaleString(undefined, { maximumFractionDigits: unit === 'B' ? 0 : 1 }) + ' ' + unit
+    value /= 1024
+  }
+  return sign + value.toFixed(1) + ' GB'
+}
+
+function StorageOverview() {
+  const [report, setReport] = useState<StorageReport>()
+  const [failed, setFailed] = useState(false)
+  const { status } = useConnectivity()
+  const disconnected = isDisconnected(status)
+  useEffect(() => {
+    if (disconnected) return
+    return subscribePoll('/api/history/storage', {
+      intervalMs: 30_000,
+      run: signal => historyJson<StorageReport>('/api/history/storage', signal),
+      onResult: (data, error) => {
+        if (error) setFailed(true)
+        else { setReport(data as StorageReport); setFailed(false) }
+      },
+    })
+  }, [disconnected])
+
+  if (failed && !report) return <p>Storage report unavailable.</p>
+  if (!report) return <p>Loading storage report…</p>
+  const scheduled = report.eventsByKind.filter(row => row.kind === 'Scheduled').reduce((sum, row) => sum + row.records, 0)
+  const predicted = report.eventsByKind.filter(row => ['Prediction received', 'Prediction updated', 'Delay increased', 'Delay decreased'].includes(row.kind))
+    .reduce((sum, row) => sum + row.records, 0)
+  const inferred = report.eventsByKind.filter(row => row.certainty === 'inferred').reduce((sum, row) => sum + row.records, 0)
+  const utilization = report.budgetUtilization === null ? null : Math.round(report.budgetUtilization * 100)
+  return (
+    <details className="storage-overview" open>
+      <summary>Storagefinity</summary>
+      <p>Total database size {formatBytes(report.totalBytes)} ({formatBytes(report.databaseBytes)} database
+        {report.walBytes > 0 && <> · {formatBytes(report.walBytes)} WAL</>}
+        {report.shmBytes > 0 && <> · {formatBytes(report.shmBytes)} shared memory</>})</p>
+      <p>Storage budget {utilization === null ? 'unavailable' : utilization + '% utilized'} — {formatBytes(report.occupiedBytes)} occupied of {formatBytes(report.budgetBytes)}
+        {utilization !== null && utilization > 100 && ' (over budget: bus position writes pause first; rail history is retained)'}</p>
+      <p>Estimated daily storage growth {report.growth.bytesPerDay === null ? 'insufficient data'
+        : formatBytes(report.growth.bytesPerDay) + '/day'} {report.growth.rowsPerDay !== null && report.growth.rowsPerDay !== undefined
+        ? '· ' + report.growth.rowsPerDay.toLocaleString() + ' records/day' : ''}
+        {report.growth.basedOnDays !== null ? ' · based on ' + report.growth.source + ' over ' + report.growth.basedOnDays.toFixed(1) + ' days' : ''}</p>
+      <p>Last successful cleanup {report.cleanup.lastAt === null ? 'not recorded yet' : <Time at={report.cleanup.lastAt} />}
+        {report.cleanup.lastAt !== null && ' · ' + report.cleanup.lastDeleted.toLocaleString() + ' records removed'}{report.cleanup.running && ' · cleanup running'}</p>
+      <p>Retention {report.retentionDays} days configured for all history tables · schema version {report.schemaVersion}</p>
+      <p>Integrity {report.integrity.status ?? 'not checked yet'}{report.integrity.checkedAt !== null && <> · checked <Time at={report.integrity.checkedAt} /></>}
+        {report.integrity.foreignKeyViolations !== null && ' · ' + report.integrity.foreignKeyViolations + ' foreign key violations'}</p>
+      <p>{scheduled.toLocaleString()} scheduled · {predicted.toLocaleString()} predicted · {inferred.toLocaleString()} inferred events
+        · {report.cancellations.toLocaleString()} confirmed cancellations retained
+        · {report.promotionsRecorded.toLocaleString()} promotion events recorded
+        · {report.simulatedRecords.toLocaleString()} simulated records</p>
+      <p>Exact duplicates found: {report.duplicates.positions.toLocaleString()} train positions
+        · {report.duplicates.busPositions.toLocaleString()} bus positions
+        · {report.duplicates.alertEvents.toLocaleString()} alert events</p>
+      <details>
+        <summary>Records per table ({report.tables.length})</summary>
+        <ul>
+          {report.tables.map(table => <li key={table.name}>{table.name}: {table.records.toLocaleString()} records
+            {table.oldest !== null && table.newest !== null && <> · <Time at={table.oldest} /> → <Time at={table.newest} /></>}</li>)}
+        </ul>
+      </details>
+      <details>
+        <summary>Event kinds ({report.eventsByKind.length})</summary>
+        <ul>
+          {report.eventsByKind.map(row => <li key={row.kind + '/' + row.certainty + '/' + row.source}>
+            {row.kind} · {row.certainty} · {row.source}: {row.records.toLocaleString()}</li>)}
+        </ul>
+      </details>
+      <p>Storage report generated <Time at={report.generatedAt} /></p>
+    </details>
+  )
+}
+
 function HistoryOverview() {
   const [stats, setStats] = useState<HistoryStats>()
   const [failed, setFailed] = useState(false)
@@ -143,6 +220,7 @@ function HistoryOverview() {
           </li>)}
         </ul>}
       </details>
+      <StorageOverview />
     </div>
   )
 }

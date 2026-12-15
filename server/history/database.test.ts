@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, rmdirSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -62,7 +62,8 @@ test('persists a migrated database and records outages without inferring outcome
     const olderSchema = new DatabaseSync(options.path)
     try {
       olderSchema.exec(`DROP TABLE bus_positions; DROP TABLE lifecycle_events; DROP TABLE lifecycle_notices; DROP TABLE lifecycle_gaps;
-        DROP INDEX events_run; DROP INDEX event_alert_key; DROP TABLE service_alerts; DROP TABLE alert_monitors;
+        DROP TABLE storage_snapshots; DROP TABLE storage_meta;
+        DROP INDEX events_alert_data; DROP INDEX events_run; DROP INDEX event_alert_key; DROP TABLE service_alerts; DROP TABLE alert_monitors;
         ALTER TABLE events DROP COLUMN alert_data; ALTER TABLE events DROP COLUMN alert_key;
         ALTER TABLE monitor_state DROP COLUMN owner_pid; ALTER TABLE monitor_state DROP COLUMN lease_until; PRAGMA user_version=1`)
     } finally { olderSchema.close() }
@@ -81,8 +82,7 @@ test('persists a migrated database and records outages without inferring outcome
       second.close()
     }
   } finally {
-    for (const suffix of ['', '-shm', '-wal']) rmSync(options.path + suffix, { force: true })
-    rmdirSync(directory)
+    rmSync(directory, { recursive: true, force: true })
   }
 })
 

@@ -2,17 +2,40 @@ import { Worker } from 'node:worker_threads'
 import type { HistoryCommand } from './worker.ts'
 
 export class HistoryService {
-  private worker: Worker
+  private worker: Worker | undefined
+  private readonly path: string
+  private readonly retentionDays: number
+  private readonly gapAfter: number
+  private readonly alertGapAfter?: number
+  private readonly alertRenewalWindow?: number
+  private readonly storageBudgetBytes?: number
   private nextId = 0
   private unavailable = false
+  private closed = false
+  private restartTimes: number[] = []
+  private restartTimer: ReturnType<typeof setTimeout> | undefined
   private pending = new Map<number, { resolve: (value: unknown) => void; reject: (reason: Error) => void }>()
 
   constructor(path: string, retentionDays: number, gapAfter: number, alertGapAfter?: number, alertRenewalWindow?: number,
     storageBudgetBytes?: number) {
-    this.worker = new Worker(new URL('./worker.mjs', import.meta.url), {
-      workerData: { path, retentionDays, gapAfter, alertGapAfter, alertRenewalWindow, storageBudgetBytes }, execArgv: [],
+    this.path = path
+    this.retentionDays = retentionDays
+    this.gapAfter = gapAfter
+    this.alertGapAfter = alertGapAfter
+    this.alertRenewalWindow = alertRenewalWindow
+    this.storageBudgetBytes = storageBudgetBytes
+    this.startWorker()
+  }
+
+  private startWorker() {
+    if (this.closed || this.unavailable) return
+    const worker = new Worker(new URL('./worker.mjs', import.meta.url), {
+      workerData: { path: this.path, retentionDays: this.retentionDays, gapAfter: this.gapAfter,
+        alertGapAfter: this.alertGapAfter, alertRenewalWindow: this.alertRenewalWindow,
+        storageBudgetBytes: this.storageBudgetBytes }, execArgv: [],
     })
-    this.worker.on('message', ({ id, failed, result }: { id?: number; failed?: boolean; result?: unknown }) => {
+    this.worker = worker
+    worker.on('message', ({ id, failed, result }: { id?: number; failed?: boolean; result?: unknown }) => {
       if (id === undefined) {
         if (failed) console.warn('History sample could not be stored')
         return
@@ -22,29 +45,66 @@ export class HistoryService {
       if (failed) request?.reject(new Error('History operation failed'))
       else request?.resolve(result)
     })
-    this.worker.on('error', () => this.disconnect())
-    this.worker.on('exit', () => this.disconnect())
-    this.worker.unref()
-  }
-
-  private disconnect() {
-    if (this.unavailable) return
-    this.unavailable = true
-    console.warn('History worker unavailable')
-    for (const request of this.pending.values()) request.reject(new Error('History worker unavailable'))
-    this.pending.clear()
+    const disconnect = () => {
+      if (this.worker !== worker) return
+      this.worker = undefined
+      for (const request of this.pending.values()) request.reject(new Error('History worker unavailable'))
+      this.pending.clear()
+      if (this.closed) return
+      const now = Date.now()
+      this.restartTimes = this.restartTimes.filter(at => now - at < 60_000)
+      if (this.restartTimes.length >= 5) {
+        this.unavailable = true
+        console.warn('History worker unavailable')
+        return
+      }
+      this.restartTimes.push(now)
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = undefined
+        this.startWorker()
+      }, 1000)
+      this.restartTimer.unref()
+      console.warn('History worker restarted after failure')
+    }
+    worker.on('error', disconnect)
+    worker.on('exit', disconnect)
+    worker.unref()
   }
 
   record(command: Extract<HistoryCommand, { kind: 'success' | 'failure' | 'alerts' | 'alert-conflicts' | 'bus-positions' }>) {
-    if (!this.unavailable) this.worker.postMessage({ command })
+    if (this.closed || this.unavailable) return
+    this.worker?.postMessage({ command })
   }
 
   request<T>(command: HistoryCommand): Promise<T> {
-    if (this.unavailable) return Promise.reject(new Error('History worker unavailable'))
+    if (this.closed || this.unavailable || !this.worker) return Promise.reject(new Error('History worker unavailable'))
     const id = ++this.nextId
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: value => resolve(value as T), reject })
-      this.worker.postMessage({ id, command })
+      this.worker!.postMessage({ id, command })
     })
+  }
+
+  async close() {
+    if (this.closed) return
+    this.closed = true
+    if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = undefined }
+    const worker = this.worker
+    this.worker = undefined
+    this.unavailable = true
+    if (!worker) {
+      for (const request of this.pending.values()) request.reject(new Error('History worker unavailable'))
+      this.pending.clear()
+      return
+    }
+    const id = ++this.nextId
+    const acknowledgement = new Promise<void>(resolve => {
+      this.pending.set(id, { resolve: () => resolve(), reject: () => resolve() })
+    })
+    worker.postMessage({ id, command: { kind: 'close' } satisfies HistoryCommand })
+    await Promise.race([acknowledgement, new Promise<void>(resolve => setTimeout(resolve, 5000))])
+    for (const request of this.pending.values()) request.reject(new Error('History worker unavailable'))
+    this.pending.clear()
+    await worker.terminate()
   }
 }
