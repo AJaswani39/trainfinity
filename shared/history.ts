@@ -578,3 +578,101 @@ export interface PromotionReport {
     completeness: number
   }
 }
+
+/* Phase 8.5 — Predictionfinity */
+
+export type PredictionHorizon = 1 | 3 | 5 | 10 | 15 | 30
+
+export interface PredictionAccuracyStats {
+  sampleSize: number
+  meanAbsoluteErrorSeconds: number | null
+  medianAbsoluteErrorSeconds: number | null
+  rmseSeconds: number | null
+  p90AbsoluteErrorSeconds: number | null
+  biasSeconds: number | null
+}
+
+export interface PredictionAccuracyGroup {
+  label: string
+  horizons: Record<PredictionHorizon, PredictionAccuracyStats>
+}
+
+export interface PredictionStabilityStats {
+  totalPredictions: number
+  suddenChanges: number
+  countdownResets: number
+  frozenPredictions: number
+  disappearingPredictions: number
+  reappearingPredictions: number
+  oscillationEvents: number
+  persistingBeyondTarget: number
+}
+
+export interface PredictionStabilityGroup {
+  label: string
+  stats: PredictionStabilityStats
+}
+
+export interface CancellationPredictionStats {
+  confirmedCancellationsWithPredictions: number
+  predictionsPersistingAfterCancellation: number
+  countdownResetsAfterCancellation: number
+  predictionsReappearingForCancelledTrips: number
+  reinstatementPredictions: number
+  meanPersistenceMs: number | null
+  medianPersistenceMs: number | null
+}
+
+export interface FinalTripPredictionStats {
+  originalFinalDepartures: number
+  promotedUltimateDepartures: number
+  finalViableJourneyPredictions: number
+  instabilityNearDeathGates: number
+  predictionsPersistingForCancelledUltimateTrips: number
+  predictionChangesAffectingFinalConnections: number
+}
+
+export interface PredictionScope {
+  mode: 'rail' | 'bus'
+  line: string | null
+  direction: string | null
+  station: string | null
+  from: string | null
+  to: string | null
+  finalTripsOnly: boolean
+}
+
+export interface PredictionReport {
+  generatedAt: number
+  schemaVersion: number
+  scope: PredictionScope
+  serviceRange: { from: string | null; to: string | null; days: number }
+  summary: {
+    totalPredictionsAnalyzed: number
+    totalTripStopEvents: number
+    accuracyAvailable: boolean
+    stabilityAvailable: boolean
+    cancellationIntegrationAvailable: boolean
+    finalTripIntegrationAvailable: boolean
+  }
+  accuracyByHorizon: PredictionAccuracyGroup[]
+  accuracyByRoute: PredictionAccuracyGroup[]
+  accuracyByStation: PredictionAccuracyGroup[]
+  accuracyByDirection: PredictionAccuracyGroup[]
+  accuracyByHour: PredictionAccuracyGroup[]
+  accuracyByDayOfWeek: PredictionAccuracyGroup[]
+  stabilityByRoute: PredictionStabilityGroup[]
+  stabilityByStation: PredictionStabilityGroup[]
+  cancellationPredictions: CancellationPredictionStats
+  finalTripPredictions: FinalTripPredictionStats
+  observationCoverage: {
+    totalServiceDays: number
+    daysWithPredictions: number
+    daysWithVerifiedObservations: number
+    predictionSampleSize: number
+    verifiedObservationSampleSize: number
+    completeness: number
+  }
+  warnings: DataQualityWarning[]
+  metricSupport: MetricSupport[]
+}

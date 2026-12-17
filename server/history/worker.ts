@@ -23,6 +23,7 @@ export type HistoryCommand =
   | { kind: 'delay'; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; mode?: 'rail' | 'bus' | null }
   | { kind: 'cancellations'; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; mode?: 'rail' | 'bus' | null }
   | { kind: 'promotions'; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; destination?: string | null; mode?: 'rail' | 'bus' | null }
+  | { kind: 'predictions'; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; mode?: 'rail' | 'bus' | null; finalTripsOnly?: boolean }
 
 const database = new HistoryDatabase(workerData)
 database.start(Date.now())
@@ -45,6 +46,7 @@ parentPort?.on('message', ({ id, command }: { id?: number; command: HistoryComma
       case 'delay': result = database.delayReport(command); break
       case 'cancellations': result = database.cancellationReport(command); break
       case 'promotions': result = database.promotionReport(command); break
+      case 'predictions': result = database.predictionReport(command); break
       case 'close': {
         try { database.checkpointNow() } catch { void 0 }
         database.close()
