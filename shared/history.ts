@@ -337,3 +337,102 @@ export interface CoverageReport {
   supportedMetrics: MetricSupport[]
   warnings: DataQualityWarning[]
 }
+
+/* Phase 8.3 — Cancellationfinity */
+
+export type CancellationType = 'full-trip' | 'partial-trip'
+
+export interface CancellationRecord {
+  id: number
+  at: number
+  alertId: string | null
+  alertUrl: string | null
+  alertTitle: string | null
+  alertText: string | null
+  tripId: string | null
+  serviceDate: string
+  station: string | null
+  line: string
+  direction: string
+  destination: string
+  scheduledArrival: number | null
+  scheduledDeparture: number | null
+  type: CancellationType
+  shortTurn: boolean
+  finalTrip: boolean
+  tripSpecific: boolean
+  duplicates: number
+  reinstated: boolean
+  reinstatedAt: number | null
+  evidenceUrl: string | null
+}
+
+export interface CancellationGroup {
+  label: string
+  cancellations: number
+  fullTrip: number
+  partialTrip: number
+  finalTrip: number
+}
+
+export interface CancellationSequence {
+  line: string
+  direction: string
+  station: string | null
+  from: number
+  to: number
+  trips: number
+  records: number[]
+}
+
+export interface ReinstatementRecord {
+  cancellationId: number
+  at: number
+  reinstatedAt: number
+  serviceDate: string
+  station: string | null
+  line: string
+  direction: string
+  destination: string
+  evidence: { kind: string; at: number; id: number }[]
+}
+
+export interface CancellationScope {
+  mode: 'rail' | 'bus'
+  line: string | null
+  direction: string | null
+  station: string | null
+  from: string | null
+  to: string | null
+}
+
+export interface CancellationReport {
+  generatedAt: number
+  schemaVersion: number
+  scope: CancellationScope
+  serviceRange: { from: string | null; to: string | null; days: number }
+  summary: {
+    confirmed: number
+    fullTrip: number
+    partialTrip: number
+    shortTurn: number
+    finalTrip: number
+    consecutive: number
+    sequences: number
+    reinstatements: number
+    rate: number | null
+    rateSupported: boolean
+    scheduledDepartures: number
+  }
+  byRoute: CancellationGroup[]
+  byStation: CancellationGroup[]
+  byDirection: CancellationGroup[]
+  byHour: CancellationGroup[]
+  byDayOfWeek: CancellationGroup[]
+  finalTrips: CancellationRecord[]
+  consecutiveSequences: CancellationSequence[]
+  reinstatements: ReinstatementRecord[]
+  records: CancellationRecord[]
+  warnings: DataQualityWarning[]
+  metricSupport: MetricSupport[]
+}

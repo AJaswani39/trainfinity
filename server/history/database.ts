@@ -25,7 +25,7 @@ import { stationKey } from '../../shared/stationNames.ts'
 import { atlantaHour } from '../../shared/atlantaTime.ts'
 import { alertSources, alertStatus } from '../../shared/alerts.ts'
 import type { AlertCall, AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.ts'
-import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, StorageReport, StorageTable, TrainPath, TrainRun, CoverageReport, CoverageTotals, DelayReport, DelayScope, DelayStats, DelayGroup, DelayCoverage, DataQualityWarning } from '../../shared/history.ts'
+import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, StorageReport, StorageTable, TrainPath, TrainRun, CoverageReport, CoverageTotals, DelayReport, DelayScope, DelayStats, DelayGroup, DelayCoverage, DataQualityWarning, CancellationReport, CancellationScope } from '../../shared/history.ts'
 import type { RailArrival, RailData, Train } from '../../shared/rail.ts'
 import type { LifecycleFilter } from '../../shared/lifecycle.ts'
 import type { BusVehicle } from '../../shared/bus.ts'
@@ -35,6 +35,7 @@ import { HistorySchedule } from './schedule.ts'
 import type { PublishedSchedule } from './schedule.ts'
 import { buildCoverageReport, type CoverageReportInputs, normalizeServiceDate, mergeDateStats, mergeDateCount } from './coverage.ts'
 import { AlertLifecycle } from './lifecycle.ts'
+import { buildCancellationReport, type CancellationInput, type ScheduledInput, type PositionInput, type ReinstatementInput, groupKey } from './cancellations.ts'
 
 interface Context {
   id: number
@@ -932,6 +933,132 @@ export class HistoryDatabase {
       coverage,
       warnings,
     }
+  }
+
+  cancellationReport(params: {
+    from?: string | null
+    to?: string | null
+    line?: string | null
+    direction?: string | null
+    station?: string | null
+    mode?: 'rail' | 'bus' | null
+  }): CancellationReport {
+    const generatedAt = Date.now()
+    const schemaVersion = Number(this.one<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
+    const mode = params.mode ?? 'rail'
+    const line = params.line ? String(params.line).toUpperCase() : null
+    const direction = params.direction ? String(params.direction).toUpperCase() : null
+    const station = params.station ?? null
+    const from = params.from ?? null
+    const to = params.to ?? null
+    const scope: CancellationScope = { mode, line, direction, station, from, to }
+
+    const emptyBusReport = (): CancellationReport => ({
+      generatedAt, schemaVersion, scope,
+      serviceRange: { from, to, days: 0 },
+      summary: { confirmed: 0, fullTrip: 0, partialTrip: 0, shortTurn: 0, finalTrip: 0, consecutive: 0, sequences: 0,
+        reinstatements: 0, rate: null, rateSupported: false, scheduledDepartures: 0 },
+      byRoute: [], byStation: [], byDirection: [], byHour: [], byDayOfWeek: [],
+      finalTrips: [], consecutiveSequences: [], reinstatements: [], records: [],
+      warnings: [{ code: 'no-bus-cancellation-data', severity: 'info',
+        message: 'No bus cancellation data is available; bus schedule and position history has not been collected.' }],
+      metricSupport: [],
+    })
+
+    if (mode === 'bus') return emptyBusReport()
+
+    const cancelConditions: string[] = ["e.kind = 'Confirmed cancellation'", 'e.source <> ?']
+    const cancelValues: SQLInputValue[] = ['Simulation']
+    if (line !== null) { cancelConditions.push('e.line = ?'); cancelValues.push(line) }
+    if (direction !== null) { cancelConditions.push('e.direction = ?'); cancelValues.push(direction) }
+    if (station !== null) { cancelConditions.push('e.station = ?'); cancelValues.push(station) }
+
+    const allCancellations = this.all<CancellationInput>(`
+      SELECT e.id, e.at, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination,
+        e.target_at AS targetAt, e.run_id AS runId, e.departure_id AS departureId, e.alert_data AS alertData
+      FROM events e WHERE ${cancelConditions.join(' AND ')} ORDER BY e.at ASC, e.id ASC
+    `, ...cancelValues)
+
+    const cancellations = allCancellations.filter(row => {
+      const serviceDate = normalizeServiceDate(row.serviceDate)
+      return (from === null || serviceDate >= from) && (to === null || serviceDate <= to)
+    })
+
+    const schedConditions: string[] = ["s.kind = 'Scheduled'", 's.source <> ?']
+    const schedValues: SQLInputValue[] = ['Simulation']
+    if (from !== null) { schedConditions.push('s.service_date >= ?'); schedValues.push(from) }
+    if (to !== null) { schedConditions.push('s.service_date <= ?'); schedValues.push(to) }
+    if (line !== null) { schedConditions.push('s.line = ?'); schedValues.push(line) }
+    if (direction !== null) { schedConditions.push('s.direction = ?'); schedValues.push(direction) }
+    if (station !== null) { schedConditions.push('s.station = ?'); schedValues.push(station) }
+
+    const scheduled = this.all<ScheduledInput>(`
+      SELECT s.id, s.target_at AS targetAt, s.service_date AS serviceDate, s.station, s.line, s.direction,
+        s.destination, d.run_id AS runId
+      FROM events s LEFT JOIN departures d ON d.id = s.departure_id
+      WHERE ${schedConditions.join(' AND ')} ORDER BY s.service_date, s.target_at, s.id
+    `, ...schedValues)
+
+    let missingServiceDays = 0
+    if (from !== null && to !== null) {
+      const scheduledDates = new Set(scheduled.map(row => row.serviceDate))
+      let current = new Date(from + 'T00:00:00Z')
+      const end = new Date(to + 'T00:00:00Z')
+      while (current <= end) {
+        if (!scheduledDates.has(current.toISOString().slice(0, 10))) missingServiceDays++
+        current = new Date(current.getTime() + dayMs)
+      }
+    }
+
+    const runIds = [...new Set(scheduled.map(row => row.runId).filter((value): value is number => value !== null))]
+    const positions = runIds.length > 0 ? this.all<PositionInput>(
+      `SELECT run_id AS runId, MAX(at) AS at FROM positions WHERE run_id IN (${runIds.map(() => '?').join(',')}) GROUP BY run_id`,
+      ...runIds) : []
+
+    const reinstatementRows = this.all<ReinstatementInput & { serviceDate: string; station: string | null; line: string; direction: string; targetAt: number }>(
+      `SELECT e.id, e.at, e.kind, e.service_date AS serviceDate, e.station, e.line, e.direction, e.target_at AS targetAt
+       FROM events e WHERE e.kind = 'Prediction received' AND e.source <> 'Simulation' AND e.target_at IS NOT NULL`)
+    const reinstatements = new Map<string, ReinstatementInput[]>()
+    for (const row of reinstatementRows) {
+      const key = groupKey(row.serviceDate, row.station, row.line, row.direction, row.targetAt)
+      const entry = reinstatements.get(key)
+      if (entry) entry.push({ id: row.id, at: row.at, kind: row.kind })
+      else reinstatements.set(key, [{ id: row.id, at: row.at, kind: row.kind }])
+    }
+    for (const entry of reinstatements.values()) entry.sort((left, right) => left.at - right.at || left.id - right.id)
+
+    const simConditions: string[] = []
+    const simValues: SQLInputValue[] = []
+    if (line !== null) { simConditions.push('e.line = ?'); simValues.push(line) }
+    if (direction !== null) { simConditions.push('e.direction = ?'); simValues.push(direction) }
+    if (station !== null) { simConditions.push('e.station = ?'); simValues.push(station) }
+
+    const simulatedRows = this.all<{ id: number; service_date: string }>(
+      `SELECT id, service_date FROM events e WHERE e.source='Simulation' ${simConditions.length ? 'AND ' + simConditions.join(' AND ') : ''}`,
+      ...simValues)
+    const simulatedRecords = simulatedRows.filter(row => {
+      const serviceDate = normalizeServiceDate(row.service_date)
+      return (from === null || serviceDate >= from) && (to === null || serviceDate <= to)
+    }).length
+
+    const openFeedGaps = Number(this.one<{ n: number }>('SELECT count(*) AS n FROM gaps WHERE scope=? AND end IS NULL', 'feed')?.n ?? 0)
+
+    const serviceRange = {
+      from, to,
+      days: from !== null && to !== null
+        ? Math.round((new Date(to + 'T00:00:00Z').getTime() - new Date(from + 'T00:00:00Z').getTime()) / dayMs) + 1
+        : scheduled.length > 0 ? [...new Set(scheduled.map(row => row.serviceDate))].length : 0,
+    }
+
+    return buildCancellationReport({
+      generatedAt, schemaVersion, scope, serviceRange,
+      cancellations, scheduled,
+      positions: positions.map(row => ({ runId: row.runId, at: row.at })),
+      reinstatements,
+      simulatedRecords,
+      openFeedGaps,
+      missingServiceDays,
+    })
   }
 
   storageReport(fresh = false): StorageReport {

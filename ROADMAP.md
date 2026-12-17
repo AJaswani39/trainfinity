@@ -47,6 +47,16 @@ subjects.
   analysis, configurable date ranges, data-quality warnings, and deterministic
   regression tests. Bus mode returns empty with a `no-bus-delay-data` warning.
   No missing observations are fabricated or treated as on-time.
+- **Phase 8.3 — Cancellationfinity** — confirmed MARTA rail cancellation
+  tracking (`GET /api/history/cancellations`, CancellationDashboard panel):
+  explicitly confirmed cancellations only, deduplicated across repeated and
+  renewed alerts; reinstatements; full-trip vs partial-trip classification;
+  short-turn and final-trip detection; consecutive cancelled trips; rate only
+  where coverage supports it; aggregations by route/direction/station/hour/day
+  of week; coverage and data-quality sections; empty bus mode; simulated-record
+  exclusion; backend-gap warnings; date-range filtering; deterministic tests.
+  No missing observations are fabricated; backend downtime is not service
+  downtime; no notifications; no paid dependencies.
 
 ## Outstanding (from BENCHMARKS.md)
 

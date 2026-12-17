@@ -39,6 +39,7 @@ const DepartureBoard = lazy(() => import('./DepartureBoard.tsx'))
 const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
 const CoverageDashboard = lazy(() => import('./CoverageDashboard.tsx'))
 const DelayDashboard = lazy(() => import('./DelayDashboard.tsx'))
+const CancellationDashboard = lazy(() => import('./CancellationDashboard.tsx'))
 const TTLPanel = lazy(() => import('./TTLPanel.tsx'))
 const JourneyPanel = lazy(() => import('./JourneyPanel.tsx'))
 const BusPanel = lazy(() => import('./BusPanel.tsx'))
@@ -385,6 +386,10 @@ export default function App() {
             <details className="panel history-section" data-panel="more">
               <summary>Delayfinity</summary>
               <Suspense fallback={<p>Loading delay report…</p>}><DelayDashboard /></Suspense>
+            </details>
+            <details className="panel history-section" data-panel="more">
+              <summary>Cancellationfinity</summary>
+              <Suspense fallback={<p>Loading cancellation report…</p>}><CancellationDashboard /></Suspense>
             </details>
             {PollfinityDiagnosticsPanel && <Suspense fallback={null}><PollfinityDiagnosticsPanel /></Suspense>}
             <section className="panel" data-panel="more">
