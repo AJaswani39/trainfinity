@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream'
 import type { Express, Request } from 'express'
-import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport, TrainPath, CoverageReport, DelayReport, CancellationReport, PromotionReport } from '../../shared/history.ts'
+import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport, TrainPath, CoverageReport, DelayReport, CancellationReport, PromotionReport, PredictionReport } from '../../shared/history.ts'
 import { stationKey } from '../../shared/stationNames.ts'
 import { lifecycleStatuses } from '../../shared/lifecycle.ts'
 import type { HistoryFilter } from './database.ts'
@@ -199,6 +199,32 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       }))
     } catch {
       response.status(503).json({ message: 'Promotion report is unavailable.' })
+    }
+  })
+
+  app.get('/api/history/predictions', async (request, response) => {
+    const from = text(request.query, 'from', 10)
+    const to = text(request.query, 'to', 10)
+    if ((from !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
+      response.status(400).json({ message: 'Date range must use YYYY-MM-DD.' })
+      return
+    }
+    if (from !== undefined && to !== undefined && to < from) {
+      response.status(400).json({ message: 'The end date must be on or after the start date.' })
+      return
+    }
+    const line = text(request.query, 'line', 12)?.toUpperCase() || undefined
+    const direction = text(request.query, 'direction', 4)?.toUpperCase() || undefined
+    const stationQuery = text(request.query, 'station')
+    const station = stationQuery ? stationKey(stationQuery) : undefined
+    const mode = request.query.mode === 'bus' ? 'bus' : 'rail'
+    const finalTripsOnly = request.query.finalTripsOnly === 'true'
+    try {
+      response.set('Cache-Control', 'no-store').json(await history.request<PredictionReport>({
+        kind: 'predictions', from, to, line, direction, station, mode, finalTripsOnly,
+      }))
+    } catch {
+      response.status(503).json({ message: 'Prediction report is unavailable.' })
     }
   })
 

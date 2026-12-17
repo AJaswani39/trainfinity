@@ -74,6 +74,24 @@ subjects.
   excludes simulated records; preserves GTFS schedule attribution; reuses
   feasibility logic; preserves storage limits; no paid dependencies; no
   notifications.
+- **Phase 8.5 — Predictionfinity** — historical MARTA departure prediction
+  accuracy, stability, and reliability analysis (`GET /api/history/predictions`,
+  PredictionDashboard panel): prediction accuracy at 1/3/5/10/15/30 min forecast
+  horizons (MAE, median AE, RMSE, P90, bias, sample size); stability analysis
+  (sudden countdown changes, countdown resets, frozen predictions, disappearing
+  and reappearing predictions, oscillations, persistence beyond target);
+  integration with Cancellationfinity (predictions persisting after confirmed
+  cancellations, countdown resets after cancellation, reinstatement predictions,
+  deduplicated cancellation alerts); integration with LastTrainfinity/Promotionfinity
+  (original final departures, promoted ultimate departures, final viable journey
+  predictions, instability near Death Gates, predictions for cancelled ultimate
+  trips, prediction changes affecting final connections); observation coverage
+  reporting; filtering by date range, rail/bus, route, direction, station, time
+  of day, forecast horizon, final trips only; data-quality warnings (simulated
+  records, backend gaps, missing service days, no-verified-observations,
+  no-prediction-data, no-bus-prediction-data); deterministic regression tests
+  (25 scenarios). Signed error = predicted − observed. No missing observations
+  fabricated; no notifications; no paid dependencies.
 
 ## Outstanding (from BENCHMARKS.md)
 

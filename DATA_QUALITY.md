@@ -176,6 +176,95 @@ Historical Ultimate Promotions are served at `GET /api/history/promotions` and d
 - Data-quality warnings: `simulated-records` (error), `ongoing-backend-gap` (warning), `service-days-missing` (warning), `no-promotion-data` / `no-bus-promotion-data` (info), `no-confirmed-promotions` / `no-confirmed-bus-promotions` (info).
 - Constraints honored: missing predictions do not trigger confirmed promotions; expired alerts do not imply service restoration; backend downtime is not Cosmic Silence; no fabricated historical outcomes; no claiming passengers stranded without evidence; simulated records are excluded at the database boundary; GTFS schedule attribution is preserved; feasibility logic is reused from watchfinity.ts; storage retention limits are preserved; no paid dependencies or cloud infrastructure; no notifications.
 
+## Prediction analysis (Phase 8.5)
+
+Historical MARTA departure prediction accuracy, stability, and reliability are served at `GET /api/history/predictions` and displayed by the **Predictionfinity** panel.
+
+### Accuracy metrics
+
+Per forecast horizon (1, 3, 5, 10, 15, 30 minutes), computed from verified observations (`Arrival inferred` events matched to predictions by departure ID or trip-stop-event identity):
+
+- **Sample size** — number of unique trip-stop-events with a prediction in the horizon window and a matching verified observation.
+- **MAE** — Mean Absolute Error (seconds), `|predicted − observed|`.
+- **Median AE** — Median Absolute Error (seconds).
+- **RMSE** — Root Mean Squared Error (seconds).
+- **P90 AE** — 90th percentile of absolute error (seconds).
+- **Bias** — Mean signed error (seconds), `predicted − observed`; positive = late predictions.
+
+Duplicate polling snapshots are deduplicated per trip-stop-event per horizon by keeping the latest prediction. One representative prediction per trip-stop-event per horizon. Forecast horizon windows: prediction timestamp must be within the horizon window before the predicted target time.
+
+Accuracy is reported overall and grouped by route, station, direction, hour of day, and day of week.
+
+### Stability analysis
+
+All predictions (not only those with verified observations) are analyzed for stability anomalies:
+
+- **Sudden changes** — target timestamp shift >60 s exceeding 2× elapsed time.
+- **Countdown resets** — target shift >120 s forward.
+- **Frozen predictions** — target unchanged for >5 min while polling continues.
+- **Disappearing predictions** — gap >3 min after last prediction before target.
+- **Reappearing predictions** — prediction returns within 30 min after disappearing.
+- **Oscillations** — 3+ direction reversals of target timestamp.
+- **Persistence beyond target** — prediction continues >60 s past target time.
+
+Stability is reported grouped by route and station.
+
+### Cancellation integration
+
+Correlates predictions with confirmed cancellations (from Cancellationfinity):
+
+- **Confirmed cancellations with predictions** — cancellation calls that had active predictions.
+- **Predictions persisting after cancellation** — predictions continuing after the cancellation announcement.
+- **Countdown resets after cancellation** — sudden forward shifts coinciding with cancellation.
+- **Predictions reappearing for cancelled trips** — predictions that reappear after disappearing post-cancellation.
+- **Reinstatement predictions** — predictions appearing after confirmed reinstatement evidence.
+- **Mean/median persistence** — time from cancellation to last prediction for the same trip-stop-event.
+
+Repeated and renewed cancellation alerts are deduplicated; expired alerts without reinstatement evidence are not reinstatements. Polling intervals and collection gaps mean exact disappearance times are not claimed; only observation intervals are available.
+
+### Final-trip integration (LastTrainfinity / Promotionfinity)
+
+- **Original final departures** — final scheduled departures per line/direction/destination/station/service day.
+- **Promoted ultimate departures** — earlier trips becoming the final departure after a later final trip is cancelled (Ultimate Promotion).
+- **Final viable journey predictions** — predictions associated with final or promoted trips.
+- **Instability near Death Gates** — prediction instability when a final trip is promoted.
+- **Predictions persisting for cancelled ultimate trips** — predictions that continue after the ultimate trip is confirmed cancelled.
+- **Prediction changes affecting final connections** — prediction shifts that would affect a connecting transfer.
+
+Death Gate = promotion of a final scheduled departure due to confirmed cancellation. Distinction is preserved between scheduled, predicted, observed, and confirmed cancelled events.
+
+### Observation coverage
+
+- Total service days in range
+- Days with predictions
+- Days with verified observations
+- Prediction sample size
+- Verified observation sample size
+- Verified observation completeness ratio
+- Service date range
+
+### Filtering
+
+Supported filters: date range (`from`, `to`), mode (`rail`/`bus`), line/route, direction, station, `finalTripsOnly` (final trips only).
+
+### Data-quality warnings
+
+- `simulated-records` (error) — simulated records found in database, excluded from analytics.
+- `ongoing-backend-gap` (warning) — N monitoring/backend gaps ongoing; recent prediction coverage may be incomplete.
+- `service-days-missing` (warning) — N service days in range lack scheduled departures; prediction analysis may be incomplete.
+- `no-prediction-data` (info) — no predictions match the selected range and filters.
+- `no-verified-observations` (warning) — no verified observations available; accuracy metrics unavailable.
+- `no-bus-prediction-data` (info) — no bus prediction data available; bus schedule and position history not collected.
+
+### Constraints honored
+
+- No missing observations fabricated; no missing predictions fabricated.
+- Simulated records excluded at database boundary.
+- Backend downtime is not service downtime.
+- Signed error = predicted − observed.
+- No notifications; no paid dependencies; no cloud infrastructure.
+- Storage retention policies preserved.
+
 ## Tests
 
-Deterministic tests live in `server/history/coverage.test.ts` (11 tests) covering hour bucketing, event classification, gap/backend-downtime distinction, incomplete-day detection, confirmed-cancellation handling, duplicate/integrity warnings, metric support, and end-to-end `HistoryDatabase.coverageReport()`; `server/history/delay.test.ts` (11 tests) covering observed vs. predicted delay separation, prediction deduplication, early departures, cancellation exclusion, missing-observation handling, final-trip analysis, configurable date ranges, line/direction/station/hour/day-of-week aggregation, empty-report behavior, and bus-mode unsupported handling; `server/history/cancellation.test.ts` (20 tests) covering cancellation parsing, full-trip/partial-trip classification, deduplication, reinstatements, rate support, aggregations, bus-mode empty reports, simulated-record exclusion, and backend-gap warnings; and `server/history/promotion.test.ts` (18 tests) covering empty reports, final-trip cancellation promotion, consecutive cancellations, short-turn detection, retroactive Death Gates with reinstatements, cascading transfer failures, promotion level classification, service window reduction statistics, deduplication, configurable date ranges, route/direction/station/destination/hour/day-of-week aggregation, empty bus report, simulated-record error, backend-gap warning, missing-service-day warning, observation coverage, historical vs real-time distinction, and database integration. All history tests pass (`npm run test:history`), alongside `eslint`, `tsc -b`, and `npm run build`.
+Deterministic tests live in `server/history/coverage.test.ts` (11 tests) covering hour bucketing, event classification, gap/backend-downtime distinction, incomplete-day detection, confirmed-cancellation handling, duplicate/integrity warnings, metric support, and end-to-end `HistoryDatabase.coverageReport()`; `server/history/delay.test.ts` (11 tests) covering observed vs. predicted delay separation, prediction deduplication, early departures, cancellation exclusion, missing-observation handling, final-trip analysis, configurable date ranges, line/direction/station/hour/day-of-week aggregation, empty-report behavior, and bus-mode unsupported handling; `server/history/cancellation.test.ts` (20 tests) covering cancellation parsing, full-trip/partial-trip classification, deduplication, reinstatements, rate support, aggregations, bus-mode empty reports, simulated-record exclusion, and backend-gap warnings; `server/history/promotion.test.ts` (18 tests) covering empty reports, final-trip cancellation promotion, consecutive cancellations, short-turn detection, retroactive Death Gates with reinstatements, cascading transfer failures, promotion level classification, service window reduction statistics, deduplication, configurable date ranges, route/direction/station/destination/hour/day-of-week aggregation, empty bus report, simulated-record error, backend-gap warning, missing-service-day warning, observation coverage, historical vs real-time distinction, and database integration; and `server/history/prediction.test.ts` (25 tests) covering perfect/early/late accuracy, multiple horizons, duplicate deduplication, stability patterns (normal, sudden reset, frozen, disappearing, reappearing), cancellation correlation (persistence, reinstatement, deduplication), final-trip integration (original final, promoted ultimate, Death Gates), midnight rollover, missing observations, backend gaps, insufficient samples, ambiguous identifiers, date filtering, arrival vs departure attribution, cancellation persistence, bus mode, simulated exclusion, and signed error convention. All history tests pass (`npm run test:history`), alongside `eslint`, `tsc -b`, and `npm run build`.
