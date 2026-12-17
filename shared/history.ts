@@ -436,3 +436,145 @@ export interface CancellationReport {
   warnings: DataQualityWarning[]
   metricSupport: MetricSupport[]
 }
+
+/* Phase 8.4 — Promotionfinity */
+
+export type PromotionLevel = 'route' | 'station' | 'destination' | 'journey'
+
+export interface PromotionRecord {
+  id: number
+  at: number
+  alertId: string | null
+  alertUrl: string | null
+  alertTitle: string | null
+  serviceDate: string
+  line: string
+  direction: string
+  destination: string
+  station: string | null
+  level: PromotionLevel
+  originalScheduledDeparture: number
+  revisedFinalDeparture: number
+  departureDeadlineChangeMs: number
+  cancellationCount: number
+  shortTurn: boolean
+  retroactiveDeathGate: boolean
+  cascadingTransferFailure: boolean
+  deathGateReversal: boolean
+  reversedAt: number | null
+  duplicates: number
+  evidenceUrl: string | null
+  historicalReconstruction: boolean
+  observedInRealTime: boolean
+  promotionReason: string
+}
+
+export interface PromotionGroup {
+  label: string
+  promotions: number
+  routeLevel: number
+  stationLevel: number
+  destinationLevel: number
+  journeyLevel: number
+  chained: number
+  retroactiveDeathGates: number
+  cascadingTransferFailures: number
+  deathGateReversals: number
+  medianServiceWindowReductionMs: number | null
+  maxServiceWindowReductionMs: number | null
+}
+
+export interface PromotionSequence {
+  line: string
+  direction: string
+  station: string | null
+  destination: string | null
+  from: number
+  to: number
+  promotions: number
+  records: number[]
+  chained: boolean
+  maxReductionMs: number
+}
+
+export interface DeathGateReversalRecord {
+  promotionId: number
+  at: number
+  reversedAt: number
+  serviceDate: string
+  line: string
+  direction: string
+  destination: string
+  station: string | null
+  originalDeadline: number
+  promotedDeadline: number
+  restoredDeadline: number
+  evidence: { kind: string; at: number; id: number }[]
+}
+
+export interface CascadingFailureRecord {
+  promotionId: number
+  at: number
+  serviceDate: string
+  originLine: string
+  originDirection: string
+  originStation: string
+  destinationLine: string
+  destinationDirection: string
+  destinationStation: string
+  failedConnection: string
+  mode: 'rail-to-bus' | 'bus-to-rail' | 'rail-to-rail' | 'bus-to-bus'
+}
+
+export interface PromotionScope {
+  mode: 'rail' | 'bus'
+  line: string | null
+  direction: string | null
+  station: string | null
+  destination: string | null
+  from: string | null
+  to: string | null
+}
+
+export interface PromotionReport {
+  generatedAt: number
+  schemaVersion: number
+  scope: PromotionScope
+  serviceRange: { from: string | null; to: string | null; days: number }
+  summary: {
+    totalPromotions: number
+    routeLevel: number
+    stationLevel: number
+    destinationLevel: number
+    journeyLevel: number
+    chainedPromotions: number
+    retroactiveDeathGates: number
+    cascadingTransferFailures: number
+    deathGateReversals: number
+    historicalReconstructions: number
+    observedInRealTime: number
+    averageServiceWindowReductionMs: number | null
+    medianServiceWindowReductionMs: number | null
+    maxServiceWindowReductionMs: number | null
+    scheduledDepartures: number
+  }
+  byRoute: PromotionGroup[]
+  byStation: PromotionGroup[]
+  byDirection: PromotionGroup[]
+  byDestination: PromotionGroup[]
+  byHour: PromotionGroup[]
+  byDayOfWeek: PromotionGroup[]
+  chainedSequences: PromotionSequence[]
+  retroactiveDeathGates: PromotionRecord[]
+  cascadingTransferFailures: CascadingFailureRecord[]
+  deathGateReversals: DeathGateReversalRecord[]
+  records: PromotionRecord[]
+  warnings: DataQualityWarning[]
+  metricSupport: MetricSupport[]
+  observationCoverage: {
+    totalServiceDays: number
+    daysWithPromotions: number
+    sampleSize: number
+    completeness: number
+  }
+}

@@ -57,6 +57,23 @@ subjects.
   exclusion; backend-gap warnings; date-range filtering; deterministic tests.
   No missing observations are fabricated; backend downtime is not service
   downtime; no notifications; no paid dependencies.
+- **Phase 8.4 — Promotionfinity** — historical Ultimate Promotion analysis
+  (`GET /api/history/promotions`, PromotionDashboard panel): confirmed Ultimate
+  Promotions on final scheduled departures caused by service disruptions,
+  reusing watchfinity.ts Ultimate Promotion logic; original vs revised final
+  departures; chained promotions; service window reduction (avg/median/max);
+  promotion levels (route/station/destination/journey); retroactive Death Gates
+  with reinstatements; cascading transfer failures; Death Gate reversals;
+  deduplication; historical vs real-time distinction; rail and bus support;
+  short-turn and partial cancellation handling; configurable date ranges;
+  observation coverage and sample sizes; data-quality warnings (simulated
+  records, backend gaps, missing service days, no-promotion-data); deterministic
+  regression tests. No missing predictions trigger promotions; expired alerts
+  do not imply restoration; backend downtime is not Cosmic Silence; no
+  fabricated outcomes; no claiming passengers stranded without evidence;
+  excludes simulated records; preserves GTFS schedule attribution; reuses
+  feasibility logic; preserves storage limits; no paid dependencies; no
+  notifications.
 
 ## Outstanding (from BENCHMARKS.md)
 
