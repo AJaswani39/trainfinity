@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import type { HistoryCommand } from './worker.ts'
-import type { CoverageReport } from '../../shared/history.ts'
+import type { CoverageReport, DelayReport } from '../../shared/history.ts'
 
 export class HistoryService {
   private worker: Worker | undefined
@@ -79,6 +79,17 @@ export class HistoryService {
 
   coverage(): Promise<CoverageReport> {
     return this.request<CoverageReport>({ kind: 'coverage' })
+  }
+
+  delay(params: {
+    from?: string | null
+    to?: string | null
+    line?: string | null
+    direction?: string | null
+    station?: string | null
+    mode?: 'rail' | 'bus' | null
+  }): Promise<DelayReport> {
+    return this.request<DelayReport>({ kind: 'delay', ...params })
   }
 
   request<T>(command: HistoryCommand): Promise<T> {

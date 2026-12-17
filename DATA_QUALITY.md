@@ -131,6 +131,18 @@ Not supported (or only partially):
 - No cloud infrastructure is introduced.
 - No notifications are implemented.
 
+## Delay reporting (Phase 8.2)
+
+Delay statistics are served at `GET /api/history/delay` and displayed by the **Delay Dashboard** panel. Observed delay is derived from `Arrival inferred` events (`target_at − scheduled_at`); MARTA provides no confirmed arrival or departure times, so observed delays are inferred rather than confirmed. Predicted delay is taken from the latest prediction event per departure (`Prediction received|updated|Delay increased|Delay decreased`), deduplicated per trip. Departures with a `Confirmed cancellation` are excluded, as are simulated records.
+
+- Missing observations are treated as unknown (null), never as on-time.
+- Cancellations are never counted as ordinary delays.
+- Bus mode has no historical observations; it returns an empty report with a `no-bus-delay-data` warning.
+- Incomplete date-range coverage is reported as a `service-days-missing` warning; sparse observed coverage as `observed-delays-sparse`.
+- No delay values are fabricated; empty ranges return null medians/p90s and a `no-delay-data` warning.
+
+Delay distributions use fixed buckets (< −5 min through > 60 min). Aggregations are computed by line, direction, station, hour of day, and day of week, plus final-trip (last departure per run) observed and predicted stats. Median and p90 are computed deterministically from sorted arrays.
+
 ## Tests
 
-Deterministic tests live in `server/history/coverage.test.ts` (11 tests) covering hour bucketing, event classification, gap/backend-downtime distinction, incomplete-day detection, confirmed-cancellation handling, duplicate/integrity warnings, metric support, and end-to-end `HistoryDatabase.coverageReport()`. All history tests pass (`npm run test:history`), alongside `eslint`, `tsc -b`, and `npm run build`.
+Deterministic tests live in `server/history/coverage.test.ts` (11 tests) covering hour bucketing, event classification, gap/backend-downtime distinction, incomplete-day detection, confirmed-cancellation handling, duplicate/integrity warnings, metric support, and end-to-end `HistoryDatabase.coverageReport()`, plus `server/history/delay.test.ts` (11 tests) covering observed vs. predicted delay separation, prediction deduplication, early departures, cancellation exclusion, missing-observation handling, final-trip analysis, configurable date ranges, line/direction/station/hour/day-of-week aggregation, empty-report behavior, and bus-mode unsupported handling. All history tests pass (`npm run test:history`), alongside `eslint`, `tsc -b`, and `npm run build`.

@@ -38,6 +38,7 @@ const isLineSelection = (value: unknown): value is RailLine[] =>
 const DepartureBoard = lazy(() => import('./DepartureBoard.tsx'))
 const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
 const CoverageDashboard = lazy(() => import('./CoverageDashboard.tsx'))
+const DelayDashboard = lazy(() => import('./DelayDashboard.tsx'))
 const TTLPanel = lazy(() => import('./TTLPanel.tsx'))
 const JourneyPanel = lazy(() => import('./JourneyPanel.tsx'))
 const BusPanel = lazy(() => import('./BusPanel.tsx'))
@@ -380,6 +381,10 @@ export default function App() {
             <details className="panel history-section" data-panel="more">
               <summary>Coveragefinity</summary>
               <Suspense fallback={<p>Loading coverage report…</p>}><CoverageDashboard /></Suspense>
+            </details>
+            <details className="panel history-section" data-panel="more">
+              <summary>Delayfinity</summary>
+              <Suspense fallback={<p>Loading delay report…</p>}><DelayDashboard /></Suspense>
             </details>
             {PollfinityDiagnosticsPanel && <Suspense fallback={null}><PollfinityDiagnosticsPanel /></Suspense>}
             <section className="panel" data-panel="more">

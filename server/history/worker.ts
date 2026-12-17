@@ -20,6 +20,7 @@ export type HistoryCommand =
   | { kind: 'bus-positions'; at: number; vehicles: BusVehicle[] }
   | { kind: 'close' }
   | { kind: 'coverage' }
+  | { kind: 'delay'; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; mode?: 'rail' | 'bus' | null }
 
 const database = new HistoryDatabase(workerData)
 database.start(Date.now())
@@ -39,6 +40,7 @@ parentPort?.on('message', ({ id, command }: { id?: number; command: HistoryComma
       case 'alert-timeline': result = database.alertTimeline(command.incident, command.before); break
       case 'bus-positions': database.recordBusPositions(command.at, command.vehicles); break
       case 'coverage': result = database.coverageReport(); break
+      case 'delay': result = database.delayReport(command); break
       case 'close': {
         try { database.checkpointNow() } catch { void 0 }
         database.close()

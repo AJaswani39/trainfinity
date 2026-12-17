@@ -39,6 +39,14 @@ subjects.
   attribution, freshness, sample sizes, and supported vs. unsupported metrics,
   with deterministic tests and a DATA_QUALITY.md findings document.
   Results: [DATA_QUALITY.md](DATA_QUALITY.md)
+- **Phase 8.2 — Delay Reporting Dashboard** — observed and predicted delay
+  statistics (`GET /api/history/delay`, DelayDashboard panel): median/p90/min/max
+  and early-departure counts for observed delays (from `Arrival inferred`)
+  and predicted delays (latest prediction per trip), distribution buckets,
+  aggregations by line/direction/station/hour-of-day/day-of-week, final-trip
+  analysis, configurable date ranges, data-quality warnings, and deterministic
+  regression tests. Bus mode returns empty with a `no-bus-delay-data` warning.
+  No missing observations are fabricated or treated as on-time.
 
 ## Outstanding (from BENCHMARKS.md)
 

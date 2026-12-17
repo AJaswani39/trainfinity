@@ -22,9 +22,10 @@ function simulatedValue(value: unknown) {
 }
 import { historyServiceDate } from '../../shared/historyDate.ts'
 import { stationKey } from '../../shared/stationNames.ts'
+import { atlantaHour } from '../../shared/atlantaTime.ts'
 import { alertSources, alertStatus } from '../../shared/alerts.ts'
 import type { AlertCall, AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.ts'
-import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, StorageReport, StorageTable, TrainPath, TrainRun, CoverageReport, CoverageTotals } from '../../shared/history.ts'
+import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, StorageReport, StorageTable, TrainPath, TrainRun, CoverageReport, CoverageTotals, DelayReport, DelayScope, DelayStats, DelayGroup, DelayCoverage, DataQualityWarning } from '../../shared/history.ts'
 import type { RailArrival, RailData, Train } from '../../shared/rail.ts'
 import type { LifecycleFilter } from '../../shared/lifecycle.ts'
 import type { BusVehicle } from '../../shared/bus.ts'
@@ -93,6 +94,20 @@ interface Settings {
   alertRenewalWindow?: number
   storageBudgetBytes?: number
 }
+
+interface DelayObservation {
+  departureId: number
+  scheduledAt: number
+  serviceDate: string
+  line: string
+  direction: string
+  destination: string
+  station: string | null
+  runId: number | null
+  predictedDelay: number | null
+  observedDelay: number | null
+}
+
 
 const stations = new Map(railStations.map(station => [stationKey(station.name), station.position]))
 const sameTrain = (run: Context, data: Pick<Train, 'line' | 'direction' | 'destination'>) =>
@@ -710,6 +725,213 @@ export class HistoryDatabase {
     }
     return { ...counts, bytes, retentionDays: this.settings.retentionDays,
       gaps: this.all<HistoryGap>('SELECT start,end,reason FROM gaps ORDER BY start DESC LIMIT 100') }
+  }
+
+  private static readonly distributionBuckets: { bucket: string; lo: number; hi: number }[] = [
+    { bucket: '< -5 min', lo: -Infinity, hi: -5 * 60 },
+    { bucket: '-5 to 0 min', lo: -5 * 60, hi: 0 },
+    { bucket: '0 to 5 min', lo: 0, hi: 5 * 60 },
+    { bucket: '5 to 10 min', lo: 5 * 60, hi: 10 * 60 },
+    { bucket: '10 to 15 min', lo: 10 * 60, hi: 15 * 60 },
+    { bucket: '15 to 30 min', lo: 15 * 60, hi: 30 * 60 },
+    { bucket: '30 to 60 min', lo: 30 * 60, hi: 60 * 60 },
+    { bucket: '> 60 min', lo: 60 * 60, hi: Infinity },
+  ]
+
+  private static readonly dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+  delayReport(params: {
+    from?: string | null
+    to?: string | null
+    line?: string | null
+    direction?: string | null
+    station?: string | null
+    mode?: 'rail' | 'bus' | null
+  }): DelayReport {
+    const generatedAt = Date.now()
+    const mode = params.mode ?? 'rail'
+    const line = params.line ? String(params.line).toUpperCase() : null
+    const direction = params.direction ? String(params.direction).toUpperCase() : null
+    const station = params.station ?? null
+    const from = params.from ?? null
+    const to = params.to ?? null
+
+    const scope: DelayScope = { mode, line, direction, station, from, to }
+
+    const conditions: string[] = ["s.kind = 'Scheduled'", 's.source <> ?']
+    const values: SQLInputValue[] = ['Simulation']
+    if (from !== null) { conditions.push('s.service_date >= ?'); values.push(from) }
+    if (to !== null) { conditions.push('s.service_date <= ?'); values.push(to) }
+    if (line !== null) { conditions.push('s.line = ?'); values.push(line) }
+    if (direction !== null) { conditions.push('s.direction = ?'); values.push(direction) }
+    if (station !== null) { conditions.push('s.station = ?'); values.push(station) }
+    conditions.push('NOT EXISTS (SELECT 1 FROM events c WHERE c.departure_id = s.departure_id AND c.kind = ?)')
+    values.push('Confirmed cancellation')
+
+    const rows = this.all<DelayObservation & { predictedDelaySeconds: number | null; observedAt: number | null }>(`
+      SELECT
+        s.departure_id AS departureId,
+        s.target_at AS scheduledAt,
+        s.service_date AS serviceDate,
+        s.station, s.line, s.direction, s.destination,
+        d.run_id AS runId,
+        (
+          SELECT p.delay FROM events p
+          WHERE p.departure_id = s.departure_id
+            AND p.kind IN ('Prediction received','Prediction updated','Delay increased','Delay decreased')
+            AND p.source <> 'Simulation'
+          ORDER BY p.at DESC, p.id DESC LIMIT 1
+        ) AS predictedDelaySeconds,
+        (
+          SELECT o.target_at FROM events o
+          WHERE o.departure_id = s.departure_id
+            AND o.kind = 'Arrival inferred' AND o.source <> 'Simulation'
+          ORDER BY o.at DESC, o.id DESC LIMIT 1
+        ) AS observedAt
+      FROM events s
+      LEFT JOIN departures d ON d.id = s.departure_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY s.service_date, s.departure_id
+    `, ...values)
+
+    const observations: DelayObservation[] = []
+    for (const row of rows) {
+      const predictedDelay = row.predictedDelaySeconds === null
+        ? null : Math.round(Number(row.predictedDelaySeconds) * 100) / 100
+      const observedDelay = row.observedAt === null || row.scheduledAt === null
+        ? null : Math.round((row.observedAt - row.scheduledAt) / 1000)
+      observations.push({
+        departureId: row.departureId, scheduledAt: row.scheduledAt, serviceDate: row.serviceDate,
+        line: row.line, direction: row.direction, destination: row.destination, station: row.station,
+        runId: row.runId, predictedDelay, observedDelay,
+      })
+    }
+
+    const serviceDates = [...new Set(observations.map(o => o.serviceDate))].sort()
+    const serviceRange = {
+      from: from !== null ? from : serviceDates[0] ?? null,
+      to: to !== null ? to : serviceDates.at(-1) ?? null,
+      days: serviceDates.length,
+    }
+
+    const delayStats = (values: number[]): DelayStats => {
+      const sorted = [...values].sort((left, right) => left - right)
+      const count = sorted.length
+      if (count === 0) return { sampleSize: 0, median: null, p90: null, min: null, max: null, early: 0 }
+      const mid = Math.floor(count / 2)
+      const median = count % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+      const p90Index = Math.min(Math.max(Math.ceil(0.9 * count) - 1, 0), count - 1)
+      return {
+        sampleSize: count,
+        median: Math.round(median * 100) / 100,
+        p90: sorted[p90Index],
+        min: sorted[0],
+        max: sorted[count - 1],
+        early: sorted.filter(value => value < 0).length,
+      }
+    }
+
+    const groupStats = (keyOf: (o: DelayObservation) => string | null, sortNumeric = false): DelayGroup[] => {
+      const groups = new Map<string, { observed: number[]; predicted: number[] }>()
+      for (const o of observations) {
+        const label = keyOf(o)
+        if (label === null) continue
+        let group = groups.get(label)
+        if (!group) { group = { observed: [], predicted: [] }; groups.set(label, group) }
+        if (o.observedDelay !== null) group.observed.push(o.observedDelay)
+        if (o.predictedDelay !== null) group.predicted.push(o.predictedDelay)
+      }
+      return [...groups.entries()]
+        .map(([label, group]) => ({ label, observed: delayStats(group.observed), predicted: delayStats(group.predicted) }))
+        .sort((left, right) => sortNumeric ? Number(left.label.slice(0, 2)) - Number(right.label.slice(0, 2)) : left.label.localeCompare(right.label))
+    }
+
+    const byLine = groupStats(o => o.line)
+    const byDirection = groupStats(o => o.direction)
+    const byStation = groupStats(o => o.station)
+    const byHour = groupStats(o => String(atlantaHour(o.scheduledAt)).padStart(2, '0') + ':00', true)
+    const byDayOfWeek = groupStats(o => {
+      const index = new Date(o.serviceDate + 'T00:00:00Z').getUTCDay()
+      return String(index)
+    }).map(group => ({ label: HistoryDatabase.dayNames[Number(group.label)], observed: group.observed, predicted: group.predicted }))
+    .sort((left, right) => HistoryDatabase.dayNames.indexOf(left.label) - HistoryDatabase.dayNames.indexOf(right.label))
+
+    const byRun = new Map<number, DelayObservation>()
+    for (const o of observations) {
+      if (o.runId === null) continue
+      const current = byRun.get(o.runId)
+      if (current === undefined || o.scheduledAt > current.scheduledAt) byRun.set(o.runId, o)
+    }
+    const finalTrips = [...byRun.values()]
+    const finalTripObserved = delayStats(finalTrips.map(o => o.observedDelay).filter((value): value is number => value !== null))
+    const finalTripPredicted = delayStats(finalTrips.map(o => o.predictedDelay).filter((value): value is number => value !== null))
+
+    const delayDistribution = HistoryDatabase.distributionBuckets.map(bucket => ({
+      bucket: bucket.bucket,
+      observed: observations.filter(o => o.observedDelay !== null && o.observedDelay! >= bucket.lo && o.observedDelay! < bucket.hi).length,
+      predicted: observations.filter(o => o.predictedDelay !== null && o.predictedDelay! >= bucket.lo && o.predictedDelay! < bucket.hi).length,
+    }))
+
+    const departures = observations.length
+    const withObserved = observations.filter(o => o.observedDelay !== null).length
+    const withPredicted = observations.filter(o => o.predictedDelay !== null).length
+    const coverage: DelayCoverage = {
+      departures,
+      withObserved,
+      withPredicted,
+      observedCoverage: departures > 0 ? withObserved / departures : 0,
+      predictedCoverage: departures > 0 ? withPredicted / departures : 0,
+    }
+
+    const warnings: DataQualityWarning[] = []
+    if (departures === 0) {
+      warnings.push({ code: 'no-delay-data', severity: 'info',
+        message: 'No scheduled departures match the selected date range and filters.' })
+    } else {
+      if (coverage.observedCoverage > 0 && coverage.observedCoverage < 0.1) {
+        warnings.push({ code: 'observed-delays-sparse', severity: 'warning',
+          message: 'Observed delays are sparse; most delay records are predictions, and observed delays rely on inferred arrivals rather than confirmed departure times.' })
+      }
+      if (coverage.observedCoverage > 0) {
+        warnings.push({ code: 'observed-delays-inferred', severity: 'info',
+          message: 'Observed delays are derived from inferred train arrivals at stations; MARTA provides no confirmed arrival or departure times.' })
+      }
+      if (from !== null && to !== null && serviceDates.length > 0) {
+        let missing = 0
+        let current = new Date(from + 'T00:00:00Z')
+        const end = new Date(to + 'T00:00:00Z')
+        const present = new Set(serviceDates)
+        while (current <= end) {
+          const code = current.toISOString().slice(0, 10)
+          if (!present.has(code)) missing++
+          current = new Date(current.getTime() + dayMs)
+        }
+        if (missing > 0) {
+          warnings.push({ code: 'service-days-missing', severity: 'warning',
+            message: `${missing} service day(s) in the requested range have no scheduled departures recorded.` })
+        }
+      }
+    }
+    if (mode === 'bus' && departures === 0) {
+      warnings.push({ code: 'no-bus-delay-data', severity: 'warning',
+        message: 'No bus delay observations are available; bus schedule and position history has not been collected.' })
+    }
+
+    return {
+      generatedAt,
+      serviceRange,
+      scope,
+      summary: {
+        observed: delayStats(observations.map(o => o.observedDelay).filter((value): value is number => value !== null)),
+        predicted: delayStats(observations.map(o => o.predictedDelay).filter((value): value is number => value !== null)),
+        finalTripObserved,
+        finalTripPredicted,
+      },
+      byLine, byDirection, byStation, byHour, byDayOfWeek,
+      delayDistribution,
+      coverage,
+      warnings,
+    }
   }
 
   storageReport(fresh = false): StorageReport {

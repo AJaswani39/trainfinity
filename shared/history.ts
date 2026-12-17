@@ -247,6 +247,66 @@ export interface DataQualityWarning {
   severity: 'info' | 'warning' | 'error'
 }
 
+/* Phase 8.2 — Delayfinity */
+
+export interface DelayStats {
+  sampleSize: number
+  median: number | null
+  p90: number | null
+  min: number | null
+  max: number | null
+  early: number
+}
+
+export interface DelayGroup {
+  label: string
+  observed: DelayStats
+  predicted: DelayStats
+}
+
+export interface DelayDistributionBucket {
+  bucket: string
+  observed: number
+  predicted: number
+}
+
+export interface DelayCoverage {
+  departures: number
+  withObserved: number
+  withPredicted: number
+  observedCoverage: number
+  predictedCoverage: number
+}
+
+export interface DelayScope {
+  mode: 'rail' | 'bus'
+  line: string | null
+  direction: string | null
+  station: string | null
+  from: string | null
+  to: string | null
+}
+
+export interface DelayReport {
+  generatedAt: number
+  serviceRange: { from: string | null; to: string | null; days: number }
+  scope: DelayScope
+  summary: {
+    observed: DelayStats
+    predicted: DelayStats
+    finalTripObserved: DelayStats
+    finalTripPredicted: DelayStats
+  }
+  byLine: DelayGroup[]
+  byDirection: DelayGroup[]
+  byStation: DelayGroup[]
+  byHour: DelayGroup[]
+  byDayOfWeek: DelayGroup[]
+  delayDistribution: DelayDistributionBucket[]
+  coverage: DelayCoverage
+  warnings: DataQualityWarning[]
+}
+
 export interface CoverageReport {
   generatedAt: number
   schemaVersion: number
