@@ -53,6 +53,10 @@ export function advanceSimulation(minutes: 1 | 5 | 15) {
   publish()
 }
 
+/**
+ * @param value a string representing a date and time in the format "YYYY-MM-DDTHH:MM"
+ * @returns the corresponding epoch timestamp in milliseconds for the specified date and time in the "America/New_York" timezone, or undefined if the input is invalid or ambiguous due to DST transitions
+ */
 export function parseAtlantaDateTime(value: string): number | undefined {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value)
   if (!match) return undefined
@@ -78,6 +82,10 @@ export function parseAtlantaDateTime(value: string): number | undefined {
   return [...new Set(candidates)].sort((a, b) => a - b)[0]
 }
 
+/**
+ * @param now the current epoch timestamp in milliseconds
+ * @returns a formatted string representing the current date and time in the "America/New_York" timezone in the format "YYYY-MM-DDTHH:MM"
+ */
 export function formatAtlantaDateTime(now: number) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',

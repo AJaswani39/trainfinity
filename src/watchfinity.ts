@@ -65,6 +65,10 @@ export type DeathGateCountdownState =
   | 'NORMAL' | 'CAUTION' | 'IDM' | 'CRITICAL'
   | 'DEATH GATE CLOSED' | 'UNVERIFIED'
 
+/**
+ * @param milliseconds the countdown duration in milliseconds
+ * @returns a formatted string representing the countdown in "HH:MM:SS" format, with leading zeros for single-digit values
+ */
 export function formatCountdown(milliseconds: number) {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1000))
   const hours = Math.floor(seconds / 3600)
@@ -83,6 +87,11 @@ export function minimumTransferMargin(journey: WatchedJourney) {
     : undefined
 }
 
+/**
+ * @param journey the watched journey object containing details about the journey, including departure time and origin walk time
+ * @param now the current epoch timestamp in milliseconds
+ * @returns an object representing the next required action for the journey, including the kind of action ('walk', 'board', or 'none'), the time at which the action is required, and a label describing the action
+ */
 export function nextRequiredAction(journey: WatchedJourney, now: number) {
   const walkingDeadline = journey.depart - journey.originWalkMs
   if (walkingDeadline > now) return { kind: 'walk', at: walkingDeadline,
@@ -98,6 +107,14 @@ export function limitingConnection(journey: WatchedJourney) {
   return journey.transfers.slice().sort((a, b) => a.marginMs - b.marginMs)[0].station
 }
 
+/**
+ * @param journey the watched journey object containing details about the journey, including feasibility, live freshness, alerts freshness, and revised final departure time
+ * @param now the current epoch timestamp in milliseconds
+ * @param connected a boolean indicating whether the device is currently connected to the network
+ * @param thresholds optional DeathGateThresholds object specifying caution, IDM, and critical minute thresholds (default: defaultDeathGateThresholds)
+ * @param simulation an optional boolean indicating whether the assessment is being performed in a simulation environment (default: false)
+ * @returns a DeathGateCountdownState value representing the current state of the death gate countdown for the watched journey, based on its feasibility, freshness, and timing relative to the current time and specified thresholds
+ */
 export function assessDeathGate(journey: WatchedJourney, now: number,
   connected: boolean, thresholds: DeathGateThresholds = defaultDeathGateThresholds,
   simulation = false): DeathGateCountdownState {
@@ -130,6 +147,16 @@ export interface UltimatePromotion {
   affectedDestination: string
 }
 
+/**
+ * @param originalScheduledDepart the originally scheduled departure time in epoch milliseconds
+ * @param revisedFinalDepart the revised final departure time in epoch milliseconds
+ * @param now the current epoch timestamp in milliseconds
+ * @param destination the affected destination of the journey
+ * @param cancellationCount the number of confirmed consecutive cancellations affecting the journey (default: 0)
+ * @param shortTurn a boolean indicating whether the journey is a short-turn before the affected destination (default: false)
+ * @param missedDestination a boolean indicating whether an earlier final leg changes destination coverage (default: false)
+ * @returns an UltimatePromotion object containing details about the promotion status, including original and revised departure times, departure deadline change, promotion status, pass status, reason for promotion, and affected destination
+ */
 export function ultimatePromotion(
   originalScheduledDepart: number,
   revisedFinalDepart: number,
@@ -156,6 +183,13 @@ export function ultimatePromotion(
   }
 }
 
+/**
+ * @param journey the watched journey object containing details about the journey, including feasibility, live freshness, alerts freshness, and revised final departure time
+ * @param now the current epoch timestamp in milliseconds
+ * @param connected a boolean indicating whether the device is currently connected to the network
+ * @param simulation an optional boolean indicating whether the assessment is being performed in a simulation environment (default: false)
+ * @returns a WatchState value representing the current state of the watched journey, based on its feasibility, freshness, and timing relative to the current time
+ */
 export function assessWatchState(journey: WatchedJourney, now: number,
   connected: boolean, simulation = false): WatchState {
   if (simulation) return 'UNVERIFIED'

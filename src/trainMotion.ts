@@ -55,6 +55,12 @@ function samePosition(a: LatLngLike, b: LatLngLike) {
   return a.lat === b.lat && a.lng === b.lng
 }
 
+/**
+ * Calculates the bearing in degrees from one geographic coordinate to another.
+ * @param from the starting coordinate with latitude and longitude
+ * @param to the destination coordinate with latitude and longitude
+ * @returns the bearing in degrees from the starting coordinate to the destination coordinate, normalized to a value between 0 and 360 degrees
+ */
 function bearing(from: LatLngLike, to: LatLngLike) {
   const radians = Math.PI / 180
   const start = from.lat * radians
@@ -207,6 +213,12 @@ export class TrainMotion {
   }
 }
 
+/**
+ * Binds the visibility of train motion animations to the document's visibility state and an optional animation condition.
+ * @param motion the TrainMotion instance to control visibility for
+ * @param canAnimate an optional function that returns a boolean indicating whether animations should be allowed (default: always true)
+ * @returns a cleanup function that removes the visibility change listener and pauses the motion animations
+ */
 export function bindTrainMotionVisibility(motion: TrainMotion, canAnimate = () => true): () => void {
   if (typeof document === 'undefined') return () => {}
   const sync = () => motion.setPaused(document.visibilityState === 'hidden' || !canAnimate())

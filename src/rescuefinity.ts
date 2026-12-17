@@ -16,6 +16,10 @@ export interface RescueAlternative {
   deadGateStart: number
 }
 
+/**
+ * @param journey the watched journey object containing details about the journey, including legs and transfers
+ * @returns the minimum transfer margin in milliseconds for the journey, or undefined if there are no transfers
+ */
 export function hasBacktracking(journey: WatchedJourney) {
   const stops = journey.legs.flatMap((leg, index) => index === 0
     ? [leg.fromId ?? leg.from, leg.toId ?? leg.to]
