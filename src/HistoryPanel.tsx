@@ -23,6 +23,10 @@ interface Filters {
   date: string
 }
 
+/**
+ * @param value unknown value to check
+ * @returns true if the value is a Filters object, false otherwise
+ */
 function isFilters(value: unknown): value is Filters {
   if (!value || typeof value !== 'object') return false
   const record = value as Record<string, unknown>
@@ -33,12 +37,22 @@ function search(filters: Filters) {
   return new URLSearchParams(Object.entries(filters).filter(([, value]) => value))
 }
 
+/**
+ * @param url API endpoint to fetch
+ * @param signal optional AbortSignal to cancel the request
+ * @returns a promise that resolves with the parsed JSON response
+ * @throws an error if the response is not ok
+ */
 async function historyJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetchApi(url, { signal })
   if (!response.ok) throw new Error('History is unavailable')
   return response.json() as Promise<T>
 }
 
+/**
+ * @param at timestamp in milliseconds since the epoch
+ * @returns a JSX element displaying the formatted time and date
+ */
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{clock.format(at)}</time>
 }
@@ -53,6 +67,10 @@ function EventDescription({ event }: { event: HistoryEvent }) {
   </>
 }
 
+/**
+ * @param id departure record ID to fetch events for
+ * @returns a JSX element displaying the list of events for the departure record
+ */
 function DepartureEvents({ id }: { id: number }) {
   const [events, setEvents] = useState<HistoryEvent[]>([])
   const [next, setNext] = useState<number | null>(null)
@@ -87,6 +105,11 @@ function DepartureEvents({ id }: { id: number }) {
   </>
 }
 
+/**
+ * @param event history event to display
+ * @param onPath callback function to show the train path for the event's run ID
+ * @returns a JSX element displaying the history event details
+ */
 const HistoryEntry = memo(function HistoryEntry({ event, onPath }: { event: HistoryEvent; onPath: (runId: number) => void }) {
   const [expanded, setExpanded] = useState(false)
   const name = event.station ? stationLabels.get(event.station) ?? event.station : undefined
@@ -109,6 +132,10 @@ const HistoryEntry = memo(function HistoryEntry({ event, onPath }: { event: Hist
   )
 })
 
+/**
+ * @param bytes number of bytes to format
+ * @returns a string representing the formatted byte size with appropriate units
+ */
 function formatBytes(bytes: number) {
   const sign = bytes < 0 ? '-' : ''
   let value = Math.abs(bytes)
@@ -118,7 +145,9 @@ function formatBytes(bytes: number) {
   }
   return sign + value.toFixed(1) + ' GB'
 }
-
+/**
+ * @returns a JSX element displaying an overview of the storage report, including total size, budget utilization, growth, cleanup status, retention, integrity, and event counts
+ */
 function StorageOverview() {
   const [report, setReport] = useState<StorageReport>()
   const [failed, setFailed] = useState(false)
@@ -186,6 +215,9 @@ function StorageOverview() {
   )
 }
 
+/**
+ * @returns a JSX element displaying an overview of the history statistics, including total size, retention, event counts, and monitoring gaps
+ */
 function HistoryOverview() {
   const [stats, setStats] = useState<HistoryStats>()
   const [failed, setFailed] = useState(false)
@@ -225,6 +257,11 @@ function HistoryOverview() {
   )
 }
 
+/**
+ * @param station optional station name to filter history events by
+ * @param onPath callback function to show the train path for a given run ID
+ * @returns a JSX element displaying the history panel with filters, export options, and a timeline of history events
+ */
 export default memo(function HistoryPanel({ station, onPath }: { station?: string; onPath: (runId: number) => void }) {
   const initial = { station: station ?? '', line: '', destination: '', date: '' }
   const [filters, setFilters] = useDisplayPreference('history/' + (station ?? 'all'), initial, isFilters)

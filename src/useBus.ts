@@ -5,6 +5,12 @@ import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { subscribePoll } from './pollfinity.ts'
 import { fetchApi } from './transitApi.ts'
 
+/**
+ * @param path URL path to fetch data from
+ * @param signal AbortSignal to cancel the request if needed
+ * @param cache optional RequestCache value to control caching behavior
+ * @returns a promise that resolves with the parsed JSON data of type T from the specified path, or throws an error if the request fails
+ */
 async function read<T>(path: string, signal: AbortSignal, cache?: RequestCache) {
   const response = await (path.startsWith('/api/') ? fetchApi(path, { signal, cache }) : fetch(path, { signal, cache }))
   if (!response.ok) throw new Error('MARTA bus data unavailable')
@@ -13,6 +19,11 @@ async function read<T>(path: string, signal: AbortSignal, cache?: RequestCache) 
 
 let catalogRequest: Promise<BusCatalog> | undefined
 
+/**
+ * @param first first object to compare
+ * @param second second object to compare
+ * @returns true if the two objects have the same keys and shallowly equal values, otherwise false
+ */
 function shallowEqualRecord(first: object, second: object): boolean {
   const firstRecord = first as Record<string, unknown>
   const secondRecord = second as Record<string, unknown>
@@ -21,6 +32,11 @@ function shallowEqualRecord(first: object, second: object): boolean {
     && keys.every(key => firstRecord[key] === secondRecord[key])
 }
 
+/**
+ * @param previous previous array of objects with an `id` property
+ * @param next next array of objects with an `id` property
+ * @returns a new array where objects with the same `id` and shallowly equal properties are shared from the previous array, otherwise returns the next array
+ */
 function shareById<T extends { id: string }>(previous: T[] | undefined, next: T[]): T[] {
   if (!previous?.length) return next
   const byId = new Map(previous.map(item => [item.id, item]))
@@ -32,6 +48,11 @@ function shareById<T extends { id: string }>(previous: T[] | undefined, next: T[
     ? previous : shared
 }
 
+/**
+ * @param previous previous snapshot of data of type T
+ * @param next next snapshot of data of type T
+ * @returns a new snapshot of data where objects with the same structure and shallowly equal properties are shared from the previous snapshot, otherwise returns the next snapshot
+ */
 export function shareBusSnapshot<T>(previous: T | undefined, next: T): T {
   if (!previous || typeof previous !== 'object' || typeof next !== 'object') return next
   const previousRecord = previous as Record<string, unknown>
@@ -55,6 +76,10 @@ export function shareBusSnapshot<T>(previous: T | undefined, next: T): T {
   return changed ? shared as T : previous
 }
 
+/**
+ * @param enabled boolean indicating whether to enable fetching the bus catalog
+ * @returns an object containing the bus catalog data, a boolean indicating if the fetch failed, and a retry function to attempt fetching again
+ */
 export function useBusCatalog(enabled: boolean) {
   const [data, setData] = useState<BusCatalog>()
   const [failed, setFailed] = useState(false)
@@ -75,6 +100,12 @@ export function useBusCatalog(enabled: boolean) {
   return { data, failed, retry }
 }
 
+/**
+ * @param path URL path to fetch bus resource data from
+ * @param interval optional polling interval in milliseconds to refresh the data
+ * @param failureBaseMs optional base time in milliseconds for exponential backoff on failures
+ * @returns an object containing the bus resource data, a boolean indicating if the fetch failed, and the current epoch timestamp, or undefined if no path is provided
+ */
 export function useBusResource<T>(path: string | null, interval?: number, failureBaseMs?: number) {
   const { status, epoch } = useConnectivity()
   const disconnected = isDisconnected(status)

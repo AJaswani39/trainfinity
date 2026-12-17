@@ -26,6 +26,10 @@ interface TrainMarkerProps {
   onHistory: (id: string) => void
 }
 
+/**
+ * @param props properties for the TrainMarker component, including train data, motion handling, smoothing option, stale status, color, selection callback, locate request, located callback, and history callback
+ * @returns a JSX element representing a train marker on the map with a popup displaying train details and history button
+ */
 export const TrainMarker = memo(function TrainMarker({ train, motion, smoothing, stale, color, onSelect, locateRequest, onLocated, onHistory }: TrainMarkerProps) {
   const marker = useRef<LeafletMarker>(null)
   const map = useMap()
