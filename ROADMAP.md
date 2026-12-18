@@ -92,6 +92,42 @@ subjects.
   no-prediction-data, no-bus-prediction-data); deterministic regression tests
   (25 scenarios). Signed error = predicted − observed. No missing observations
   fabricated; no notifications; no paid dependencies.
+- **Phase 8.6 — Reliabilityfinity** — historical transit connection reliability,
+  transfer feasibility, and end-to-end journey vulnerability analysis
+  (`GET /api/history/reliability`, ReliabilityDashboard panel): transfer analysis
+  for rail-to-rail, rail-to-bus, bus-to-rail, and bus-to-bus connections using
+  trip identifiers, route identifiers, transfer stations, direction, GTFS service
+  day, scheduled/predicted/observed times, and walking/boarding buffers;
+  transfer margin calculation (connecting departure − incoming arrival − required
+  transfer time − boarding buffer) for scheduled, predicted, and observed bases;
+  historical reliability metrics (observed feasible/infeasible connection rates,
+  median/P10 transfer margins, cancellation-related and delay-related connection
+  failures, final-connection vulnerability, sample sizes, evidence quality);
+  final journey reliability integrating LastTrainfinity, Cancellationfinity,
+  Promotionfinity, and Predictionfinity (final scheduled connections, promoted
+  ultimate connections, final viable journeys, chained Ultimate Promotions,
+  retroactive Death Gates, cascading transfer failures, confirmed reinstatements,
+  Death Gate reversals, service window reductions); cascading Strandfinity
+  identification (incoming delay/cancellation → connecting infeasibility → no
+  later feasible connection → no alternative journey); historical rescue analysis
+  (alternative journeys, transfer stations, routes, additional travel/walk time,
+  remaining departure opportunities, rescue margins); historical filtering by
+  date range, origin, destination, transfer station, incoming/connecting routes,
+  transit mode, time of day, day of week, final connections only, evidence quality;
+  responsive dashboard with connection feasibility, transfer margins, vulnerability
+  by location, delay/cancellation failures, cascading failures, rescue
+  opportunities, service window reductions, timelines, sample sizes, coverage,
+  evidence quality warnings; risk classification (comfortable/narrow/critical/
+  infeasible/unknown) with configurable thresholds; backend aggregation
+  reusing existing indexes; 30 deterministic regression tests covering all
+  transfer types, margins, failures, promotions, cascading, rescues, and
+  edge cases. No fabricated observations; predictions never treated as verified;
+  missing observations never treated as success/failure; backend downtime not
+  Cosmic Silence; no passenger stranding claimed without evidence; historical
+  feasibility not presented as journey completion; no unsupported probabilities;
+  insufficient samples not hidden; simulated data excluded; retention policies
+  preserved; live feasibility logic preserved; safety buffers preserved; no
+  paid dependencies; no cloud; no notifications.
 
 ## Outstanding (from BENCHMARKS.md)
 

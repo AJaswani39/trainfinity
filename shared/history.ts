@@ -676,3 +676,281 @@ export interface PredictionReport {
   warnings: DataQualityWarning[]
   metricSupport: MetricSupport[]
 }
+
+/* Phase 8.6 — Reliabilityfinity */
+
+export type TransferMode = 'rail-to-rail' | 'rail-to-bus' | 'bus-to-rail' | 'bus-to-bus'
+
+export type FeasibilityBasis = 'scheduled' | 'predicted' | 'observed'
+
+export type RiskClassification = 'comfortable' | 'narrow' | 'critical' | 'infeasible' | 'unknown'
+
+export interface TransferConnection {
+  id: number
+  serviceDate: string
+  transferStation: string
+  incomingRoute: string
+  incomingMode: 'rail' | 'bus'
+  incomingDirection: string
+  incomingDestination: string
+  incomingTripId: string | null
+  incomingScheduledArrival: number
+  incomingPredictedArrival: number | null
+  incomingObservedArrival: number | null
+  connectingRoute: string
+  connectingMode: 'rail' | 'bus'
+  connectingDirection: string
+  connectingDestination: string
+  connectingTripId: string | null
+  connectingScheduledDeparture: number
+  connectingPredictedDeparture: number | null
+  connectingObservedDeparture: number | null
+  requiredTransferTimeMs: number
+  boardingBufferMs: number
+  scheduledMarginMs: number
+  predictedMarginMs: number | null
+  observedMarginMs: number | null
+  scheduledFeasible: boolean
+  predictedFeasible: boolean | null
+  observedFeasible: boolean | null
+  finalConnection: boolean
+  ultimatePromotion: boolean
+  chainedPromotion: boolean
+  retroactiveDeathGate: boolean
+  cascadingFailure: boolean
+  deathGateReversal: boolean
+  confirmedReinstatement: boolean
+  serviceWindowReductionMs: number | null
+  transferMode: TransferMode
+}
+
+export interface TransferMarginStats {
+  sampleSize: number
+  medianMs: number | null
+  p10Ms: number | null
+  p25Ms: number | null
+  minMs: number | null
+  maxMs: number | null
+  negativeCount: number
+  negativePercent: number | null
+}
+
+export interface HistoricalReliability {
+  observedFeasibleCount: number
+  observedInfeasibleCount: number
+  observedFeasibleRate: number | null
+  observedInfeasibleRate: number | null
+  medianTransferMarginMs: number | null
+  p10TransferMarginMs: number | null
+  cancellationFailureCount: number
+  delayFailureCount: number
+  finalConnectionVulnerabilityCount: number
+  sampleSize: number
+  observationCoverage: number
+  evidenceQuality: 'sufficient' | 'sparse' | 'insufficient'
+}
+
+export interface CascadingStrandEvent {
+  id: number
+  serviceDate: string
+  originStation: string
+  destinationStation: string
+  incomingRoute: string
+  incomingMode: 'rail' | 'bus'
+  connectingRoute: string
+  connectingMode: 'rail' | 'bus'
+  transferStation: string
+  incomingDelayMs: number | null
+  incomingCancelled: boolean
+  connectingCancelled: boolean
+  noLaterFeasibleConnection: boolean
+  noAlternativeJourney: boolean
+  scheduledVulnerability: boolean
+  predictedFailure: boolean
+  observedInfeasibility: boolean
+  confirmedCancellation: boolean
+  cascadingFailure: boolean
+  unknownOutcome: boolean
+}
+
+export interface HistoricalRescue {
+  id: number
+  serviceDate: string
+  originalJourneySignature: string
+  alternativeJourneySignature: string
+  alternativeTransferStation: string | null
+  alternativeRoute: string | null
+  additionalTravelTimeMs: number
+  additionalWalkMs: number
+  remainingDepartureOpportunities: number
+  rescueMarginMs: number
+  reconstructedFromHistory: boolean
+  identifiedInRealTime: boolean
+}
+
+export interface ServiceWindowReduction {
+  serviceDate: string
+  route: string
+  direction: string
+  station: string | null
+  destination: string
+  originalFinalDeparture: number
+  promotedFinalDeparture: number
+  reductionMs: number
+  promotionCount: number
+  chained: boolean
+  retroactiveDeathGate: boolean
+  deathGateReversal: boolean
+}
+
+export interface ReliabilityScope {
+  mode: 'rail' | 'bus'
+  line: string | null
+  direction: string | null
+  station: string | null
+  destination: string | null
+  from: string | null
+  to: string | null
+  transferStation: string | null
+  incomingRoute: string | null
+  connectingRoute: string | null
+  transferMode: TransferMode | null
+  timeOfDay: string | null
+  dayOfWeek: string | null
+  finalConnectionsOnly: boolean
+  evidenceQuality: 'all' | 'observed' | 'predicted' | 'scheduled'
+}
+
+export interface ReliabilityReport {
+  generatedAt: number
+  schemaVersion: number
+  scope: ReliabilityScope
+  serviceRange: { from: string | null; to: string | null; days: number }
+  summary: {
+    totalConnectionsAnalyzed: number
+    scheduledFeasible: number
+    predictedFeasible: number
+    observedFeasible: number
+    observedInfeasible: number
+    medianScheduledMarginMs: number | null
+    medianPredictedMarginMs: number | null
+    medianObservedMarginMs: number | null
+    p10ScheduledMarginMs: number | null
+    p10PredictedMarginMs: number | null
+    p10ObservedMarginMs: number | null
+    negativeScheduledMargins: number
+    negativePredictedMargins: number
+    negativeObservedMargins: number
+    cancellationRelatedFailures: number
+    delayRelatedFailures: number
+    finalConnectionVulnerabilities: number
+    cascadingJourneyFailures: number
+    historicalRescues: number
+    serviceWindowReductions: number
+    observationCoverage: number
+  }
+  connectionsByTransferStation: TransferStationGroup[]
+  connectionsByIncomingRoute: TransferRouteGroup[]
+  connectionsByConnectingRoute: TransferRouteGroup[]
+  connectionsByTransferMode: TransferModeGroup[]
+  connectionsByHour: TransferHourGroup[]
+  connectionsByDayOfWeek: TransferDayGroup[]
+  historicalReliability: HistoricalReliability
+  cascadingStrandEvents: CascadingStrandEvent[]
+  historicalRescues: HistoricalRescue[]
+  serviceWindowReductions: ServiceWindowReduction[]
+  riskClassificationCounts: Record<RiskClassification, number>
+  transferMarginDistribution: MarginDistributionBucket[]
+  warnings: DataQualityWarning[]
+  metricSupport: MetricSupport[]
+  observationCoverage: {
+    totalServiceDays: number
+    daysWithConnections: number
+    sampleSize: number
+    completeness: number
+  }
+}
+
+export interface TransferStationGroup {
+  label: string
+  connections: number
+  scheduledFeasible: number
+  predictedFeasible: number
+  observedFeasible: number
+  observedInfeasible: number
+  medianScheduledMarginMs: number | null
+  medianObservedMarginMs: number | null
+  p10ObservedMarginMs: number | null
+  cancellations: number
+  delays: number
+  finalConnectionVulnerabilities: number
+  cascadingFailures: number
+}
+
+export interface TransferRouteGroup {
+  label: string
+  connections: number
+  scheduledFeasible: number
+  predictedFeasible: number
+  observedFeasible: number
+  observedInfeasible: number
+  medianScheduledMarginMs: number | null
+  medianObservedMarginMs: number | null
+  p10ObservedMarginMs: number | null
+  cancellations: number
+  delays: number
+  finalConnectionVulnerabilities: number
+  cascadingFailures: number
+}
+
+export interface TransferModeGroup {
+  label: string
+  mode: TransferMode
+  connections: number
+  scheduledFeasible: number
+  predictedFeasible: number
+  observedFeasible: number
+  observedInfeasible: number
+  medianScheduledMarginMs: number | null
+  medianObservedMarginMs: number | null
+  p10ObservedMarginMs: number | null
+  cancellations: number
+  delays: number
+  finalConnectionVulnerabilities: number
+  cascadingFailures: number
+}
+
+export interface TransferHourGroup {
+  label: string
+  connections: number
+  scheduledFeasible: number
+  predictedFeasible: number
+  observedFeasible: number
+  observedInfeasible: number
+  medianScheduledMarginMs: number | null
+  medianObservedMarginMs: number | null
+  p10ObservedMarginMs: number | null
+  cancellations: number
+  delays: number
+}
+
+export interface TransferDayGroup {
+  label: string
+  connections: number
+  scheduledFeasible: number
+  predictedFeasible: number
+  observedFeasible: number
+  observedInfeasible: number
+  medianScheduledMarginMs: number | null
+  medianObservedMarginMs: number | null
+  p10ObservedMarginMs: number | null
+  cancellations: number
+  delays: number
+}
+
+export interface MarginDistributionBucket {
+  bucket: string
+  scheduled: number
+  predicted: number
+  observed: number
+}
