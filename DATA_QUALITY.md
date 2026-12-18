@@ -268,3 +268,143 @@ Supported filters: date range (`from`, `to`), mode (`rail`/`bus`), line/route, d
 ## Tests
 
 Deterministic tests live in `server/history/coverage.test.ts` (11 tests) covering hour bucketing, event classification, gap/backend-downtime distinction, incomplete-day detection, confirmed-cancellation handling, duplicate/integrity warnings, metric support, and end-to-end `HistoryDatabase.coverageReport()`; `server/history/delay.test.ts` (11 tests) covering observed vs. predicted delay separation, prediction deduplication, early departures, cancellation exclusion, missing-observation handling, final-trip analysis, configurable date ranges, line/direction/station/hour/day-of-week aggregation, empty-report behavior, and bus-mode unsupported handling; `server/history/cancellation.test.ts` (20 tests) covering cancellation parsing, full-trip/partial-trip classification, deduplication, reinstatements, rate support, aggregations, bus-mode empty reports, simulated-record exclusion, and backend-gap warnings; `server/history/promotion.test.ts` (18 tests) covering empty reports, final-trip cancellation promotion, consecutive cancellations, short-turn detection, retroactive Death Gates with reinstatements, cascading transfer failures, promotion level classification, service window reduction statistics, deduplication, configurable date ranges, route/direction/station/destination/hour/day-of-week aggregation, empty bus report, simulated-record error, backend-gap warning, missing-service-day warning, observation coverage, historical vs real-time distinction, and database integration; and `server/history/prediction.test.ts` (25 tests) covering perfect/early/late accuracy, multiple horizons, duplicate deduplication, stability patterns (normal, sudden reset, frozen, disappearing, reappearing), cancellation correlation (persistence, reinstatement, deduplication), final-trip integration (original final, promoted ultimate, Death Gates), midnight rollover, missing observations, backend gaps, insufficient samples, ambiguous identifiers, date filtering, arrival vs departure attribution, cancellation persistence, bus mode, simulated exclusion, and signed error convention. All history tests pass (`npm run test:history`), alongside `eslint`, `tsc -b`, and `npm run build`.
+
+## Reliability analysis (Phase 8.6)
+
+Historical transit connection reliability, transfer feasibility, and end-to-end journey vulnerability are served at `GET /api/history/reliability` and displayed by the **Reliabilityfinity** panel.
+
+### Transfer analysis
+
+Transfers are reconstructed from retained GTFS schedule and historical predictions/observations:
+
+- **Rail-to-rail transfers** — connecting rail lines at shared stations (e.g., Five Points, Peachtree Center).
+- **Rail-to-bus transfers** — rail arrival connecting to bus departure at same station/stop.
+- **Bus-to-rail transfers** — bus arrival connecting to rail departure.
+- **Bus-to-bus transfers** — connecting bus routes at shared stops.
+
+Connections are associated using trip identifiers, route identifiers, transfer stations/stops, direction, GTFS service day, scheduled/predicted/observed arrival and departure times, and applicable walking/boarding buffers. Scheduled, predicted, and observed transfer feasibility are distinguished. A feasible transfer does not imply a passenger completed it.
+
+### Transfer margin
+
+Transfer margin = connecting departure time − incoming arrival time − required transfer time − boarding buffer.
+
+Analyzed for:
+- Scheduled transfer margins (from GTFS schedule)
+- Predicted transfer margins (from MARTA predictions)
+- Observed transfer margins (from verified `Arrival inferred` events, where available)
+- Median transfer margin, P10 transfer margin
+- Negative transfer margins (infeasible connections)
+- Changes in transfer margins over time
+
+Physical walking requirements are distinguished from configurable safety buffers (3 min required transfer + 2 min boarding buffer).
+
+### Historical reliability
+
+Where sufficient verified observations exist:
+- **Observed feasible connection rate** — connections with observed margin ≥ 0 / total observed connections
+- **Observed infeasible connection rate** — connections with observed margin < 0 / total observed connections
+- **Median transfer margin** — median observed margin in milliseconds
+- **P10 transfer margin** — 10th percentile observed margin
+- **Cancellation-related connection failures** — connections where a confirmed cancellation caused infeasibility
+- **Delay-related connection failures** — connections where predicted delay caused infeasibility
+- **Final-connection vulnerability** — final scheduled connections that became infeasible
+- **Sample sizes and observation coverage** — explicit denominators reported
+
+Denominators are explicit. Incomplete observations are **not** treated as successful or failed connections. Percentages are not calculated when historical evidence is insufficient (evidence quality: insufficient < 10 samples, sparse 10–29, sufficient ≥ 30). Predicted feasibility is kept separate from observed feasibility.
+
+### Final journey reliability
+
+Integrates LastTrainfinity, Cancellationfinity, Promotionfinity, and Predictionfinity:
+- Final scheduled connections
+- Promoted ultimate connections (Ultimate Promotion)
+- Final viable journeys
+- Chained Ultimate Promotions
+- Retroactive Death Gates with reinstatements
+- Cascading transfer failures
+- Confirmed reinstatements
+- Death Gate reversals
+- Service window reductions
+
+Distinguishes:
+- A train being available
+- A destination being reachable
+- A complete multimodal journey being feasible
+
+A final train remaining available does not necessarily mean the destination is reachable.
+
+### Cascading Strandfinity
+
+Identifies historical situations where:
+1. An incoming service is delayed or cancelled.
+2. A connecting service becomes infeasible.
+3. No later feasible connection exists.
+4. No supported alternative journey remains.
+
+Classified as potential historical journey failures only when necessary evidence exists. Distinguishes:
+- Scheduled vulnerability
+- Predicted journey failure
+- Observed connection infeasibility
+- Confirmed service cancellation
+- Unknown journey outcome
+
+Does not claim actual passenger stranding.
+
+### Historical rescue analysis
+
+Where evidence permits:
+- Availability of alternative journeys
+- Alternative transfer stations
+- Alternative rail or bus routes
+- Additional travel time
+- Additional walking requirements
+- Remaining departure opportunities
+- Historical rescue margins
+
+Reuses existing Rescuefinity logic. Distinguishes alternatives reconstructed from historical data from alternatives identified in real time. Does not use current schedules to reconstruct historical journeys unless applicability to that service day is established.
+
+### Historical filtering
+
+Supported filters:
+- Date range (`from`, `to`)
+- Origin / destination
+- Transfer station/stop
+- Incoming route / connecting route
+- Transit mode
+- Time of day (hour)
+- Day of week
+- Final connections only
+- Evidence quality (all / scheduled / predicted / observed)
+
+Handles incomplete datasets and unsupported queries gracefully.
+
+### Data-quality warnings
+
+- `simulated-records` (error) — simulated records found, excluded.
+- `ongoing-backend-gap` (warning) — N monitoring/backend gaps ongoing.
+- `service-days-missing` (warning) — N service days lack scheduled departures.
+- `no-connection-data` (info) — no transfer connections match filters.
+- `insufficient-observed-evidence` (warning) — observed evidence insufficient for reliable rates.
+- `sparse-observed-evidence` (info) — observed evidence sparse; interpret with caution.
+- `no-bus-connection-data` (info) — no bus connection data available.
+
+### Constraints honored
+
+- No fabricated historical observations.
+- Predictions never treated as verified departures.
+- Missing observations never treated as successful or failed transfers.
+- Backend downtime never interpreted as Cosmic Silence.
+- Expired alerts do not imply restoration.
+- No passenger stranding claimed without evidence.
+- Historical feasibility not presented as journey completion.
+- No unsupported reliability probabilities calculated.
+- Insufficient sample sizes not hidden.
+- Simulated data excluded at database boundary.
+- No personal GPS information persisted.
+- SQLite retention policies and storage limits preserved.
+- Existing live journey feasibility logic preserved.
+- Existing transfer safety buffers preserved.
+- No paid dependencies, cloud infrastructure, or notifications.
+
+## Tests
+
+Deterministic tests live in `server/history/coverage.test.ts` (11 tests) covering hour bucketing, event classification, gap/backend-downtime distinction, incomplete-day detection, confirmed-cancellation handling, duplicate/integrity warnings, metric support, and end-to-end `HistoryDatabase.coverageReport()`; `server/history/delay.test.ts` (11 tests) covering observed vs. predicted delay separation, prediction deduplication, early departures, cancellation exclusion, missing-observation handling, final-trip analysis, configurable date ranges, line/direction/station/hour/day-of-week aggregation, empty-report behavior, and bus-mode unsupported handling; `server/history/cancellation.test.ts` (20 tests) covering cancellation parsing, full-trip/partial-trip classification, deduplication, reinstatements, rate support, aggregations, bus-mode empty reports, simulated-record exclusion, and backend-gap warnings; `server/history/promotion.test.ts` (18 tests) covering empty reports, final-trip cancellation promotion, consecutive cancellations, short-turn detection, retroactive Death Gates with reinstatements, cascading transfer failures, promotion level classification, service window reduction statistics, deduplication, configurable date ranges, route/direction/station/destination/hour/day-of-week aggregation, empty bus report, simulated-record error, backend-gap warning, missing-service-day warning, observation coverage, historical vs real-time distinction, and database integration; `server/history/prediction.test.ts` (25 tests) covering perfect/early/late accuracy, multiple horizons, duplicate deduplication, stability patterns (normal, sudden reset, frozen, disappearing, reappearing), cancellation correlation (persistence, reinstatement, deduplication), final-trip integration (original final, promoted ultimate, Death Gates), midnight rollover, missing observations, backend gaps, insufficient samples, ambiguous identifiers, date filtering, arrival vs departure attribution, and more; `server/history/reliability.test.ts` (30 tests) covering median/percentile calculations, margin statistics, risk classification, transfer mode identification, rail-to-rail/rail-to-bus/bus-to-rail/bus-to-bus transfers, negative margins, final connection detection, ultimate promotion detection, cascading strand events, historical rescues (with and without alternatives), service window reductions, empty report behavior, filtering by transfer station/mode/final connections, simulated record errors, backend gap warnings, missing service day warnings, observation coverage, observed feasibility rates, evidence quality classification (insufficient/sparse/sufficient), risk classification counts, and database integration.

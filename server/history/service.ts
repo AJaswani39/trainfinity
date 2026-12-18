@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import type { HistoryCommand } from './worker.ts'
-import type { CoverageReport, DelayReport, CancellationReport, PromotionReport } from '../../shared/history.ts'
+import type { CoverageReport, DelayReport, CancellationReport, PromotionReport, ReliabilityReport } from '../../shared/history.ts'
 
 export class HistoryService {
   private worker: Worker | undefined
@@ -113,6 +113,26 @@ export class HistoryService {
     mode?: 'rail' | 'bus' | null
   }): Promise<PromotionReport> {
     return this.request<PromotionReport>({ kind: 'promotions', ...params })
+  }
+
+  reliability(params: {
+    from?: string | null
+    to?: string | null
+    line?: string | null
+    direction?: string | null
+    station?: string | null
+    destination?: string | null
+    transferStation?: string | null
+    incomingRoute?: string | null
+    connectingRoute?: string | null
+    transferMode?: 'rail-to-rail' | 'rail-to-bus' | 'bus-to-rail' | 'bus-to-bus' | null
+    timeOfDay?: string | null
+    dayOfWeek?: string | null
+    finalConnectionsOnly?: boolean
+    evidenceQuality?: 'all' | 'observed' | 'predicted' | 'scheduled'
+    mode?: 'rail' | 'bus' | null
+  }): Promise<ReliabilityReport> {
+    return this.request<ReliabilityReport>({ kind: 'reliability', ...params })
   }
 
   request<T>(command: HistoryCommand): Promise<T> {

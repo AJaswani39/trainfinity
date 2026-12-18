@@ -24,6 +24,7 @@ export type HistoryCommand =
   | { kind: 'cancellations'; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; mode?: 'rail' | 'bus' | null }
   | { kind: 'promotions'; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; destination?: string | null; mode?: 'rail' | 'bus' | null }
   | { kind: 'predictions'; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; mode?: 'rail' | 'bus' | null; finalTripsOnly?: boolean }
+  | { kind: 'reliability'; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; destination?: string | null; transferStation?: string | null; incomingRoute?: string | null; connectingRoute?: string | null; transferMode?: 'rail-to-rail' | 'rail-to-bus' | 'bus-to-rail' | 'bus-to-bus' | null; timeOfDay?: string | null; dayOfWeek?: string | null; finalConnectionsOnly?: boolean; evidenceQuality?: 'all' | 'observed' | 'predicted' | 'scheduled'; mode?: 'rail' | 'bus' | null }
 
 const database = new HistoryDatabase(workerData)
 database.start(Date.now())
@@ -47,6 +48,7 @@ parentPort?.on('message', ({ id, command }: { id?: number; command: HistoryComma
       case 'cancellations': result = database.cancellationReport(command); break
       case 'promotions': result = database.promotionReport(command); break
       case 'predictions': result = database.predictionReport(command); break
+      case 'reliability': result = database.reliabilityReport(command); break
       case 'close': {
         try { database.checkpointNow() } catch { void 0 }
         database.close()

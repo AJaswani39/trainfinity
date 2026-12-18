@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream'
 import type { Express, Request } from 'express'
-import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport, TrainPath, CoverageReport, DelayReport, CancellationReport, PromotionReport, PredictionReport } from '../../shared/history.ts'
+import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport, TrainPath, CoverageReport, DelayReport, CancellationReport, PromotionReport, PredictionReport, ReliabilityReport } from '../../shared/history.ts'
 import { stationKey } from '../../shared/stationNames.ts'
 import { lifecycleStatuses } from '../../shared/lifecycle.ts'
 import type { HistoryFilter } from './database.ts'
@@ -225,6 +225,46 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       }))
     } catch {
       response.status(503).json({ message: 'Prediction report is unavailable.' })
+    }
+  })
+
+  app.get('/api/history/reliability', async (request, response) => {
+    const from = text(request.query, 'from', 10)
+    const to = text(request.query, 'to', 10)
+    if ((from !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
+      response.status(400).json({ message: 'Date range must use YYYY-MM-DD.' })
+      return
+    }
+    if (from !== undefined && to !== undefined && to < from) {
+      response.status(400).json({ message: 'The end date must be on or after the start date.' })
+      return
+    }
+    const line = text(request.query, 'line', 12)?.toUpperCase() || undefined
+    const direction = text(request.query, 'direction', 4)?.toUpperCase() || undefined
+    const stationQuery = text(request.query, 'station')
+    const station = stationQuery ? stationKey(stationQuery) : undefined
+    const destination = text(request.query, 'destination')
+    const transferStationQuery = text(request.query, 'transferStation')
+    const transferStation = transferStationQuery ? stationKey(transferStationQuery) : undefined
+    const incomingRoute = text(request.query, 'incomingRoute', 12)?.toUpperCase() || undefined
+    const connectingRoute = text(request.query, 'connectingRoute', 12)?.toUpperCase() || undefined
+    const transferMode = request.query.transferMode === 'rail-to-rail' ? 'rail-to-rail' :
+      request.query.transferMode === 'rail-to-bus' ? 'rail-to-bus' :
+      request.query.transferMode === 'bus-to-rail' ? 'bus-to-rail' :
+      request.query.transferMode === 'bus-to-bus' ? 'bus-to-bus' : undefined
+    const timeOfDay = text(request.query, 'timeOfDay', 2) || undefined
+    const dayOfWeek = text(request.query, 'dayOfWeek', 9) || undefined
+    const finalConnectionsOnly = request.query.finalConnectionsOnly === 'true'
+    const evidenceQuality = request.query.evidenceQuality === 'observed' ? 'observed' :
+      request.query.evidenceQuality === 'predicted' ? 'predicted' :
+      request.query.evidenceQuality === 'scheduled' ? 'scheduled' : 'all'
+    const mode = request.query.mode === 'bus' ? 'bus' : 'rail'
+    try {
+      response.set('Cache-Control', 'no-store').json(await history.request<ReliabilityReport>({
+        kind: 'reliability', from, to, line, direction, station, destination, transferStation, incomingRoute, connectingRoute, transferMode, timeOfDay, dayOfWeek, finalConnectionsOnly, evidenceQuality, mode,
+      }))
+    } catch {
+      response.status(503).json({ message: 'Reliability report is unavailable.' })
     }
   })
 
