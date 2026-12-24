@@ -50,13 +50,11 @@ export function recordProfilerRender(id: string, durationMs: number) {
   section.totalMs += durationMs
   section.maxMs = Math.max(section.maxMs, durationMs)
   sections.set(id, section)
-  publish()
 }
 
 export function recordCalculation(name: string) {
   if (!enabled) return
   calculations.set(name, (calculations.get(name) ?? 0) + 1)
-  publish()
 }
 
 export function registerSelector(name: string, selector: { recomputations: () => number }) {
