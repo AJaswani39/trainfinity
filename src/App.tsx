@@ -42,6 +42,7 @@ const DelayDashboard = lazy(() => import('./DelayDashboard.tsx'))
 const CancellationDashboard = lazy(() => import('./CancellationDashboard.tsx'))
 const PromotionDashboard = lazy(() => import('./PromotionDashboard.tsx').then(m => ({ default: m.default })))
 const PredictionDashboard = lazy(() => import('./PredictionDashboard.tsx'))
+const IntelligenceDashboard = lazy(() => import('./IntelligenceDashboard.tsx'))
 const TTLPanel = lazy(() => import('./TTLPanel.tsx'))
 const JourneyPanel = lazy(() => import('./JourneyPanel.tsx'))
 const BusPanel = lazy(() => import('./BusPanel.tsx'))
@@ -404,6 +405,10 @@ export default function App() {
               {simulation.enabled
                 ? <p role="status"><strong>Predictionfinity unavailable in simulation mode.</strong> Simulated events are never recorded.</p>
                 : <Suspense fallback={<p>Loading prediction reportâ€¦</p>}><PredictionDashboard /></Suspense>}
+            <details className="panel history-section" data-panel="more">
+              <summary>Intelligence Dashboard</summary>
+              <Suspense fallback={<p>Loading intelligence dashboard…</p>}><IntelligenceDashboard /></Suspense>
+            </details>
             </details>
             {PollfinityDiagnosticsPanel && <Suspense fallback={null}><PollfinityDiagnosticsPanel /></Suspense>}
             <section className="panel" data-panel="more">

@@ -137,3 +137,5 @@ subjects.
 - Profile `journeyEvidence`/`planJourneys` on a low-end phone; desktop cost
   was cut ~4.4Ã— by the `stationKey` memo, grouped schedule matching, and the
   empty-prediction skip, but device numbers remain unmeasured.
+
+- **Phase 8.7 — Intelligence Dashboard** — consolidated intelligence dashboard section integrating existing capabilities. See INTELLIGENCE_DASHBOARD.md.
