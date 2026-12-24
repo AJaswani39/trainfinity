@@ -294,13 +294,19 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
     const found = result.journeys.find(journey =>
       journey.legs.every((leg, index) => watched.legs[index]?.tripKey === leg.trip.id
         && watched.legs[index]?.depart === leg.depart))
+    const feasible = !!found
+    const cosmicSilence = !found && result.journeys.length === 0 && !!timetable?.covered
+      && evidence.railFresh && evidence.alertsFresh
+    const liveFresh = evidence.railFresh
+    const alertsFresh = evidence.alertsFresh
+    if (watched.feasible === feasible && watched.cosmicSilence === cosmicSilence
+      && watched.liveFresh === liveFresh && watched.alertsFresh === alertsFresh) return
     dispatch(refreshWatchedJourney({
       ...watched,
-      feasible: !!found,
-      cosmicSilence: !found && result.journeys.length === 0 && !!timetable?.covered
-        && evidence.railFresh && evidence.alertsFresh,
-      liveFresh: evidence.railFresh,
-      alertsFresh: evidence.alertsFresh,
+      feasible,
+      cosmicSilence,
+      liveFresh,
+      alertsFresh,
       calculatedAt: getSimulationNow(),
     }))
     const timeout = window.setTimeout(() => {
