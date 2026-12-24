@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeftRight } from 'lucide-react'
 import { warnsAt } from '../shared/alerts.ts'
 import type { AlertSnapshot } from '../shared/alerts.ts'
@@ -125,9 +125,11 @@ const JourneyCard = memo(function JourneyCard({ journey, buffer, final = false, 
     limitingConnection: limiting ? stationName(limiting.station) : 'No downstream transfer',
     previousDeadlineReason: watched?.promotionReason ?? promotionReason,
   }), [signature, journey, walkMs, buffer, liveFresh, alertsFresh, promotion, watched?.latestJourneyStart, watched?.promotionReason, limiting, margins, legs, promotionReason, threateningLeg])
+  const watchedJourneyRef = useRef(watchedJourney)
+  watchedJourneyRef.current = watchedJourney
   useEffect(() => {
-    if (watched?.signature === signature) dispatch(refreshWatchedJourney(watchedJourney))
-  }, [signature, liveFresh, alertsFresh, journey, watched?.signature, dispatch, watchedJourney])
+    if (watched?.signature === signature) dispatch(refreshWatchedJourney(watchedJourneyRef.current))
+  }, [signature, liveFresh, alertsFresh, journey, watched?.signature, dispatch])
   return <article className="journey-card">
     <div className="journey-badges">
       {final && <strong>FINAL CONNECTION</strong>}
