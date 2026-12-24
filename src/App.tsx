@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import ErrorBoundary from './ErrorBoundary.tsx'
 import { AlertTriangle, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-react'
 import { alertStatus } from '../shared/alerts.ts'
 import { AlertsPanel } from './AlertsPanel.tsx'
@@ -278,6 +279,7 @@ export default function App() {
           </div>
           <RailRefreshButton disabled={disconnected || simulation.enabled} onRefresh={refreshRailNow} />
         </div>
+        <ErrorBoundary>
         <div className="dashboard">
           <Suspense fallback={<section className="map-panel map-loading" aria-label="Loading transit map" />}>
           <RenderProfiler id="map"><TransitMap trains={trains} selectedId={selectedId} motion={motion} smooth={smooth} connected={status === 'connected'} offline={offline}
@@ -445,9 +447,10 @@ export default function App() {
             </section>
             {androidBuild ? <AndroidBackendPanel /> : <PwaControls placement="settings" />}
             </div>
-          </aside>
-        </div>
-      </main>
+            </aside>
+            </div>
+            </ErrorBoundary>
+        </main>
     </>
   )
 }
