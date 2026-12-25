@@ -6,7 +6,7 @@ import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport } from '../
 import { railLines, railStations } from './railNetwork.ts'
 import { AlertDetails } from './AlertsPanel.tsx'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
-import { androidBuild, apiUrl, fetchApi } from './transitApi.ts'
+import { androidBuild, apiUrl, fetchJson } from './transitApi.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { subscribePoll } from './pollfinity.ts'
 
@@ -44,9 +44,7 @@ function search(filters: Filters) {
  * @throws an error if the response is not ok
  */
 async function historyJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetchApi(url, { signal })
-  if (!response.ok) throw new Error('History is unavailable')
-  return response.json() as Promise<T>
+  return fetchJson<T>(url, { signal })
 }
 
 /**

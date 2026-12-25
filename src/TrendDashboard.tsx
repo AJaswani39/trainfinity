@@ -7,7 +7,7 @@ import type {
 } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchApi } from './transitApi.ts'
+import { fetchJson } from './transitApi.ts'
 import {
   classificationHint, classificationLabel, formatChange, formatTrendValue,
   insufficientReasons, resolveTrendState,
@@ -26,9 +26,7 @@ function number(value: number | null) {
 }
 
 async function trendJson<T>(query: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetchApi('/api/history/trends' + query, { signal })
-  if (!response.ok) throw new Error('Trend report is unavailable')
-  return response.json() as Promise<T>
+  return fetchJson<T>('/api/history/trends' + query, { signal })
 }
 
 interface TrendFilters {

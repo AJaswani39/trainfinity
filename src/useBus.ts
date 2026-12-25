@@ -3,7 +3,7 @@ import type { BusCatalog } from '../shared/bus.ts'
 import busCatalogUrl from './data/martaBusCatalog.json?url'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { subscribePoll } from './pollfinity.ts'
-import { fetchApi } from './transitApi.ts'
+import { fetchApi, parseJson } from './transitApi.ts'
 
 /**
  * @param path URL path to fetch data from
@@ -14,7 +14,7 @@ import { fetchApi } from './transitApi.ts'
 async function read<T>(path: string, signal: AbortSignal, cache?: RequestCache) {
   const response = await (path.startsWith('/api/') ? fetchApi(path, { signal, cache }) : fetch(path, { signal, cache }))
   if (!response.ok) throw new Error('MARTA bus data unavailable')
-  return response.json() as Promise<T>
+  return parseJson<T>(response)
 }
 
 let catalogRequest: Promise<BusCatalog> | undefined

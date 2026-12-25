@@ -6,7 +6,7 @@ import { stationKey } from '../shared/stationNames.ts'
 import type { CancellationReport, DataQualityWarning } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { androidBuild, fetchApi } from './transitApi.ts'
+import { androidBuild, fetchJson } from './transitApi.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -25,9 +25,7 @@ function percent(value: number | null) {
 }
 
 async function cancellationJson<T>(query: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetchApi('/api/history/cancellations' + query, { signal })
-  if (!response.ok) throw new Error('Cancellation report is unavailable')
-  return response.json() as Promise<T>
+  return fetchJson<T>('/api/history/cancellations' + query, { signal })
 }
 
 interface CancellationFilters {

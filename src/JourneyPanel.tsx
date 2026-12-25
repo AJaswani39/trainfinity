@@ -25,6 +25,7 @@ import { useNowTick } from './useNow.ts'
 import { watchSignature } from './watchfinity.ts'
 import { ultimatePromotion } from './watchfinity.ts'
 import type { WatchedJourney, WatchedLeg } from './watchfinity.ts'
+import { parseJson } from './transitApi.ts'
 import { refreshWatchedJourney, useAppDispatch, useWatchedJourney, watchJourney } from './store.ts'
 import { updateRescue } from './store.ts'
 import type { RescueAlternative } from './rescuefinity.ts'
@@ -48,7 +49,7 @@ let dataRequest: Promise<StaticData> | undefined
 async function read<T>(url: string): Promise<T> {
   const response = await fetch(url, { signal: AbortSignal.timeout(12_000) })
   if (!response.ok) throw new Error('Timetable unavailable')
-  return response.json() as Promise<T>
+  return parseJson<T>(response)
 }
 
 function loadData() {

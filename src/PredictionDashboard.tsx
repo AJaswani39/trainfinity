@@ -6,7 +6,7 @@ import { stationKey } from '../shared/stationNames.ts'
 import type { PredictionReport, DataQualityWarning, PredictionHorizon, PredictionAccuracyStats } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchApi } from './transitApi.ts'
+import { fetchJson } from './transitApi.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -31,9 +31,7 @@ function ms(value: number | null) {
 const HORIZONS: PredictionHorizon[] = [1, 3, 5, 10, 15, 30]
 
 async function predictionJson<T>(query: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetchApi('/api/history/predictions' + query, { signal })
-  if (!response.ok) throw new Error('Prediction report is unavailable')
-  return response.json() as Promise<T>
+  return fetchJson<T>('/api/history/predictions' + query, { signal })
 }
 
 interface PredictionFilters {

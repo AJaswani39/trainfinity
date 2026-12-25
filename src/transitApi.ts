@@ -52,3 +52,13 @@ export async function fetchApi(path: string, options?: RequestInit) {
     throw error
   }
 }
+
+export async function fetchJson<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetchApi(path, options)
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${path}`)
+  return parseJson<T>(response)
+}
+
+export async function parseJson<T>(response: Response): Promise<T> {
+  return (await response.json()) as T
+}

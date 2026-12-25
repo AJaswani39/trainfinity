@@ -6,7 +6,7 @@ import { lifecycleStatuses } from '../shared/lifecycle.ts'
 import type { LifecycleEvent, LifecycleIncident, LifecycleNotice, LifecyclePage, LifecycleStatus } from '../shared/lifecycle.ts'
 import { AlertDetails } from './AlertsPanel.tsx'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
-import { fetchApi } from './transitApi.ts'
+import { fetchJson } from './transitApi.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { subscribePoll } from './pollfinity.ts'
 import { useNowTick } from './useNow.ts'
@@ -24,9 +24,7 @@ function duration(ms: number) {
 }
 
 async function read<T>(url: string, signal: AbortSignal): Promise<T> {
-  const response = await fetchApi(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) })
-  if (!response.ok) throw new Error('Alert history unavailable')
-  return response.json() as Promise<T>
+  return fetchJson<T>(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) })
 }
 
 function NoticeTiming({ notice }: { notice: LifecycleNotice }) {

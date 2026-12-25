@@ -6,7 +6,7 @@ import { stationKey } from '../shared/stationNames.ts'
 import type { ReliabilityReport, DataQualityWarning, TransferMode, RiskClassification } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchApi } from './transitApi.ts'
+import { fetchJson } from './transitApi.ts'
 import { formatMs } from './format.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
@@ -91,9 +91,7 @@ interface ReliabilityFilters {
 }
 
 async function reliabilityJson<T>(query: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetchApi('/api/history/reliability' + query, { signal })
-  if (!response.ok) throw new Error('Reliability report is unavailable')
-  return response.json() as Promise<T>
+  return fetchJson<T>('/api/history/reliability' + query, { signal })
 }
 
 export default memo(function ReliabilityDashboard() {

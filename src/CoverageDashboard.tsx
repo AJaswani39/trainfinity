@@ -4,7 +4,7 @@ import { atlantaZone } from '../shared/atlantaTime.ts'
 import type { CoverageReport, DataQualityWarning } from '../shared/history.ts'
 import { subscribePoll } from './pollfinity.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchApi } from './transitApi.ts'
+import { fetchJson } from './transitApi.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
@@ -19,9 +19,7 @@ function number(value: number | null) {
 }
 
 async function coverageJson<T>(signal?: AbortSignal): Promise<T> {
-  const response = await fetchApi('/api/history/coverage', { signal })
-  if (!response.ok) throw new Error('Coverage is unavailable')
-  return response.json() as Promise<T>
+  return fetchJson<T>('/api/history/coverage', { signal })
 }
 
 function SeverityBadge({ severity }: { severity: DataQualityWarning['severity'] }) {

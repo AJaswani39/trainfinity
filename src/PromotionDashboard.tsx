@@ -5,7 +5,7 @@ import { stationKey } from '../shared/stationNames.ts'
 import type { PromotionReport, DataQualityWarning } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchApi } from './transitApi.ts'
+import { fetchJson } from './transitApi.ts'
 import { formatMs } from './format.ts'
 
 const clock = new Intl.DateTimeFormat('en-US', {
@@ -57,9 +57,7 @@ interface PromotionFilters {
 }
 
 async function promotionJson<T>(query: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetchApi('/api/history/promotions' + query, { signal })
-  if (!response.ok) throw new Error('Promotion report is unavailable')
-  return response.json() as Promise<T>
+  return fetchJson<T>('/api/history/promotions' + query, { signal })
 }
 
 export default memo(function PromotionDashboard() {

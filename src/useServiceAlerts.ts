@@ -3,7 +3,7 @@ import { alertSources } from '../shared/alerts.ts'
 import type { AlertSnapshot } from '../shared/alerts.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { subscribePoll } from './pollfinity.ts'
-import { fetchApi } from './transitApi.ts'
+import { fetchJson } from './transitApi.ts'
 import { useDisruptions } from './store.ts'
 
 export function useServiceAlerts() {
@@ -19,11 +19,9 @@ export function useServiceAlerts() {
     return subscribePoll('/api/alerts', {
       intervalMs: 60_000,
       run: async signal => {
-        const response = await fetchApi('/api/alerts', {
+        return fetchJson<AlertSnapshot>('/api/alerts', {
           cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
         })
-        if (!response.ok) throw Error('Alert feed unavailable')
-        return response.json() as Promise<AlertSnapshot>
       },
       onResult: (data, error) => {
         if (error) {
