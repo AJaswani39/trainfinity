@@ -32,7 +32,7 @@ function baseInputs(overrides: Partial<CoverageReportInputs> = {}): CoverageRepo
     observationPeriod: { first: base, last: base + 100_000 },
     dateCount: 1,
     totals: { events: 10, departures: 4, positions: 6, busPositions: 0, runs: 2, alerts: 1 },
-    eventAtValues: [base, base + 3_600_000, base + 7_200_000],
+    eventHourBuckets: [base, base + 3_600_000, base + 7_200_000].map(at => ({ at, events: 1 })),
     dateStats: [{ serviceDate: '2020-01-12', events: 10, firstObserved: base, lastObserved: base + 100_000 }],
     predictionsByDate: [{ serviceDate: '2020-01-12', n: 4 }],
     cancellationsByDate: [],
@@ -63,8 +63,17 @@ function baseInputs(overrides: Partial<CoverageReportInputs> = {}): CoverageRepo
   }
 }
 
+test('bucketByHour combines both occurrences of the Atlanta fall-back hour', () => {
+  const hours = bucketByHour([
+    { at: Date.parse('2026-11-01T05:00:00Z'), events: 3 },
+    { at: Date.parse('2026-11-01T06:00:00Z'), events: 5 },
+    { at: Date.parse('2026-11-01T07:00:00Z'), events: 2 },
+  ])
+  assert.deepEqual(hours, [{ hour: 1, events: 8 }, { hour: 2, events: 2 }])
+})
+
 test('bucketByHour groups observation timestamps by Atlanta hour', () => {
-  const hours = bucketByHour([base, base + 3_600_000, base + 7_200_000])
+  const hours = bucketByHour([base, base + 3_600_000, base + 7_200_000].map(at => ({ at, events: 1 })))
   assert.equal(hours.length, 3)
   assert.ok(hours.every(entry => entry.events === 1))
   assert.deepEqual(hours.map(entry => entry.hour), [0, 1, 23])

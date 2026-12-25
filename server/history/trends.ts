@@ -18,10 +18,8 @@ import { buildPromotionReport, type PromotionReportInputs } from './promotions.t
 import {
   buildCascadingStrandEvents,
   buildHistoricalRescues,
-  buildReliabilityReport,
-  buildServiceWindowReductions,
   buildTransferConnections,
-  type ReliabilityReportInputs,
+  summarizeReliability,
 } from './reliability.ts'
 
 const DAY_MS = 86_400_000
@@ -62,6 +60,12 @@ export interface DelayPatternObservation {
   at: number
 }
 
+export type TrendDelaySummary = Pick<DelayReport, 'coverage' | 'warnings'> & {
+  summary: Pick<DelayReport['summary'], 'observed' | 'predicted'>
+}
+
+type TrendReliabilitySummary = ReturnType<typeof summarizeReliability>
+
 export interface TrendRawInputs {
   generatedAt: number
   schemaVersion: number
@@ -74,8 +78,8 @@ export interface TrendRawInputs {
   reinstatements: Map<string, ReinstatementInput[]>
   positions: PositionInput[]
   delayObservations: DelayPatternObservation[]
-  currentDelay: DelayReport
-  previousDelay: DelayReport
+  currentDelay: TrendDelaySummary
+  previousDelay: TrendDelaySummary
   coverage: CoverageReport
   simulatedRecords: number
   openFeedGaps: number
@@ -660,11 +664,11 @@ function buildMetric(input: BuildMetricInput): TrendMetric {
   }
 }
 
-function delayStats(report: DelayReport, evidence: 'observed' | 'predicted') {
+function delayStats(report: TrendDelaySummary, evidence: 'observed' | 'predicted') {
   return evidence === 'observed' ? report.summary.observed : report.summary.predicted
 }
 
-function delayCoverage(report: DelayReport, evidence: 'observed' | 'predicted') {
+function delayCoverage(report: TrendDelaySummary, evidence: 'observed' | 'predicted') {
   return evidence === 'observed' ? report.coverage.observedCoverage : report.coverage.predictedCoverage
 }
 
@@ -674,8 +678,8 @@ function buildDelayMetric(
   mode: 'rail' | 'bus',
   evidence: 'observed' | 'predicted',
   stat: 'median' | 'p90',
-  currentReport: DelayReport,
-  previousReport: DelayReport,
+  currentReport: TrendDelaySummary,
+  previousReport: TrendDelaySummary,
   currentData: TrendPeriodData,
   previousData: TrendPeriodData,
   thresholds: TrendThresholds,
@@ -783,8 +787,8 @@ function buildReliabilityRateMetric(
   id: string,
   label: string,
   mode: 'rail' | 'bus',
-  currentReport: ReliabilityReport,
-  previousReport: ReliabilityReport,
+  currentReport: TrendReliabilitySummary,
+  previousReport: TrendReliabilitySummary,
   currentData: TrendPeriodData,
   previousData: TrendPeriodData,
   thresholds: TrendThresholds,
@@ -820,8 +824,8 @@ function buildTransferMarginMetric(
   id: string,
   label: string,
   mode: 'rail' | 'bus',
-  currentReport: ReliabilityReport,
-  previousReport: ReliabilityReport,
+  currentReport: TrendReliabilitySummary,
+  previousReport: TrendReliabilitySummary,
   currentData: TrendPeriodData,
   previousData: TrendPeriodData,
   thresholds: TrendThresholds,
@@ -963,8 +967,8 @@ function buildObservationCoverageMetric(
   id: string,
   label: string,
   mode: 'rail' | 'bus',
-  currentReport: DelayReport,
-  previousReport: DelayReport,
+  currentReport: TrendDelaySummary,
+  previousReport: TrendDelaySummary,
   currentData: TrendPeriodData,
   previousData: TrendPeriodData,
   thresholds: TrendThresholds,
@@ -994,14 +998,14 @@ function buildObservationCoverageMetric(
 
 function buildMetrics(
   query: TrendQuery,
-  currentDelay: DelayReport,
-  previousDelay: DelayReport,
+  currentDelay: TrendDelaySummary,
+  previousDelay: TrendDelaySummary,
   currentCancellation: CancellationReport,
   previousCancellation: CancellationReport,
   currentPromotion: PromotionReport,
   previousPromotion: PromotionReport,
-  currentReliability: ReliabilityReport,
-  previousReliability: ReliabilityReport,
+  currentReliability: TrendReliabilitySummary,
+  previousReliability: TrendReliabilitySummary,
   currentData: TrendPeriodData,
   previousData: TrendPeriodData,
   thresholds: TrendThresholds,
@@ -1346,8 +1350,8 @@ function extractPatterns(input: {
   previousCancellation: CancellationReport
   currentPromotion: PromotionReport
   previousPromotion: PromotionReport
-  currentReliability: ReliabilityReport
-  previousReliability: ReliabilityReport
+  currentReliability: TrendReliabilitySummary
+  previousReliability: TrendReliabilitySummary
   delayObservations: DelayPatternObservation[]
   currentData: TrendPeriodData
   previousData: TrendPeriodData
@@ -1485,8 +1489,8 @@ function groupPromotions(records: PromotionReport['records'], keyOf: (record: Pr
 function buildPromotionTrend(
   currentReport: PromotionReport,
   previousReport: PromotionReport,
-  currentReliability: ReliabilityReport,
-  previousReliability: ReliabilityReport,
+  currentReliability: TrendReliabilitySummary,
+  previousReliability: TrendReliabilitySummary,
   currentData: TrendPeriodData,
   previousData: TrendPeriodData,
   mode: 'rail' | 'bus',
@@ -1888,23 +1892,17 @@ function buildWindowReports(input: WindowReportInputs) {
     missingServiceDays: input.missingServiceDays,
   })
   const promotion = buildPromotionReport(promotionsInputs)
-  const connections = buildTransferConnections(input.scheduled, promotionsInputs)
+  const connections = buildTransferConnections(input.scheduled, promotionsInputs, promotion.records)
   const cascadingEvents = buildCascadingStrandEvents(connections, input.scheduled, promotionsInputs)
   const rescues = buildHistoricalRescues(connections, input.scheduled)
-  const serviceWindowReductions = buildServiceWindowReductions(promotionsInputs)
-  const reliabilityInputs: ReliabilityReportInputs = {
-    generatedAt: input.generatedAt,
-    schemaVersion: input.schemaVersion,
+  const reliability = summarizeReliability({
     scope: reliabilityScope,
-    serviceRange,
     connections,
     cascadingEvents,
     rescues,
-    serviceWindowReductions,
     simulatedRecords: input.simulatedRecords,
     openFeedGaps: input.openFeedGaps,
     missingServiceDays: input.missingServiceDays,
-  }
-  const reliability = buildReliabilityReport(reliabilityInputs)
+  })
   return { cancellation, promotion, reliability }
 }

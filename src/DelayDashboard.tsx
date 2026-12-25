@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { Clock } from 'lucide-react'
 import type { DelayReport } from '../shared/history.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
@@ -71,11 +71,10 @@ export default memo(function DelayDashboard() {
   const [failed, setFailed] = useState(false)
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
-  const abort = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (disconnected) return
-    abort.current = new AbortController()
+    const abort = new AbortController()
     const query = new URLSearchParams({
       mode: applied.mode,
       line: applied.line,
@@ -83,19 +82,29 @@ export default memo(function DelayDashboard() {
       station: applied.station,
       from: applied.from,
       to: applied.to,
+      latestServiceDay: '1',
     }).toString()
-    void delayJson<DelayReport>('?' + query, abort.current.signal).then(data => {
-      if (abort.current?.signal.aborted) return
+    void delayJson<DelayReport>('?' + query, abort.signal).then(data => {
+      if (abort.signal.aborted) return
       setReport(data); setFailed(false)
     }, () => {
-      if (abort.current?.signal.aborted) return
+      if (abort.signal.aborted) return
       setFailed(true)
     })
-    return () => abort.current?.abort()
+    return () => abort.abort()
   }, [applied, disconnected])
 
-  if (failed && !report) return <p>Delay report unavailable.</p>
-  if (!report) return <p>Loading delay report…</p>
+  const filters = <HistoryFilters
+    fields={filterFields}
+    initialFilters={initialFilters}
+    onApply={(next) => {
+      setApplied(next)
+      setReport(undefined)
+      setFailed(false)
+    }}
+    className="delay-filters"
+  />
+  if (!report) return <>{filters}<p role="status">{failed ? 'Delay report unavailable.' : 'Loading delay report…'}</p></>
 
   const { summary, byLine, byDirection, byStation, byHour, byDayOfWeek, delayDistribution, coverage, warnings, serviceRange } = report
   const observed = summary.observed
@@ -108,16 +117,7 @@ export default memo(function DelayDashboard() {
       </h2>
       <p className="delay-generated">Report generated <Time at={report.generatedAt} /></p>
 
-      <HistoryFilters
-        fields={filterFields}
-        initialFilters={initialFilters}
-        onApply={(next) => {
-          setApplied(next)
-          setReport(undefined)
-          setFailed(false)
-        }}
-        className="delay-filters"
-      />
+      {filters}
 
       <div className="delay-grid">
         <HistoryMetric variant="coverage" label="Median delay (observed)" value={secondsToMinutes(observed.median)} note={`${observed.sampleSize.toLocaleString()} observed departure(s)`} />

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import type { CancellationReport } from '../shared/history.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
@@ -42,11 +42,10 @@ export default memo(function CancellationDashboard() {
   const [failed, setFailed] = useState(false)
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
-  const abort = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (disconnected) return
-    abort.current = new AbortController()
+    const abort = new AbortController()
     const query = new URLSearchParams({
       mode: applied.mode,
       line: applied.line,
@@ -54,19 +53,29 @@ export default memo(function CancellationDashboard() {
       station: applied.station,
       from: applied.from,
       to: applied.to,
+      latestServiceDay: '1',
     }).toString()
-    void cancellationJson<CancellationReport>('?' + query, abort.current.signal).then(data => {
-      if (abort.current?.signal.aborted) return
+    void cancellationJson<CancellationReport>('?' + query, abort.signal).then(data => {
+      if (abort.signal.aborted) return
       setReport(data); setFailed(false)
     }, () => {
-      if (abort.current?.signal.aborted) return
+      if (abort.signal.aborted) return
       setFailed(true)
     })
-    return () => abort.current?.abort()
+    return () => abort.abort()
   }, [applied, disconnected])
 
-  if (failed && !report) return <p>Cancellation report unavailable.</p>
-  if (!report) return <p>Loading cancellation report…</p>
+  const filters = <HistoryFilters
+    fields={filterFields}
+    initialFilters={initialFilters}
+    onApply={(next) => {
+      setApplied(next)
+      setReport(undefined)
+      setFailed(false)
+    }}
+    className="cancellation-filters"
+  />
+  if (!report) return <>{filters}<p role="status">{failed ? 'Cancellation report unavailable.' : 'Loading cancellation report…'}</p></>
 
   const { summary, byRoute, byStation, byDirection, byHour, byDayOfWeek, finalTrips, consecutiveSequences, reinstatements, records, warnings, serviceRange } = report
 
@@ -77,16 +86,7 @@ export default memo(function CancellationDashboard() {
       </h2>
       <p className="cancellation-generated">Report generated <Time at={report.generatedAt} /></p>
 
-      <HistoryFilters
-        fields={filterFields}
-        initialFilters={initialFilters}
-        onApply={(next) => {
-          setApplied(next)
-          setReport(undefined)
-          setFailed(false)
-        }}
-        className="cancellation-filters"
-      />
+      {filters}
 
       <div className="cancellation-grid">
         <HistoryMetric variant="coverage" label="Confirmed cancellations" value={number(summary.confirmed)} note="Explicitly confirmed trip cancellations, deduplicated across repeated and renewed alerts." />

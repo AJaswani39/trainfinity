@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import type { PredictionReport, PredictionHorizon, PredictionAccuracyStats } from '../shared/history.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
@@ -184,11 +184,10 @@ export default memo(function PredictionDashboard() {
   const [failed, setFailed] = useState(false)
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
-  const abort = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (disconnected) return
-    abort.current = new AbortController()
+    const abort = new AbortController()
     const query = new URLSearchParams({
       mode: applied.mode,
       line: applied.line,
@@ -197,19 +196,29 @@ export default memo(function PredictionDashboard() {
       from: applied.from,
       to: applied.to,
       finalTripsOnly: applied.finalTripsOnly,
+      latestServiceDay: '1',
     }).toString()
-    void predictionJson<PredictionReport>('?' + query, abort.current.signal).then(data => {
-      if (abort.current?.signal.aborted) return
+    void predictionJson<PredictionReport>('?' + query, abort.signal).then(data => {
+      if (abort.signal.aborted) return
       setReport(data); setFailed(false)
     }, () => {
-      if (abort.current?.signal.aborted) return
+      if (abort.signal.aborted) return
       setFailed(true)
     })
-    return () => abort.current?.abort()
+    return () => abort.abort()
   }, [applied, disconnected])
 
-  if (failed && !report) return <p>Prediction report unavailable.</p>
-  if (!report) return <p>Loading prediction report…</p>
+  const filters = <HistoryFilters
+    fields={filterFields}
+    initialFilters={initialFilters}
+    onApply={next => {
+      setApplied(next)
+      setReport(undefined)
+      setFailed(false)
+    }}
+    className="prediction-filters"
+  />
+  if (!report) return <>{filters}<p role="status">{failed ? 'Prediction report unavailable.' : 'Loading prediction report…'}</p></>
 
   const { summary, accuracyByHorizon, accuracyByRoute, accuracyByStation, accuracyByDirection, accuracyByHour, accuracyByDayOfWeek, stabilityByRoute, stabilityByStation, cancellationPredictions, finalTripPredictions, observationCoverage, warnings, metricSupport, serviceRange } = report
 
@@ -220,16 +229,7 @@ export default memo(function PredictionDashboard() {
       </h2>
       <p className="prediction-generated">Report generated <Time at={report.generatedAt} /></p>
 
-      <HistoryFilters
-        fields={filterFields}
-        initialFilters={initialFilters}
-        onApply={(next) => {
-          setApplied(next)
-          setReport(undefined)
-          setFailed(false)
-        }}
-        className="prediction-filters"
-      />
+      {filters}
 
       <div className="prediction-grid">
         <HistoryMetric variant="prediction" label="Total predictions analyzed" value={number(summary.totalPredictionsAnalyzed)} />

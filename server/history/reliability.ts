@@ -113,6 +113,7 @@ export function transferModeOf(incomingMode: 'rail' | 'bus', connectingMode: 'ra
 export function buildTransferConnections(
   scheduled: ScheduledInput[],
   promotionsInputs: PromotionReportInputs,
+  promotionRecords = buildPromotionReport(promotionsInputs).records,
 ): TransferConnection[] {
   const connections: TransferConnection[] = []
   const scheduledByRun = new Map<number, ScheduledInput[]>()
@@ -167,7 +168,6 @@ export function buildTransferConnections(
     }
   }
 
-  const promotionRecords = buildPromotionReport(promotionsInputs).records
   // Map promotion records by the same key used for finalTrips (line|direction|destination|serviceDate|station)
   const promotionByTripKey = new Map<string, typeof promotionRecords[0]>()
   for (const r of promotionRecords) {
@@ -380,18 +380,28 @@ export function buildHistoricalRescues(
   scheduled: ScheduledInput[],
 ): HistoricalRescue[] {
   const rescues: HistoricalRescue[] = []
+  const byStationDate = new Map<string, ScheduledInput[]>()
+  for (const trip of scheduled) {
+    const key = JSON.stringify([trip.station, trip.serviceDate])
+    const trips = byStationDate.get(key) ?? []
+    trips.push(trip)
+    byStationDate.set(key, trips)
+  }
+  const alternativesByDeparture = new Map<string, { first: ScheduledInput | undefined; count: number }>()
   let rescueId = 1
 
   for (const conn of connections) {
     if (!conn.observedFeasible && conn.observedFeasible !== null) {
-      const alternativeRoutes = scheduled.filter(s =>
-        s.station === conn.transferStation &&
-        s.serviceDate === conn.serviceDate &&
-        s.targetAt > conn.connectingScheduledDeparture &&
-        s.line !== conn.connectingRoute
-      )
-      if (alternativeRoutes.length > 0) {
-        const alt = alternativeRoutes[0]
+      const key = JSON.stringify([conn.transferStation, conn.serviceDate, conn.connectingScheduledDeparture, conn.connectingRoute])
+      let alternatives = alternativesByDeparture.get(key)
+      if (!alternatives) {
+        const trips = byStationDate.get(JSON.stringify([conn.transferStation, conn.serviceDate])) ?? []
+        const matching = trips.filter(s => s.targetAt > conn.connectingScheduledDeparture && s.line !== conn.connectingRoute)
+        alternatives = { first: matching[0], count: matching.length }
+        alternativesByDeparture.set(key, alternatives)
+      }
+      if (alternatives.first) {
+        const alt = alternatives.first
         rescues.push({
           id: rescueId++,
           serviceDate: conn.serviceDate,
@@ -401,7 +411,7 @@ export function buildHistoricalRescues(
           alternativeRoute: alt.line,
           additionalTravelTimeMs: alt.targetAt - conn.connectingScheduledDeparture,
           additionalWalkMs: 0,
-          remainingDepartureOpportunities: alternativeRoutes.length,
+          remainingDepartureOpportunities: alternatives.count,
           rescueMarginMs: alt.targetAt - conn.incomingScheduledArrival - 5 * 60_000,
           reconstructedFromHistory: true,
           identifiedInRealTime: false,
@@ -586,8 +596,14 @@ function groupByTransferMode(connections: TransferConnection[]): TransferModeGro
 
 function groupByHour(connections: TransferConnection[]): TransferHourGroup[] {
   const map = new Map<string, TransferConnection[]>()
+  const labelsByArrival = new Map<number, string>()
   for (const conn of connections) {
-    const label = hourLabel(conn.incomingScheduledArrival)
+    const arrival = conn.incomingScheduledArrival
+    let label = labelsByArrival.get(arrival)
+    if (label === undefined) {
+      label = hourLabel(arrival)
+      labelsByArrival.set(arrival, label)
+    }
     const arr = map.get(label)
     if (arr) arr.push(conn)
     else map.set(label, [conn])
@@ -609,8 +625,14 @@ function groupByHour(connections: TransferConnection[]): TransferHourGroup[] {
 
 function groupByDayOfWeek(connections: TransferConnection[]): TransferDayGroup[] {
   const map = new Map<string, TransferConnection[]>()
+  const labelsByDate = new Map<string, string>()
   for (const conn of connections) {
-    const label = dayOfWeekLabel(conn.serviceDate)
+    const date = conn.serviceDate
+    let label = labelsByDate.get(date)
+    if (label === undefined) {
+      label = dayOfWeekLabel(date)
+      labelsByDate.set(date, label)
+    }
     const arr = map.get(label)
     if (arr) arr.push(conn)
     else map.set(label, [conn])
@@ -683,25 +705,12 @@ function computeRiskClassificationCounts(connections: TransferConnection[]): Rec
   return counts
 }
 
-export function buildReliabilityReport(inputs: ReliabilityReportInputs): ReliabilityReport {
-  const { generatedAt, schemaVersion, scope, serviceRange, connections, cascadingEvents, rescues, serviceWindowReductions, simulatedRecords, openFeedGaps, missingServiceDays } = inputs
+type ReliabilitySummaryInputs = Pick<ReliabilityReportInputs,
+  'scope' | 'connections' | 'cascadingEvents' | 'rescues' | 'simulatedRecords' | 'openFeedGaps' | 'missingServiceDays'>
 
-  const filteredConnections = filterConnections(connections, scope)
-
-  const connectionsByTransferStation = groupByTransferStation(filteredConnections)
-  const connectionsByIncomingRoute = groupByIncomingRoute(filteredConnections)
-  const connectionsByConnectingRoute = groupByConnectingRoute(filteredConnections)
-  const connectionsByTransferMode = groupByTransferMode(filteredConnections)
-  const connectionsByHour = groupByHour(filteredConnections)
-  const connectionsByDayOfWeek = groupByDayOfWeek(filteredConnections)
-
+export function summarizeReliability(inputs: ReliabilitySummaryInputs, filteredConnections = filterConnections(inputs.connections, inputs.scope)) {
+  const { cascadingEvents, rescues, simulatedRecords, openFeedGaps, missingServiceDays } = inputs
   const historicalReliability = computeHistoricalReliability(filteredConnections)
-  const riskClassificationCounts = computeRiskClassificationCounts(filteredConnections)
-  const transferMarginDistribution = buildMarginDistribution(filteredConnections)
-
-  const scheduledMargins = filteredConnections.map(c => c.scheduledMarginMs)
-  const predictedMargins = filteredConnections.map(c => c.predictedMarginMs).filter((v): v is number => v !== null)
-  const observedMargins = filteredConnections.map(c => c.observedMarginMs).filter((v): v is number => v !== null)
 
   const warnings: DataQualityWarning[] = []
   if (simulatedRecords > 0) {
@@ -723,6 +732,42 @@ export function buildReliabilityReport(inputs: ReliabilityReportInputs): Reliabi
   if (missingServiceDays > 0) {
     warnings.push({ code: 'service-days-missing', severity: 'warning', message: `${missingServiceDays} service day(s) in the requested range lack scheduled departures; connection analysis may be incomplete.` })
   }
+
+  const cancellationRelatedFailures = cascadingEvents.filter(event => event.confirmedCancellation).length
+  return {
+    historicalReliability,
+    cascadingStrandEvents: cascadingEvents,
+    historicalRescues: rescues,
+    warnings,
+    summary: {
+      totalConnectionsAnalyzed: filteredConnections.length,
+      cancellationRelatedFailures,
+      finalConnectionVulnerabilities: cancellationRelatedFailures,
+      delayRelatedFailures: cascadingEvents.filter(event => event.incomingDelayMs !== null && event.incomingDelayMs > 0).length,
+      cascadingJourneyFailures: cascadingEvents.filter(event => event.noAlternativeJourney).length,
+    },
+  }
+}
+
+export function buildReliabilityReport(inputs: ReliabilityReportInputs): ReliabilityReport {
+  const { generatedAt, schemaVersion, scope, serviceRange, connections, cascadingEvents, rescues, serviceWindowReductions } = inputs
+
+  const filteredConnections = filterConnections(connections, scope)
+
+  const connectionsByTransferStation = groupByTransferStation(filteredConnections)
+  const connectionsByIncomingRoute = groupByIncomingRoute(filteredConnections)
+  const connectionsByConnectingRoute = groupByConnectingRoute(filteredConnections)
+  const connectionsByTransferMode = groupByTransferMode(filteredConnections)
+  const connectionsByHour = groupByHour(filteredConnections)
+  const connectionsByDayOfWeek = groupByDayOfWeek(filteredConnections)
+
+  const { historicalReliability, warnings, summary } = summarizeReliability(inputs, filteredConnections)
+  const riskClassificationCounts = computeRiskClassificationCounts(filteredConnections)
+  const transferMarginDistribution = buildMarginDistribution(filteredConnections)
+
+  const scheduledMargins = filteredConnections.map(c => c.scheduledMarginMs)
+  const predictedMargins = filteredConnections.map(c => c.predictedMarginMs).filter((v): v is number => v !== null)
+  const observedMargins = filteredConnections.map(c => c.observedMarginMs).filter((v): v is number => v !== null)
 
   const metricSupport: MetricSupport[] = [
     {
@@ -784,7 +829,7 @@ export function buildReliabilityReport(inputs: ReliabilityReportInputs): Reliabi
     scope,
     serviceRange,
     summary: {
-      totalConnectionsAnalyzed: filteredConnections.length,
+      ...summary,
       scheduledFeasible: filteredConnections.filter(c => c.scheduledFeasible).length,
       predictedFeasible: filteredConnections.filter(c => c.predictedFeasible === true).length,
       observedFeasible: filteredConnections.filter(c => c.observedFeasible === true).length,
@@ -798,10 +843,6 @@ export function buildReliabilityReport(inputs: ReliabilityReportInputs): Reliabi
       negativeScheduledMargins: scheduledMargins.filter(m => m < 0).length,
       negativePredictedMargins: predictedMargins.filter(m => m < 0).length,
       negativeObservedMargins: observedMargins.filter(m => m < 0).length,
-      cancellationRelatedFailures: cascadingEvents.filter(c => c.confirmedCancellation).length,
-      delayRelatedFailures: cascadingEvents.filter(c => c.incomingDelayMs !== null && c.incomingDelayMs! > 0).length,
-      finalConnectionVulnerabilities: cascadingEvents.filter(c => c.confirmedCancellation).length,
-      cascadingJourneyFailures: cascadingEvents.filter(c => c.noAlternativeJourney).length,
       historicalRescues: rescues.filter(r => r.alternativeRoute !== null).length,
       serviceWindowReductions: serviceWindowReductions.length,
       observationCoverage: connections.length > 0 ? filteredConnections.length / connections.length : 0,

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { Clock, AlertTriangle, TrendingDown, TrendingUp, AlertCircle, CheckCircle, XCircle, MinusCircle, HelpCircle } from 'lucide-react'
 import { stationKey } from '../shared/stationNames.ts'
 import type { ReliabilityReport, TransferMode, RiskClassification } from '../shared/history.ts'
@@ -181,11 +181,10 @@ export default memo(function ReliabilityDashboard() {
   const [failed, setFailed] = useState(false)
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
-  const abort = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (disconnected) return
-    abort.current = new AbortController()
+    const abort = new AbortController()
     const query = new URLSearchParams({
       mode: applied.mode,
       line: applied.line,
@@ -202,25 +201,35 @@ export default memo(function ReliabilityDashboard() {
       evidenceQuality: applied.evidenceQuality,
       from: applied.from,
       to: applied.to,
+      latestServiceDay: '1',
     }).toString()
-    void reliabilityJson<ReliabilityReport>('?' + query, abort.current.signal).then(data => {
-      if (abort.current?.signal.aborted) return
+    void reliabilityJson<ReliabilityReport>('?' + query, abort.signal).then(data => {
+      if (abort.signal.aborted) return
       setReport(data); setFailed(false)
     }, () => {
-      if (abort.current?.signal.aborted) return
+      if (abort.signal.aborted) return
       setFailed(true)
     })
-    return () => abort.current?.abort()
+    return () => abort.abort()
   }, [applied, disconnected])
 
-  if (failed && !report) return <p>Reliability report unavailable.</p>
-  if (!report) return <p>Loading reliability report…</p>
+  const filters = <HistoryFilters
+    fields={filterFields}
+    initialFilters={initialFilters}
+    onApply={next => {
+      setApplied(next)
+      setReport(undefined)
+      setFailed(false)
+    }}
+    className="reliability-filters"
+  />
+  if (!report) return <>{filters}<p role="status">{failed ? 'Reliability report unavailable.' : 'Loading reliability report…'}</p></>
 
   const {
     summary, connectionsByTransferStation, connectionsByIncomingRoute, connectionsByConnectingRoute,
     connectionsByTransferMode, connectionsByHour, connectionsByDayOfWeek, historicalReliability,
     cascadingStrandEvents, historicalRescues, serviceWindowReductions, riskClassificationCounts,
-    transferMarginDistribution, warnings, metricSupport, observationCoverage,
+    transferMarginDistribution, warnings, metricSupport, observationCoverage, serviceRange,
   } = report
 
   return (
@@ -229,17 +238,9 @@ export default memo(function ReliabilityDashboard() {
         <Clock size={20} aria-hidden="true" /> Reliabilityfinity — Historical Connection Reliability
       </h2>
       <p className="reliability-generated">Report generated <Time at={report.generatedAt} /></p>
+      {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}</p>}
 
-      <HistoryFilters
-        fields={filterFields}
-        initialFilters={initialFilters}
-        onApply={(next) => {
-          setApplied(next)
-          setReport(undefined)
-          setFailed(false)
-        }}
-        className="reliability-filters"
-      />
+      {filters}
 
       <HistoryWarnings warnings={warnings} />
 

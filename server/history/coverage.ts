@@ -105,7 +105,7 @@ export interface CoverageReportInputs {
   observationPeriod: { first: number | null; last: number | null } | null
   dateCount: number
   totals: CoverageTotals
-  eventAtValues: number[]
+  eventHourBuckets: { at: number; events: number }[]
   dateStats: DateStats[]
   predictionsByDate: PredictionByDate[]
   cancellationsByDate: CancellationByDate[]
@@ -130,11 +130,11 @@ export interface CoverageReportInputs {
   departuresPerLine: number[]
 }
 
-export function bucketByHour(atValues: number[]): HourCoverage[] {
+export function bucketByHour(buckets: { at: number; events: number }[]): HourCoverage[] {
   const counts = new Map<number, number>()
-  for (const at of atValues) {
+  for (const { at, events } of buckets) {
     const hour = atlantaHour(at)
-    counts.set(hour, (counts.get(hour) ?? 0) + 1)
+    counts.set(hour, (counts.get(hour) ?? 0) + events)
   }
   return [...counts.entries()]
     .map(([hour, events]) => ({ hour, events }))
@@ -418,7 +418,7 @@ function formatPeriod(first: number | null, last: number | null): { firstDate: s
 
 export function buildCoverageReport(inputs: CoverageReportInputs): CoverageReport {
   const {
-    generatedAt, schemaVersion, observationPeriod, dateCount, totals, eventAtValues,
+    generatedAt, schemaVersion, observationPeriod, dateCount, totals, eventHourBuckets,
     dateStats, predictionsByDate, cancellationsByDate, cancellationRecords, gaps,
     lineStats, routeStats, byKind, departureStates, duplicates, integrity, simulatedRecords,
     calendarStart, calendarEnd, withinCalendar, outsideCalendar, monitor, alertMonitors,
@@ -556,7 +556,7 @@ export function buildCoverageReport(inputs: CoverageReportInputs): CoverageRepor
     rail,
     bus,
     coverageByDate: dayCoverage,
-    coverageByHour: bucketByHour(eventAtValues),
+    coverageByHour: bucketByHour(eventHourBuckets),
     classification,
     gaps: gapsClassified,
     backendDowntime: { incidents: backendIncidents, totalMinutes: backendIncidents > 0 ? backendMinutes : null },

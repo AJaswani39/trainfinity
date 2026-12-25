@@ -104,6 +104,20 @@ test('parses empty official listings and date-bounded route advisories without i
   assert.ok(rows[0].startsAt! < base)
 })
 
+test('collapses repeated website bus notices and preserves notices with different links', () => {
+  const row = (path: string) => `<li class="mini-service-updates__alert">
+    <p class="mini-service-updates__alert-description"><a href="/${path}">Route 1 is delayed.</a></p></li>`
+  const first = row('route1-advisory')
+  const second = row('route1-update')
+  const html = (rows: string) => `<div class="mini-service-updates__item">
+    <span class="mini-service-updates__trigger-label--bus"></span><ul>${rows}</ul></div>`
+  assert.deepEqual(websiteBusAlerts(html(first + first), at(0), catalog), websiteBusAlerts(html(first), at(0), catalog))
+  const alerts = websiteBusAlerts(html(first + first + second), at(0), catalog)
+  assert.equal(alerts.length, 2)
+  assert.equal(new Set(alerts.map(alert => alert.id)).size, 2)
+  assert.equal(new Set(alerts.map(alert => alert.url)).size, 2)
+})
+
 function trip(key: string, mode: TransitTrip['mode'], calls: [string, number][]): TransitTrip {
   return { key, mode, route: key, destination: calls.at(-1)![0], calls: calls.map(([stop, minute], i) => ({
     stop, pickup: i < calls.length - 1, dropOff: i > 0, arrival: at(minute), departure: at(minute),

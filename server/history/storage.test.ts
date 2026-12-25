@@ -42,7 +42,7 @@ test('storage report covers sizes, tables, retention, budget, kinds, duplicates 
     db.recordBusPositions(base + 3, [vehicle, vehicle])
     db.recordAlerts(base + 4, { 'GTFS trip updates': [cancellationAlert()] })
     const report = db.storageReport(true)
-    assert.equal(report.schemaVersion, 7)
+    assert.equal(report.schemaVersion, 8)
     assert.equal(report.retentionDays, 30)
     assert.equal(report.budgetBytes, 1024 * 1024)
     assert.ok(report.budgetUtilization !== null && report.budgetUtilization >= 0)
@@ -199,19 +199,19 @@ test('migrations back up the previous schema before upgrading and preserve data'
     first.close()
     const older = new DatabaseSync(path)
     try {
-      older.exec(`DROP INDEX events_alert_data; DROP TABLE storage_snapshots; DROP TABLE storage_meta; PRAGMA user_version=6`)
+      older.exec(`DROP INDEX events_scheduled_date_target; DROP INDEX events_alert_data; DROP TABLE storage_snapshots; DROP TABLE storage_meta; PRAGMA user_version=6`)
     } finally { older.close() }
     const second = new HistoryDatabase({ ...settings, path })
     try {
       assert.equal(second.stats().positions, 1)
-      assert.equal(second.storageReport(true).schemaVersion, 7)
+      assert.equal(second.storageReport(true).schemaVersion, 8)
     } finally { second.close() }
-    const backup = new DatabaseSync(path + '.pre-v7.sqlite', { readOnly: true })
+    const backup = new DatabaseSync(path + '.pre-v8.sqlite', { readOnly: true })
     try {
       assert.equal(Number((backup.prepare('PRAGMA user_version').get() as { user_version: number }).user_version), 6)
       assert.equal(Number((backup.prepare('SELECT count(*) n FROM positions').get() as { n: number }).n), 1)
     } finally { backup.close() }
-    assert.ok(existsSync(path + '.pre-v7.sqlite'))
+    assert.ok(existsSync(path + '.pre-v8.sqlite'))
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })
 
@@ -221,7 +221,7 @@ test('history service shuts down gracefully and serves the storage report', asyn
   const keepAlive = setInterval(() => {}, 1000)
   try {
     const report = await service.request<{ schemaVersion: number }>({ kind: 'storage', fresh: true })
-    assert.equal(report.schemaVersion, 7)
+    assert.equal(report.schemaVersion, 8)
     await service.close()
     await assert.rejects(service.request({ kind: 'stats' }))
   } finally {

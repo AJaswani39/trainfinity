@@ -78,7 +78,19 @@ test('distinguishes observed delays from predicted delays', () => {
       trains: [scheduledTrain(scheduledAt + 30_000)],
       arrivals: [prediction('pred-1', scheduledAt + 60_000, 60, scheduledAt + 30_000)],
     })
-    const report = db.delayReport({ from: serviceDate, to: serviceDate, ...railFilter })
+    const params = { from: serviceDate, to: serviceDate, ...railFilter }
+    const report = db.delayReport(params)
+    assert.deepEqual(db.delayReport(params, true), {
+      summary: { observed: report.summary.observed, predicted: report.summary.predicted },
+      coverage: report.coverage,
+      warnings: report.warnings,
+    })
+    db.warmNextTrendDay(Date.parse(serviceDate + 'T17:00:00Z'))
+    assert.deepEqual(db.delayReport(params, true), {
+      summary: { observed: report.summary.observed, predicted: report.summary.predicted },
+      coverage: report.coverage,
+      warnings: report.warnings,
+    })
     assert.ok(report.coverage.departures > 0)
     assert.equal(report.coverage.withObserved, 1)
     assert.equal(report.coverage.withPredicted, 1)

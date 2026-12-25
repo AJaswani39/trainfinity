@@ -98,14 +98,21 @@ export function tripRecords(entities: transit_realtime.IFeedEntity[], at: number
 }
 
 export function websiteBusAlerts(html: string, now: number, catalog: BusCatalog): BusAlert[] {
-  return websiteAlertRows(html, 'bus').map(({ text, expiry, url }) => {
+  const notices = new Map<string, Map<string, BusAlert>>()
+  for (const { text, expiry, url } of websiteAlertRows(html, 'bus')) {
     const routeNumbers = new Set([...text.matchAll(/\b(?:routes?|rt\.?)\s*#?\s*(\d+[A-Z]?)(?:\b)/gi)]
       .map(match => match[1].toUpperCase()))
-    return { id: 'web/' + createHash('sha256').update(text).digest('hex').slice(0, 24),
+    const id = 'web/' + createHash('sha256').update(text).digest('hex').slice(0, 24)
+    const endsAt = (expiry && parseMartaEvent(expiry.replace(/^Expire at:\s*/i, ''), now)) || null
+    const variant = JSON.stringify([url, endsAt])
+    const group = notices.get(id) ?? new Map<string, BusAlert>()
+    group.set(variant, { id,
       routes: Object.entries(catalog.routes).filter(([, [number]]) => routeNumbers.has(number.toUpperCase())).map(([id]) => id),
-      stops: [], text, url, startsAt: null,
-      endsAt: (expiry && parseMartaEvent(expiry.replace(/^Expire at:\s*/i, ''), now)) || null }
-  })
+      stops: [], text, url, startsAt: null, endsAt })
+    notices.set(id, group)
+  }
+  return [...notices.values()].flatMap(group => [...group].map(([variant, alert]) =>
+    group.size === 1 ? alert : { ...alert, id: alert.id + '/' + createHash('sha256').update(variant).digest('hex').slice(0, 24) }))
 }
 
 export function websiteReroutes(html: string, catalog: BusCatalog): BusAlert[] {

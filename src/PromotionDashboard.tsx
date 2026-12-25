@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import type { PromotionReport } from '../shared/history.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
@@ -46,11 +46,10 @@ export default memo(function PromotionDashboard() {
   const [failed, setFailed] = useState(false)
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
-  const abort = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (disconnected) return
-    abort.current = new AbortController()
+    const abort = new AbortController()
     const query = new URLSearchParams({
       mode: applied.mode,
       line: applied.line,
@@ -59,37 +58,39 @@ export default memo(function PromotionDashboard() {
       destination: applied.destination,
       from: applied.from,
       to: applied.to,
+      latestServiceDay: '1',
     }).toString()
-    void promotionJson<PromotionReport>('?' + query, abort.current.signal).then(data => {
-      if (abort.current?.signal.aborted) return
+    void promotionJson<PromotionReport>('?' + query, abort.signal).then(data => {
+      if (abort.signal.aborted) return
       setReport(data); setFailed(false)
     }, () => {
-      if (abort.current?.signal.aborted) return
+      if (abort.signal.aborted) return
       setFailed(true)
     })
-    return () => abort.current?.abort()
+    return () => abort.abort()
   }, [applied, disconnected])
 
-  if (failed && !report) return <p>Promotion report unavailable.</p>
-  if (!report) return <p>Loading promotion report…</p>
+  const filters = <HistoryFilters
+    fields={filterFields}
+    initialFilters={initialFilters}
+    onApply={(next) => {
+      setApplied(next)
+      setReport(undefined)
+      setFailed(false)
+    }}
+    showReset={false}
+    className="promotion-filters"
+  />
+  if (!report) return <>{filters}<p role="status">{failed ? 'Promotion report unavailable.' : 'Loading promotion report…'}</p></>
 
-  const { summary, byRoute, byStation, byDirection, byDestination, byHour, byDayOfWeek, chainedSequences, retroactiveDeathGates, cascadingTransferFailures, deathGateReversals, records, warnings, metricSupport, observationCoverage } = report
+  const { summary, byRoute, byStation, byDirection, byDestination, byHour, byDayOfWeek, chainedSequences, retroactiveDeathGates, cascadingTransferFailures, deathGateReversals, records, warnings, metricSupport, observationCoverage, serviceRange } = report
 
   return (
     <section className="promotion-dashboard" aria-label="Promotionfinity Dashboard">
       <h2>Promotionfinity</h2>
+      {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}</p>}
 
-      <HistoryFilters
-        fields={filterFields}
-        initialFilters={initialFilters}
-        onApply={(next) => {
-          setApplied(next)
-          setReport(undefined)
-          setFailed(false)
-        }}
-        showReset={false}
-        className="promotion-filters"
-      />
+      {filters}
 
       <HistoryWarnings warnings={warnings} />
 

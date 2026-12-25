@@ -39,7 +39,7 @@ import { buildCancellationReport, type CancellationInput, type ScheduledInput, t
 import { buildPromotionReport } from './promotions.ts'
 import { buildPredictionReport, type PredictionInput, type VerifiedObservationInput } from './predictions.ts'
 import { buildReliabilityReport, buildTransferConnections, buildCascadingStrandEvents, buildHistoricalRescues, buildServiceWindowReductions, type ReliabilityReportInputs } from './reliability.ts'
-import { buildTrendReport, resolveTrendWindows, type DelayPatternObservation } from './trends.ts'
+import { buildTrendReport, resolveTrendWindows, type DelayPatternObservation, type TrendDelaySummary } from './trends.ts'
 import type { ReliabilityScope, TrendReport, TrendQuery } from '../../shared/history.ts'
 
 interface Context {
@@ -101,6 +101,24 @@ interface Settings {
   storageBudgetBytes?: number
 }
 
+interface DelayReportParams {
+  latestServiceDay?: boolean
+  from?: string | null
+  to?: string | null
+  line?: string | null
+  direction?: string | null
+  station?: string | null
+  mode?: 'rail' | 'bus' | null
+}
+
+type ReportDateScope = Pick<DelayScope, 'from' | 'to' | 'line' | 'direction' | 'station'>
+
+interface TrendDay {
+  expiresAt: number
+  scheduled: ScheduledInput[]
+  delays: DelayObservation[]
+}
+
 interface DelayObservation {
   departureId: number
   scheduledAt: number
@@ -135,15 +153,20 @@ export class HistoryDatabase {
   private snapshotDue = false
   private pendingSnapshotAt: number | undefined
   private storageCache: { at: number; report: StorageReport } | undefined
+  private trendDays = new Map<string, TrendDay>()
   private settings: Settings
   private lifecycle: AlertLifecycle
 
-  constructor(settings: Settings) {
+  constructor(settings: Settings, readOnly = false) {
     this.settings = settings
-    if (this.settings.path !== ':memory:') mkdirSync(dirname(this.settings.path), { recursive: true })
-    this.db = new DatabaseSync(this.settings.path)
-    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=2000; PRAGMA foreign_keys=ON; PRAGMA journal_size_limit=16777216')
-    migrate(this.db, this.settings.path)
+    if (!readOnly && this.settings.path !== ':memory:') mkdirSync(dirname(this.settings.path), { recursive: true })
+    this.db = new DatabaseSync(this.settings.path, { readOnly })
+    if (readOnly) {
+      this.db.exec('PRAGMA busy_timeout=2000')
+    } else {
+      this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=2000; PRAGMA foreign_keys=ON; PRAGMA journal_size_limit=16777216')
+      migrate(this.db, this.settings.path)
+    }
     this.lifecycle = new AlertLifecycle(this.db, settings.alertRenewalWindow ?? 30 * 60_000,
       settings.alertGapAfter ?? 250_000)
     const lastCleanup = Number(this.meta('last_cleanup_at') ?? 0)
@@ -158,6 +181,18 @@ export class HistoryDatabase {
       this.statements.set(sql, stmt)
     }
     return stmt
+  }
+
+  readSnapshot<T>(read: () => T): T {
+    this.db.exec('BEGIN')
+    try {
+      const result = read()
+      this.db.exec('COMMIT')
+      return result
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
   }
 
   private one<T>(sql: string, ...params: SQLInputValue[]) {
@@ -746,24 +781,7 @@ export class HistoryDatabase {
 
   private static readonly dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
-  delayReport(params: {
-    from?: string | null
-    to?: string | null
-    line?: string | null
-    direction?: string | null
-    station?: string | null
-    mode?: 'rail' | 'bus' | null
-  }): DelayReport {
-    const generatedAt = Date.now()
-    const mode = params.mode ?? 'rail'
-    const line = params.line ? String(params.line).toUpperCase() : null
-    const direction = params.direction ? String(params.direction).toUpperCase() : null
-    const station = params.station ?? null
-    const from = params.from ?? null
-    const to = params.to ?? null
-
-    const scope: DelayScope = { mode, line, direction, station, from, to }
-
+  private readDelayObservations({ from, to, line, direction, station }: ReportDateScope): DelayObservation[] {
     const conditions: string[] = ["s.kind = 'Scheduled'", 's.source <> ?']
     const values: SQLInputValue[] = ['Simulation']
     if (from !== null) { conditions.push('s.service_date >= ?'); values.push(from) }
@@ -813,6 +831,20 @@ export class HistoryDatabase {
       })
     }
 
+    return observations
+  }
+
+  delayReport(params: DelayReportParams): DelayReport
+  delayReport(params: DelayReportParams, summaryOnly: true): TrendDelaySummary
+  delayReport(params: DelayReportParams, summaryOnly = false): DelayReport | TrendDelaySummary {
+    const generatedAt = Date.now()
+    const mode = params.mode ?? 'rail'
+    const line = params.line ? String(params.line).toUpperCase() : null
+    const direction = params.direction ? String(params.direction).toUpperCase() : null
+    const station = params.station ?? null
+    const { from, to } = this.reportServiceDates(params)
+    const scope: DelayScope = { mode, line, direction, station, from, to }
+    const observations = (summaryOnly ? this.readTrendDays(scope, 'delays') : undefined) ?? this.readDelayObservations(scope)
     const serviceDates = [...new Set(observations.map(o => o.serviceDate))].sort()
     const serviceRange = {
       from: from !== null ? from : serviceDates[0] ?? null,
@@ -836,47 +868,6 @@ export class HistoryDatabase {
         early: sorted.filter(value => value < 0).length,
       }
     }
-
-    const groupStats = (keyOf: (o: DelayObservation) => string | null, sortNumeric = false): DelayGroup[] => {
-      const groups = new Map<string, { observed: number[]; predicted: number[] }>()
-      for (const o of observations) {
-        const label = keyOf(o)
-        if (label === null) continue
-        let group = groups.get(label)
-        if (!group) { group = { observed: [], predicted: [] }; groups.set(label, group) }
-        if (o.observedDelay !== null) group.observed.push(o.observedDelay)
-        if (o.predictedDelay !== null) group.predicted.push(o.predictedDelay)
-      }
-      return [...groups.entries()]
-        .map(([label, group]) => ({ label, observed: delayStats(group.observed), predicted: delayStats(group.predicted) }))
-        .sort((left, right) => sortNumeric ? Number(left.label.slice(0, 2)) - Number(right.label.slice(0, 2)) : left.label.localeCompare(right.label))
-    }
-
-    const byLine = groupStats(o => o.line)
-    const byDirection = groupStats(o => o.direction)
-    const byStation = groupStats(o => o.station)
-    const byHour = groupStats(o => String(atlantaHour(o.scheduledAt)).padStart(2, '0') + ':00', true)
-    const byDayOfWeek = groupStats(o => {
-      const index = new Date(o.serviceDate + 'T00:00:00Z').getUTCDay()
-      return String(index)
-    }).map(group => ({ label: HistoryDatabase.dayNames[Number(group.label)], observed: group.observed, predicted: group.predicted }))
-    .sort((left, right) => HistoryDatabase.dayNames.indexOf(left.label) - HistoryDatabase.dayNames.indexOf(right.label))
-
-    const byRun = new Map<number, DelayObservation>()
-    for (const o of observations) {
-      if (o.runId === null) continue
-      const current = byRun.get(o.runId)
-      if (current === undefined || o.scheduledAt > current.scheduledAt) byRun.set(o.runId, o)
-    }
-    const finalTrips = [...byRun.values()]
-    const finalTripObserved = delayStats(finalTrips.map(o => o.observedDelay).filter((value): value is number => value !== null))
-    const finalTripPredicted = delayStats(finalTrips.map(o => o.predictedDelay).filter((value): value is number => value !== null))
-
-    const delayDistribution = HistoryDatabase.distributionBuckets.map(bucket => ({
-      bucket: bucket.bucket,
-      observed: observations.filter(o => o.observedDelay !== null && o.observedDelay! >= bucket.lo && o.observedDelay! < bucket.hi).length,
-      predicted: observations.filter(o => o.predictedDelay !== null && o.predictedDelay! >= bucket.lo && o.predictedDelay! < bucket.hi).length,
-    }))
 
     const departures = observations.length
     const withObserved = observations.filter(o => o.observedDelay !== null).length
@@ -923,16 +914,58 @@ export class HistoryDatabase {
         message: 'No bus delay observations are available; bus schedule and position history has not been collected.' })
     }
 
+    const summary = {
+      observed: delayStats(observations.map(o => o.observedDelay).filter((value): value is number => value !== null)),
+      predicted: delayStats(observations.map(o => o.predictedDelay).filter((value): value is number => value !== null)),
+    }
+    if (summaryOnly) return { summary, coverage, warnings }
+
+    const groupStats = (keyOf: (o: DelayObservation) => string | null, sortNumeric = false): DelayGroup[] => {
+      const groups = new Map<string, { observed: number[]; predicted: number[] }>()
+      for (const o of observations) {
+        const label = keyOf(o)
+        if (label === null) continue
+        let group = groups.get(label)
+        if (!group) { group = { observed: [], predicted: [] }; groups.set(label, group) }
+        if (o.observedDelay !== null) group.observed.push(o.observedDelay)
+        if (o.predictedDelay !== null) group.predicted.push(o.predictedDelay)
+      }
+      return [...groups.entries()]
+        .map(([label, group]) => ({ label, observed: delayStats(group.observed), predicted: delayStats(group.predicted) }))
+        .sort((left, right) => sortNumeric ? Number(left.label.slice(0, 2)) - Number(right.label.slice(0, 2)) : left.label.localeCompare(right.label))
+    }
+
+    const byLine = groupStats(o => o.line)
+    const byDirection = groupStats(o => o.direction)
+    const byStation = groupStats(o => o.station)
+    const byHour = groupStats(o => String(atlantaHour(o.scheduledAt)).padStart(2, '0') + ':00', true)
+    const byDayOfWeek = groupStats(o => {
+      const index = new Date(o.serviceDate + 'T00:00:00Z').getUTCDay()
+      return String(index)
+    }).map(group => ({ label: HistoryDatabase.dayNames[Number(group.label)], observed: group.observed, predicted: group.predicted }))
+    .sort((left, right) => HistoryDatabase.dayNames.indexOf(left.label) - HistoryDatabase.dayNames.indexOf(right.label))
+
+    const byRun = new Map<number, DelayObservation>()
+    for (const o of observations) {
+      if (o.runId === null) continue
+      const current = byRun.get(o.runId)
+      if (current === undefined || o.scheduledAt > current.scheduledAt) byRun.set(o.runId, o)
+    }
+    const finalTrips = [...byRun.values()]
+    const finalTripObserved = delayStats(finalTrips.map(o => o.observedDelay).filter((value): value is number => value !== null))
+    const finalTripPredicted = delayStats(finalTrips.map(o => o.predictedDelay).filter((value): value is number => value !== null))
+
+    const delayDistribution = HistoryDatabase.distributionBuckets.map(bucket => ({
+      bucket: bucket.bucket,
+      observed: observations.filter(o => o.observedDelay !== null && o.observedDelay! >= bucket.lo && o.observedDelay! < bucket.hi).length,
+      predicted: observations.filter(o => o.predictedDelay !== null && o.predictedDelay! >= bucket.lo && o.predictedDelay! < bucket.hi).length,
+    }))
+
     return {
       generatedAt,
       serviceRange,
       scope,
-      summary: {
-        observed: delayStats(observations.map(o => o.observedDelay).filter((value): value is number => value !== null)),
-        predicted: delayStats(observations.map(o => o.predictedDelay).filter((value): value is number => value !== null)),
-        finalTripObserved,
-        finalTripPredicted,
-      },
+      summary: { ...summary, finalTripObserved, finalTripPredicted },
       byLine, byDirection, byStation, byHour, byDayOfWeek,
       delayDistribution,
       coverage,
@@ -941,6 +974,7 @@ export class HistoryDatabase {
   }
 
   cancellationReport(params: {
+    latestServiceDay?: boolean
     from?: string | null
     to?: string | null
     line?: string | null
@@ -954,8 +988,7 @@ export class HistoryDatabase {
     const line = params.line ? String(params.line).toUpperCase() : null
     const direction = params.direction ? String(params.direction).toUpperCase() : null
     const station = params.station ?? null
-    const from = params.from ?? null
-    const to = params.to ?? null
+    const { from, to } = this.reportServiceDates(params)
     const scope: CancellationScope = { mode, line, direction, station, from, to }
 
     const emptyBusReport = (): CancellationReport => ({
@@ -1089,6 +1122,7 @@ export class HistoryDatabase {
   }
 
   promotionReport(params: {
+    latestServiceDay?: boolean
     from?: string | null
     to?: string | null
     line?: string | null
@@ -1104,8 +1138,7 @@ export class HistoryDatabase {
     const direction = params.direction ? String(params.direction).toUpperCase() : null
     const station = params.station ?? null
     const destination = params.destination ?? null
-    const from = params.from ?? null
-    const to = params.to ?? null
+    const { from, to } = this.reportServiceDates(params)
     const scope: PromotionScope = { mode, line, direction, station, destination, from, to }
 
     const emptyBusReport = (): PromotionReport => ({
@@ -1324,8 +1357,8 @@ export class HistoryDatabase {
     const generatedAt = Date.now()
     const schemaVersion = Number(this.one<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
 
-    const period = this.one<{ first: number | null; last: number | null }>('SELECT MIN(at) AS first, MAX(at) AS last FROM events')!
-    const dateCount = Number(this.one<{ n: number }>('SELECT COUNT(DISTINCT service_date) AS n FROM events')?.n ?? 0)
+    const period = this.one<{ first: number | null; last: number | null }>(
+      'SELECT (SELECT MIN(at) FROM events) AS first, (SELECT MAX(at) FROM events) AS last')!
 
     const totals = this.one<CoverageTotals>(`SELECT
       (SELECT count(*) FROM events) AS events,
@@ -1335,16 +1368,30 @@ export class HistoryDatabase {
       (SELECT count(*) FROM train_runs) AS runs,
       (SELECT count(*) FROM service_alerts) AS alerts`)!
 
-    const atBlob = this.one<{ at: string | null }>('SELECT group_concat(at) AS at FROM events')
-    const eventAtValues = atBlob?.at ? atBlob.at.split(',').map(Number).filter(value => Number.isFinite(value)) : []
+    // Atlanta's modern daylight saving transitions fall on UTC hour boundaries.
+    // Group by the UTC instant so the two occurrences of a repeated local hour are both counted.
+    const eventHourBuckets = this.all<{ at: number; events: number }>(`
+      SELECT hour_start AS at, count(*) AS events
+      FROM (SELECT at - ((at % 3600000 + 3600000) % 3600000) AS hour_start FROM events)
+      GROUP BY hour_start
+    `)
 
-    const dateStats = mergeDateStats(this.all<{ serviceDate: string; events: number; firstObserved: number; lastObserved: number }>(
-      'SELECT service_date AS serviceDate, count(*) AS events, MIN(at) AS firstObserved, MAX(at) AS lastObserved FROM events GROUP BY service_date'))
-    const predictionsByDate = mergeDateCount(this.all<{ serviceDate: string; n: number }>(`SELECT service_date AS serviceDate, count(*) AS n FROM events
-      WHERE kind IN ('Prediction received','Prediction updated','Prediction expired','Prediction withdrawn','Delay increased','Delay decreased')
-      GROUP BY service_date`))
-    const cancellationsByDate = mergeDateCount(this.all<{ serviceDate: string; n: number }>(
-      "SELECT service_date AS serviceDate, count(*) AS n FROM events WHERE kind='Confirmed cancellation' GROUP BY service_date"))
+    const eventDays = this.all<{
+      serviceDate: string; events: number; firstObserved: number; lastObserved: number
+      predictions: number; cancellations: number
+    }>(`
+      SELECT service_date AS serviceDate, count(*) AS events, MIN(at) AS firstObserved, MAX(at) AS lastObserved,
+        count(*) FILTER (WHERE kind IN ('Prediction received','Prediction updated','Prediction expired',
+          'Prediction withdrawn','Delay increased','Delay decreased')) AS predictions,
+        count(*) FILTER (WHERE kind = 'Confirmed cancellation') AS cancellations
+      FROM events GROUP BY service_date
+    `)
+    const dateCount = eventDays.length
+    const dateStats = mergeDateStats(eventDays)
+    const predictionsByDate = mergeDateCount(eventDays.filter(row => row.predictions > 0)
+      .map(row => ({ serviceDate: row.serviceDate, n: row.predictions })))
+    const cancellationsByDate = mergeDateCount(eventDays.filter(row => row.cancellations > 0)
+      .map(row => ({ serviceDate: row.serviceDate, n: row.cancellations })))
     const cancellationRecords = this.all<{ id: number; at: number; station: string | null; line: string; direction: string; destination: string; serviceDate: string }>(
       "SELECT id, at, station, line, direction, destination, service_date AS serviceDate FROM events WHERE kind='Confirmed cancellation' ORDER BY at DESC LIMIT 50")
 
@@ -1396,7 +1443,7 @@ export class HistoryDatabase {
 
     const integrity = { status: this.meta('last_integrity_status') ?? null, fkViolations: this.metaNumber('last_fk_violations') }
 
-    const simulatedRecords = Number(this.one<{ n: number }>("SELECT count(*) AS n FROM events WHERE source='Simulation'")?.n ?? 0)
+    const simulatedRecords = byKind.reduce((count, row) => count + (row.source === 'Simulation' ? row.records : 0), 0)
 
     let calendarStart: string | null = null
     let calendarEnd: string | null = null
@@ -1431,7 +1478,7 @@ export class HistoryDatabase {
       observationPeriod: { first: period.first, last: period.last },
       dateCount,
       totals,
-      eventAtValues,
+      eventHourBuckets,
       dateStats: dateStats.map(row => ({ serviceDate: row.serviceDate, events: row.events, firstObserved: row.firstObserved, lastObserved: row.lastObserved })),
       predictionsByDate: predictionsByDate.map(row => ({ serviceDate: row.serviceDate, n: row.n })),
       cancellationsByDate: cancellationsByDate.map(row => ({ serviceDate: row.serviceDate, n: row.n })),
@@ -1449,32 +1496,74 @@ export class HistoryDatabase {
     return buildCoverageReport(inputs)
   }
 
-  trendReport(params: TrendQuery): TrendReport {
+  private readTrendSchedule({ from, to, line, direction, station }: ReportDateScope): ScheduledInput[] {
+    const scheduledConditions = ["s.kind = 'Scheduled'", "s.source <> ?", "s.service_date >= ?", "s.service_date <= ?"]
+    const scheduledValues: SQLInputValue[] = ['Simulation', from, to]
+    if (line !== null) { scheduledConditions.push('s.line = ?'); scheduledValues.push(line) }
+    if (direction !== null) { scheduledConditions.push('s.direction = ?'); scheduledValues.push(direction) }
+    if (station !== null) { scheduledConditions.push('s.station = ?'); scheduledValues.push(station) }
+
+    return this.all<ScheduledInput>(`
+      SELECT s.id, s.target_at AS targetAt, s.service_date AS serviceDate, s.station, s.line, s.direction,
+        s.destination, d.run_id AS runId
+      FROM events s LEFT JOIN departures d ON d.id = s.departure_id
+      WHERE ${scheduledConditions.join(' AND ')} ORDER BY s.service_date, s.target_at, s.id
+    `, ...scheduledValues)
+  }
+
+  private readTrendDays<Key extends 'scheduled' | 'delays'>(scope: ReportDateScope, key: Key): TrendDay[Key][number][] | undefined {
+    if (!scope.from || !scope.to || this.trendDays.size === 0) return undefined
+    const now = Date.now()
+    const rows: TrendDay[Key][number][] = []
+    for (let day = Date.parse(scope.from); day <= Date.parse(scope.to); day += dayMs) {
+      const cached = this.trendDays.get(new Date(day).toISOString().slice(0, 10))
+      if (!cached || cached.expiresAt <= now) return undefined
+      for (const row of cached[key]) {
+        if (scope.line !== null && scope.line !== row.line) continue
+        if (scope.direction !== null && scope.direction !== row.direction) continue
+        if (scope.station !== null && scope.station !== row.station) continue
+        rows.push(row)
+      }
+    }
+    return rows
+  }
+
+  warmNextTrendDay(now = Date.now()): void {
+    const today = historyServiceDate(now)
+    const warmDays = Math.min(28, this.settings.retentionDays)
+    const earliest = new Date(Date.parse(today) - (warmDays - 1) * dayMs).toISOString().slice(0, 10)
+    for (const date of this.trendDays.keys()) {
+      if (date < earliest || date > today) this.trendDays.delete(date)
+    }
+    for (let instant = Date.parse(today); instant >= Date.parse(earliest); instant -= dayMs) {
+      const date = new Date(instant).toISOString().slice(0, 10)
+      const cached = this.trendDays.get(date)
+      if (cached && cached.expiresAt > now) continue
+      const scope = { from: date, to: date, line: null, direction: null, station: null }
+      const facts = this.readSnapshot(() => ({
+        scheduled: this.readTrendSchedule(scope),
+        delays: this.readDelayObservations(scope),
+      }))
+      this.trendDays.set(date, { ...facts, expiresAt: Date.now() + (date === today ? 60_000 : 600_000) })
+      return
+    }
+  }
+
+  trendReport(params: TrendQuery, loadCoverage = () => this.coverageReport()): TrendReport {
     const generatedAt = Date.now()
     const schemaVersion = Number(this.one<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
     const mode = params.mode ?? 'rail'
     const line = params.line ? String(params.line).toUpperCase() : null
     const direction = params.direction ? String(params.direction).toUpperCase() : null
     const station = params.station ?? null
-    const newest = this.newestServiceDateForTrends()
+    const newest = this.newestScheduledServiceDate()
     const { currentWindow, previousWindow, anchor } = resolveTrendWindows(params, newest)
     const unionFrom = previousWindow.from
     const unionTo = currentWindow.to
     const atStart = Date.parse(`${unionFrom}T00:00:00Z`) - 2 * dayMs
     const atEnd = Date.parse(`${unionTo}T00:00:00Z`) + 3 * dayMs
-
-    const scheduledConditions = ["s.kind = 'Scheduled'", "s.source <> ?", "s.service_date >= ?", "s.service_date <= ?"]
-    const scheduledValues: SQLInputValue[] = ['Simulation', unionFrom, unionTo]
-    if (line !== null) { scheduledConditions.push('s.line = ?'); scheduledValues.push(line) }
-    if (direction !== null) { scheduledConditions.push('s.direction = ?'); scheduledValues.push(direction) }
-    if (station !== null) { scheduledConditions.push('s.station = ?'); scheduledValues.push(station) }
-
-    const scheduled = this.all<ScheduledInput>(`
-      SELECT s.id, s.target_at AS targetAt, s.service_date AS serviceDate, s.station, s.line, s.direction,
-        s.destination, d.run_id AS runId
-      FROM events s LEFT JOIN departures d ON d.id = s.departure_id
-      WHERE ${scheduledConditions.join(' AND ')} ORDER BY s.service_date, s.target_at, s.id
-    `, ...scheduledValues)
+    const scheduledScope = { from: unionFrom, to: unionTo, line, direction, station }
+    const scheduled = this.readTrendDays(scheduledScope, 'scheduled') ?? this.readTrendSchedule(scheduledScope)
 
     const cancellationConditions = ["e.kind = 'Confirmed cancellation'", "e.source <> ?", "e.at >= ?", "e.at <= ?"]
     const cancellationValues: SQLInputValue[] = ['Simulation', atStart, atEnd]
@@ -1492,7 +1581,7 @@ export class HistoryDatabase {
     if (line !== null) { reinstatementConditions.push('e.line = ?'); reinstatementValues.push(line) }
     if (direction !== null) { reinstatementConditions.push('e.direction = ?'); reinstatementValues.push(direction) }
     if (station !== null) { reinstatementConditions.push('e.station = ?'); reinstatementValues.push(station) }
-    const reinstatementRows = this.all<ReinstatementInput & {
+    const reinstatementRows = cancellations.length === 0 ? [] : this.all<ReinstatementInput & {
       serviceDate: string; station: string | null; line: string; direction: string; destination: string | null; targetAt: number
     }>(`
       SELECT e.id, e.at, e.kind, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination,
@@ -1570,9 +1659,9 @@ export class HistoryDatabase {
     const openFeedGaps = Number(this.one<{ n: number }>(
       `SELECT count(*) AS n FROM gaps WHERE scope='feed' AND end IS NULL`,
     )?.n ?? 0)
-    const coverage = this.coverageReport()
-    const currentDelay = this.delayReport({ from: currentWindow.from, to: currentWindow.to, line, direction, station, mode })
-    const previousDelay = this.delayReport({ from: previousWindow.from, to: previousWindow.to, line, direction, station, mode })
+    const coverage = loadCoverage()
+    const currentDelay = this.delayReport({ from: currentWindow.from, to: currentWindow.to, line, direction, station, mode }, true)
+    const previousDelay = this.delayReport({ from: previousWindow.from, to: previousWindow.to, line, direction, station, mode }, true)
 
     return buildTrendReport({
       generatedAt,
@@ -1594,14 +1683,20 @@ export class HistoryDatabase {
     })
   }
 
-  private newestServiceDateForTrends(): string {
+  private newestScheduledServiceDate(): string {
     const row = this.one<{ serviceDate: string }>(
       `SELECT service_date AS serviceDate FROM events WHERE kind = 'Scheduled' ORDER BY service_date DESC LIMIT 1`,
     )
     return row ? normalizeServiceDate(row.serviceDate) : historyServiceDate(Date.now())
   }
 
+  private reportServiceDates(params: { from?: string | null; to?: string | null; latestServiceDay?: boolean }) {
+    const latest = params.latestServiceDay && !params.from && !params.to ? this.newestScheduledServiceDate() : null
+    return { from: params.from ?? latest, to: params.to ?? latest }
+  }
+
   predictionReport(params: {
+    latestServiceDay?: boolean
     from?: string | null
     to?: string | null
     line?: string | null
@@ -1616,8 +1711,7 @@ export class HistoryDatabase {
     const line = params.line ? String(params.line).toUpperCase() : null
     const direction = params.direction ? String(params.direction).toUpperCase() : null
     const station = params.station ?? null
-    const from = params.from ?? null
-    const to = params.to ?? null
+    const { from, to } = this.reportServiceDates(params)
     const finalTripsOnly = params.finalTripsOnly ?? false
     const scope: PredictionScope = { mode, line, direction, station, from, to, finalTripsOnly }
 
@@ -1830,6 +1924,7 @@ export class HistoryDatabase {
   }
 
   reliabilityReport(params: {
+    latestServiceDay?: boolean
     from?: string | null
     to?: string | null
     line?: string | null
@@ -1861,8 +1956,7 @@ export class HistoryDatabase {
     const dayOfWeek = params.dayOfWeek ?? null
     const finalConnectionsOnly = params.finalConnectionsOnly ?? false
     const evidenceQuality = params.evidenceQuality ?? 'all'
-    const from = params.from ?? null
-    const to = params.to ?? null
+    const { from, to } = this.reportServiceDates(params)
     const scope: ReliabilityScope = { mode, line, direction, station, destination, from, to, transferStation, incomingRoute, connectingRoute, transferMode, timeOfDay, dayOfWeek, finalConnectionsOnly, evidenceQuality }
 
     const emptyBusReport = (): import('../../shared/history.ts').ReliabilityReport => ({

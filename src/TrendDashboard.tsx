@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, Clock, Minus } from 'lucide-react'
 import type {
   RecurringPattern, TrendReport,
@@ -594,7 +594,6 @@ export default function TrendDashboard() {
   const [report, setReport] = useState<TrendReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const abort = useRef<AbortController | null>(null)
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
 
@@ -608,7 +607,7 @@ export default function TrendDashboard() {
 
   useEffect(() => {
     if (disconnected) return
-    abort.current = new AbortController()
+    const abort = new AbortController()
     const params = new URLSearchParams({
       mode: applied.mode,
       window: applied.window,
@@ -624,19 +623,19 @@ export default function TrendDashboard() {
       setLoading(true)
       setError(null)
     })
-    void trendJson<TrendReport>('?' + params.toString(), abort.current.signal).then(
+    void trendJson<TrendReport>('?' + params.toString(), abort.signal).then(
       data => {
-        if (abort.current?.signal.aborted) return
+        if (abort.signal.aborted) return
         setReport(data)
         setLoading(false)
       },
       () => {
-        if (abort.current?.signal.aborted) return
-        setError('Trend report is unavailable. Check the connection and try again.')
+        if (abort.signal.aborted) return
+        setError('Trend report could not be loaded. Try again or choose a shorter date range.')
         setLoading(false)
       },
     )
-    return () => abort.current?.abort()
+    return () => abort.abort()
   }, [applied, disconnected])
 
   const state = resolveTrendState({

@@ -377,14 +377,23 @@ function analyzeFinalTripPredictions(
   scheduled: ScheduledInput[],
   cancellations: CancellationInput[]
 ): FinalTripPredictionStats {
+  const tripKey = (trip: Pick<PredictionInput, 'line' | 'direction' | 'destination' | 'serviceDate' | 'station' | 'targetAt'>) =>
+    JSON.stringify([trip.line, trip.direction, trip.destination, trip.serviceDate, trip.station, trip.targetAt])
+  const latestPredictionByTrip = new Map<string, number>()
   // Group all scheduled trips by line/direction/destination/station/serviceDate
   const tripsByGroup = new Map<string, ScheduledInput[]>()
   for (const s of scheduled) {
     if (!s.station) continue
+    latestPredictionByTrip.set(tripKey(s), -Infinity)
     const key = s.line + '|' + s.direction + '|' + s.destination + '|' + s.serviceDate + '|' + s.station
     const arr = tripsByGroup.get(key)
     if (arr) arr.push(s)
     else tripsByGroup.set(key, [s])
+  }
+  for (const prediction of predictions) {
+    const key = tripKey(prediction)
+    const latest = latestPredictionByTrip.get(key)
+    if (latest !== undefined && prediction.at > latest) latestPredictionByTrip.set(key, prediction.at)
   }
 
   // Build cancellation lookup using consistent key format: serviceDate|station|line|direction|targetAt
@@ -413,15 +422,8 @@ function analyzeFinalTripPredictions(
     const isFinalTripCancelled = cancelledKeys.has(finalTripKey)
 
     // Check predictions for the final trip
-    const finalTripPreds = predictions.filter(p =>
-      p.line === finalTrip.line &&
-      p.direction === finalTrip.direction &&
-      p.destination === finalTrip.destination &&
-      p.serviceDate === finalTrip.serviceDate &&
-      p.station === finalTrip.station &&
-      p.targetAt === finalTrip.targetAt
-    )
-    if (finalTripPreds.length > 0) {
+    const latestFinalPrediction = latestPredictionByTrip.get(tripKey(finalTrip)) ?? -Infinity
+    if (latestFinalPrediction !== -Infinity) {
       finalViableJourneyPredictions++
     }
 
@@ -433,15 +435,7 @@ function analyzeFinalTripPredictions(
         if (!cancelledKeys.has(candidateKey)) {
           promotedUltimateDepartures++
           // Check predictions for the promoted trip
-          const promotedPreds = predictions.filter(p =>
-            p.line === candidate.line &&
-            p.direction === candidate.direction &&
-            p.destination === candidate.destination &&
-            p.serviceDate === candidate.serviceDate &&
-            p.station === candidate.station &&
-            p.targetAt === candidate.targetAt
-          )
-          if (promotedPreds.length > 0) {
+          if ((latestPredictionByTrip.get(tripKey(candidate)) ?? -Infinity) !== -Infinity) {
             finalViableJourneyPredictions++
           }
           break
@@ -450,11 +444,8 @@ function analyzeFinalTripPredictions(
 
       // Check for predictions persisting after cancellation
       const finalTripCancellation = cancellations.find(c => groupKey(normalizeServiceDate(c.serviceDate), c.station!, c.line, c.direction, c.targetAt!) === finalTripKey)
-      if (finalTripCancellation) {
-        const postCancellationPreds = finalTripPreds.filter(p => p.at > finalTripCancellation.at)
-        if (postCancellationPreds.length > 0) {
-          predictionsPersistingForCancelledUltimateTrips++
-        }
+      if (finalTripCancellation && latestFinalPrediction > finalTripCancellation.at) {
+        predictionsPersistingForCancelledUltimateTrips++
       }
     }
   }

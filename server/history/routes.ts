@@ -147,7 +147,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     const mode = request.query.mode === 'bus' ? 'bus' : 'rail'
     try {
       response.set('Cache-Control', 'no-store').json(await history.request<DelayReport>({
-        kind: 'delay', from, to, line, direction, station, mode,
+        kind: 'delay', from, to, line, direction, station, mode, latestServiceDay: request.query.latestServiceDay === '1',
       }))
     } catch (error) { console.error(error)
       response.status(503).json({ message: 'Delay report is unavailable.' })
@@ -172,7 +172,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     const mode = request.query.mode === 'bus' ? 'bus' : 'rail'
     try {
       response.set('Cache-Control', 'no-store').json(await history.request<CancellationReport>({
-        kind: 'cancellations', from, to, line, direction, station, mode,
+        kind: 'cancellations', from, to, line, direction, station, mode, latestServiceDay: request.query.latestServiceDay === '1',
       }))
     } catch (error) { console.error(error)
       response.status(503).json({ message: 'Cancellation report is unavailable.' })
@@ -198,7 +198,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     const mode = request.query.mode === 'bus' ? 'bus' : 'rail'
     try {
       response.set('Cache-Control', 'no-store').json(await history.request<PromotionReport>({
-        kind: 'promotions', from, to, line, direction, station, destination, mode,
+        kind: 'promotions', from, to, line, direction, station, destination, mode, latestServiceDay: request.query.latestServiceDay === '1',
       }))
     } catch (error) { console.error(error)
       response.status(503).json({ message: 'Promotion report is unavailable.' })
@@ -224,7 +224,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     const finalTripsOnly = request.query.finalTripsOnly === 'true'
     try {
       response.set('Cache-Control', 'no-store').json(await history.request<PredictionReport>({
-        kind: 'predictions', from, to, line, direction, station, mode, finalTripsOnly,
+        kind: 'predictions', from, to, line, direction, station, mode, finalTripsOnly, latestServiceDay: request.query.latestServiceDay === '1',
       }))
     } catch (error) { console.error(error)
       response.status(503).json({ message: 'Prediction report is unavailable.' })
@@ -265,6 +265,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     try {
       response.set('Cache-Control', 'no-store').json(await history.request<ReliabilityReport>({
         kind: 'reliability', from, to, line, direction, station, destination, transferStation, incomingRoute, connectingRoute, transferMode, timeOfDay, dayOfWeek, finalConnectionsOnly, evidenceQuality, mode,
+        latestServiceDay: request.query.latestServiceDay === '1',
       }))
     } catch (error) { console.error(error)
       response.status(503).json({ message: 'Reliability report is unavailable.' })

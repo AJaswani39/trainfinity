@@ -101,6 +101,7 @@ const migrations = [
       database_bytes INTEGER NOT NULL, wal_bytes INTEGER NOT NULL, records INTEGER NOT NULL) STRICT;
     CREATE INDEX storage_snapshots_at ON storage_snapshots(at);
     CREATE INDEX events_alert_data ON events(id) WHERE alert_data IS NOT NULL;`,
+  `CREATE INDEX events_scheduled_date_target ON events(service_date, target_at) WHERE kind = 'Scheduled';`,
 ]
 
 export function migrate(db: DatabaseSync, backupPath?: string) {
