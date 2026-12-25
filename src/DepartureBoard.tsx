@@ -1,6 +1,5 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react'
 import { Crosshair, X } from 'lucide-react'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import { directionNames, stationKey } from '../shared/stationNames.ts'
 import { isBoolean, isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import type { RailSnapshot } from '../shared/rail.ts'
@@ -14,14 +13,8 @@ import { lineColors, railLines } from './railNetwork.ts'
 import type { RailStation } from './railNetwork.ts'
 import { useSimulationClock } from './simulation.ts'
 import { useNowTick } from './useNow.ts'
+import { atlantaTime, atlantaDateSeconds } from './format.ts'
 
-const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-})
-const timestamp = new Intl.DateTimeFormat('en-US', {
-  timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-  second: '2-digit', timeZoneName: 'short',
-})
 const predictionFreshnessMs = 120_000
 const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
 
@@ -31,7 +24,7 @@ function countdown(ms: number) {
 }
 
 function BoardTime({ label, time }: { label: string; time: number }) {
-  return <span>{label} <time dateTime={new Date(time).toISOString()}>{clock.format(time)}</time></span>
+  return <span>{label} <time dateTime={new Date(time).toISOString()}>{atlantaTime.format(time)}</time></span>
 }
 
 interface BoardProps {
@@ -161,7 +154,7 @@ export default memo(function DepartureBoard({ station, snapshot, failed, alerts,
         ))}
       </div>
       <dl><dt>Last successful data refresh</dt><dd>{snapshot
-        ? <time dateTime={snapshot.lastSuccessfulRefresh}>{timestamp.format(new Date(snapshot.lastSuccessfulRefresh))}</time>
+        ? <time dateTime={snapshot.lastSuccessfulRefresh}>{atlantaDateSeconds.format(new Date(snapshot.lastSuccessfulRefresh))}</time>
         : 'Awaiting live data'}</dd></dl>
       </div>
     </section>

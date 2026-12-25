@@ -2,12 +2,12 @@
 // Orchestrates existing Trainfinity intelligence services without replacing them.
 
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import scheduleUrl from './data/martaSchedule.json?url'
 import tripsUrl from './data/martaAlertIndex.json?url'
 import type { RailSchedule } from './departures.ts'
 import type { RailTripIndex } from '../shared/railTrips.ts'
 import { materializeJourneys, journeyEvidence, minuteMs, operatingDay } from './journeyTimetable.ts'
+import { time } from './format.ts'
 import { railStations } from './railNetwork.ts'
 import { evaluateReturnJourney, RETURN_JOURNEY_TYPES, type ReturnJourneyRequest, type ReturnJourneyType,
   type ReturnJourneyEvaluation, validateReturnJourneyRequest } from './returnJourney.ts'
@@ -22,9 +22,6 @@ import { getSimulationNow } from './simulation.ts'
 const stations = new Map(railStations.map(station => [station.id, station.name]))
 const stationName = (id: string) => stations.get(id) ?? id
 const stationOptions = [...railStations].sort((a, b) => a.name.localeCompare(b.name))
-const time = new Intl.DateTimeFormat('en-US', {
-  timeZone: atlantaZone, weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-})
 type StaticData = [RailSchedule, RailTripIndex]
 let dataRequest: Promise<StaticData> | undefined
 

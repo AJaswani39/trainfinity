@@ -1,10 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { CircleMarker, Polyline, useMap } from 'react-leaflet'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import type { TrainPath } from '../shared/history.ts'
 import type { Coordinate } from './railNetwork.ts'
 import { fetchJson } from './transitApi.ts'
+import { atlantaDate } from './format.ts'
 
 export type TrainPathRequest = { trainId: string } | { runId: number }
 
@@ -24,9 +24,6 @@ async function loadPath(request: TrainPathRequest, signal?: AbortSignal, before?
     && Number.isFinite(point.at) && Math.abs(point.at) <= 8.64e15) }
 }
 
-const atlantaClock = new Intl.DateTimeFormat('en-US', {
-  timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-})
 const pane = 'historical-train-path'
 const pathStyle = { className: 'historical-path-line', color: '#f6f8fc', weight: 4, dashArray: '6 7' }
 const isolatedStyle = { color: '#f6f8fc', fillOpacity: 1 }
@@ -105,7 +102,7 @@ export default memo(function TrainPathLayer({ request, onClose }: { request: Tra
           {failed ? <p>Path unavailable.</p> : path === undefined ? <p>Loading path…</p>
             : !path?.points.length ? <p>No reported coordinates for this run yet.</p>
               : <p>{path.points.length} recorded points · {path.run.serviceDate}<br />
-                {atlantaClock.format(path.points[0].at)} – {atlantaClock.format(path.points[path.points.length - 1].at)}</p>}
+                {atlantaDate.format(path.points[0].at)} – {atlantaDate.format(path.points[path.points.length - 1].at)}</p>}
           {path?.next && <button type="button" className="board-button" onClick={earlier} disabled={loadingMore}>Earlier positions</button>}
         </section>
       </div>

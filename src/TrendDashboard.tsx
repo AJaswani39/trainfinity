@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, Clock, Minus } from 'lucide-react'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import type {
   DataQualityWarning, RecurringPattern, TrendMetric, TrendReport,
@@ -12,13 +11,10 @@ import {
   classificationHint, classificationLabel, formatChange, formatTrendValue,
   insufficientReasons, resolveTrendState,
 } from './trendState.ts'
-
-const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-})
+import { atlantaDate } from './format.ts'
 
 function Time({ at }: { at: number }) {
-  return <time dateTime={new Date(at).toISOString()}>{clock.format(at)}</time>
+  return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
 }
 
 function number(value: number | null) {

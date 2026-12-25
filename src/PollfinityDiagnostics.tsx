@@ -2,10 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { getPollDiagnosticsSnapshot, refreshPollDiagnostics, subscribePollDiagnostics } from './pollfinity.ts'
 import { getRenderDiagnostics, refreshRenderDiagnostics, subscribeRenderDiagnostics } from './renderDiagnostics.ts'
 import { getMapDiagnosticsSnapshot, subscribeMapDiagnostics } from './mapDiagnostics.ts'
-
-const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
-})
+import { atlantaClock } from './format.ts'
 
 export default function PollfinityDiagnostics() {
   const diagnostics = useSyncExternalStore(subscribePollDiagnostics, getPollDiagnosticsSnapshot)
@@ -26,7 +23,7 @@ export default function PollfinityDiagnostics() {
         <dt>Failed requests</dt><dd>{diagnostics.failedRequests}</dd>
         <dt>API failed requests</dt><dd>{diagnostics.apiFailedRequests}</dd>
         <dt>Last successful refresh</dt><dd>{diagnostics.lastSuccessfulRefresh
-          ? <time dateTime={new Date(diagnostics.lastSuccessfulRefresh).toISOString()}>{clock.format(diagnostics.lastSuccessfulRefresh)}</time>
+          ? <time dateTime={new Date(diagnostics.lastSuccessfulRefresh).toISOString()}>{atlantaClock.format(diagnostics.lastSuccessfulRefresh)}</time>
           : 'None yet'}</dd>
         <dt>Average response latency</dt><dd>{diagnostics.averageLatencyMs === null ? '—' : diagnostics.averageLatencyMs + ' ms'}</dd>
         <dt>Average API latency</dt><dd>{diagnostics.apiAverageLatencyMs === null ? '—' : diagnostics.apiAverageLatencyMs + ' ms'}</dd>

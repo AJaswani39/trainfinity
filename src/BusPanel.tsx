@@ -1,15 +1,14 @@
 import type { BusBoard, BusCatalog, BusGeometry, BusSnapshot } from '../shared/bus.ts'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import { useBusResource } from './useBus.ts'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import { classifyDeparture, reachabilityClassNames } from './walking.ts'
 import type { BoardingWalkEstimate } from './walking.ts'
 import { memo, useMemo } from 'react'
 import { useSimulationClock } from './simulation.ts'
+import { atlantaTime } from './format.ts'
 import { useNowTick } from './useNow.ts'
 import { useDisruptions } from './store.ts'
 
-const time = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 const routesCollator = new Intl.Collator('en', { numeric: true })
 
 export function StopBoard({ id, catalog, close, walk }: { id: string; catalog: BusCatalog; close: () => void; walk?: BoardingWalkEstimate }) {
@@ -27,14 +26,14 @@ export function StopBoard({ id, catalog, close, walk }: { id: string; catalog: B
   const departures = board?.data?.departures.filter(row => row.expected >= now) ?? []
   return <section aria-label="Bus departures" className="bus-board">
     <div className="bus-board-heading"><h3>{stop[0]}</h3><button type="button" onClick={close}>Close board</button></div>
-    {walk && <p role="status">Est. walk ~{Math.ceil(walk.durationMs / 60_000)} min · arrive ~{time.format(now + walk.durationMs)}
+    {walk && <p role="status">Est. walk ~{Math.ceil(walk.durationMs / 60_000)} min · arrive ~{atlantaTime.format(now + walk.durationMs)}
       {' '}· incl. {walk.bufferMinutes} min boarding buffer. Estimate only — not a guarantee of reaching a departure.</p>}
     {board?.failed ? <p role="status">Refresh failed. {board.data && 'Showing the last board.'}</p>
       : !board && <p role="status">Loading bus departures…</p>}
     {board?.data && <>
       <p>{board.failed ? 'The board may contain stale predictions and previously reported disruptions.'
         : board.data.predictions.fresh
-          ? 'Trip-update feed refreshed at ' + (board.data.predictions.at ? time.format(board.data.predictions.at) : 'an unknown time') + '.'
+          ? 'Trip-update feed refreshed at ' + (board.data.predictions.at ? atlantaTime.format(board.data.predictions.at) : 'an unknown time') + '.'
           : 'Live predictions unavailable. Published times are shown where available.'}</p>
       {!board.data.covered && <p>Published schedules do not cover this service day.</p>}
       {board.data.covered && !departures.length && <p>No departures listed in the next two hours.</p>}
@@ -48,10 +47,10 @@ export function StopBoard({ id, catalog, close, walk }: { id: string; catalog: B
         <strong>{row.status ? <s>{row.route} · {row.destination || 'Destination unavailable'}</s>
           : row.route + ' · ' + (row.destination || 'Destination unavailable')}</strong>
         <span>{row.status ? (row.status === 'canceled' ? 'CANCELLED' : 'SKIPPED STOP') + (board.failed ? ' · Unverified' : '')
-          : time.format(row.expected) + ' · ' + (row.basis === 'prediction' ? (board.failed ? 'Stale prediction' : 'Predicted')
+          : atlantaTime.format(row.expected) + ' · ' + (row.basis === 'prediction' ? (board.failed ? 'Stale prediction' : 'Predicted')
             : row.basis === 'delay estimate' ? (board.failed ? 'Stale delay estimate' : 'Delay estimate') : 'Scheduled')
             + (board.failed && row.basis !== 'scheduled' ? '' : ' · ' + Math.ceil((row.expected - now) / 60_000) + ' min')}</span>
-        {(row.status || row.basis !== 'scheduled') && <span>Published {time.format(row.scheduled)}</span>}
+        {(row.status || row.basis !== 'scheduled') && <span>Published {atlantaTime.format(row.scheduled)}</span>}
         {reachability && <span className={reachabilityClassNames[reachability]}>{reachability}</span>}
         </li>
       })}</ul>
@@ -81,7 +80,7 @@ export default memo(function BusPanel({ catalog, snapshot, route, setRoute, geom
     <div className="bus-panel-controls">
     {live && <p role="status">
       {snapshot?.positions.at ? <>{snapshot.positions.fresh && !failed ? 'Vehicle feed current' : 'Vehicle feed stale'} · {mapBuses} reported
-        <br />Last feed update {time.format(snapshot.positions.at)}</>
+        <br />Last feed update {atlantaTime.format(snapshot.positions.at)}</>
         : failed || snapshot ? 'Vehicle positions unavailable.' : 'Loading bus positions…'}
     </p>}
     {catalogFailed && <p>Bus routes and stops unavailable. <button type="button" onClick={retryCatalog}>Retry</button></p>}

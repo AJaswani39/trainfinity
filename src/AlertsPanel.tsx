@@ -1,15 +1,12 @@
 import { memo, useMemo } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import { alertSources, alertStatus } from '../shared/alerts.ts'
 import type { AlertCategory, AlertSnapshot, RailAlert } from '../shared/alerts.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import { railStations } from './railNetwork.ts'
 import { useDisplayPreference } from './useDisplayPreferences.ts'
+import { atlantaDate } from './format.ts'
 
-const format = new Intl.DateTimeFormat('en-US', {
-  timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-})
 const stationNames = new Map(railStations.map(station => [stationKey(station.name), station.name]))
 const categories: Record<AlertCategory, string> = {
   cancellation: 'Cancellations', delay: 'Delays', 'skipped stop': 'Skipped stops', 'station closure': 'Station closures',
@@ -19,7 +16,7 @@ const severityLabels = { severe: 'Severe', warning: 'Warning', info: 'Informatio
 const severityRank = { severe: 0, warning: 1, info: 2 }
 
 function DateText({ value }: { value: number }) {
-  return <time dateTime={new Date(value).toISOString()}>{format.format(value)}</time>
+  return <time dateTime={new Date(value).toISOString()}>{atlantaDate.format(value)}</time>
 }
 
 export function AlertDetails({ alert, fresh = true }: { alert: RailAlert; fresh?: boolean }) {

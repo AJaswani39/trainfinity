@@ -1,17 +1,13 @@
 import { memo, useEffect, useState } from 'react'
 import { Database, Route, Train, Bus, Clock } from 'lucide-react'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import type { CoverageReport, DataQualityWarning } from '../shared/history.ts'
 import { subscribePoll } from './pollfinity.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
-
-const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-})
+import { atlantaDate } from './format.ts'
 
 function Time({ at }: { at: number }) {
-  return <time dateTime={new Date(at).toISOString()}>{clock.format(at)}</time>
+  return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
 }
 
 function number(value: number | null) {

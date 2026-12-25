@@ -1,20 +1,15 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Clock, AlertTriangle, TrendingDown, TrendingUp, AlertCircle, CheckCircle, XCircle, MinusCircle, HelpCircle } from 'lucide-react'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import type { ReliabilityReport, DataQualityWarning, TransferMode, RiskClassification } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
-import { formatMs } from './format.ts'
-
-const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: atlantaZone, weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-})
+import { formatMs, time } from './format.ts'
 
 function Time({ at }: { at: number }) {
-  return <time dateTime={new Date(at).toISOString()}>{clock.format(at)}</time>
+  return <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time>
 }
 
 function SeverityBadge({ severity }: { severity: DataQualityWarning['severity'] }) {

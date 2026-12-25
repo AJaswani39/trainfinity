@@ -4,6 +4,26 @@ export const time = new Intl.DateTimeFormat('en-US', {
   timeZone: atlantaZone, weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
 })
 
+export const atlantaDate = new Intl.DateTimeFormat('en-US', {
+  timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+})
+
+export const atlantaDateSeconds = new Intl.DateTimeFormat('en-US', {
+  timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
+})
+
+export const atlantaTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+})
+
+export const atlantaClock = new Intl.DateTimeFormat('en-US', {
+  timeZone: atlantaZone, hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
+})
+
+export const atlantaFull = new Intl.DateTimeFormat('en-US', {
+  timeZone: atlantaZone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
+})
+
 export function minutes(milliseconds: number) {
   return Math.max(0, Math.ceil(milliseconds / 60_000))
 }

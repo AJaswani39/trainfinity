@@ -1,11 +1,11 @@
 import { memo, useEffect, useMemo, useState } from 'react'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import type { RailArrival } from '../shared/rail.ts'
 import { locationConfidenceLabel, shortDistance, wheelchairLabel, nearbyRadii } from './location.ts'
 import type { NearbyStop, Point } from './location.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { departureHorizonMs, reconcileDepartures, scheduledDepartures } from './departures.ts'
+import { atlantaTime } from './format.ts'
 import { loadRailSchedule } from './railSchedule.ts'
 import type { RailSchedule } from './departures.ts'
 import { assessArrivals, defaultWalkFactor, estimateWalk, reachabilityClassNames,
@@ -15,8 +15,6 @@ import { recordWalkRecalculation } from './useDeviceLocation.ts'
 import type { useDeviceLocation as useDeviceLocationType } from './useDeviceLocation.ts'
 import { useSimulationClock } from './simulation.ts'
 import { useNowTick } from './useNow.ts'
-
-const clock = new Intl.DateTimeFormat('en-US', { timeZone: atlantaZone, hour: 'numeric', minute: '2-digit' })
 
 export const LocationPanel = memo(function LocationPanel({ location, nearby, radius, setRadius, onBoard, onCenter, busMissing, railArrivals, railVerified,
   walkingSpeed, setWalkingSpeed, walkFactor, setWalkFactor, boardingBuffer, setBoardingBuffer }: {
@@ -140,8 +138,8 @@ export const LocationPanel = memo(function LocationPanel({ location, nearby, rad
               {mode === 'bus' && stop.routes?.length && <span> · Routes {stop.routes.join(', ')}</span>}
               <span className="nearby-walk">
                 Est. walk {shortDistance(walk.distanceMeters)} · ~{Math.ceil(walk.durationMs / 60_000)} min
-                {' '}· arrive ~{clock.format(now + walk.durationMs)}<br />
-                {assessment.departureMs !== undefined && <>Next departure {clock.format(assessment.departureMs)} · </>}
+                {' '}· arrive ~{atlantaTime.format(now + walk.durationMs)}<br />
+                {assessment.departureMs !== undefined && <>Next departure {atlantaTime.format(assessment.departureMs)} · </>}
                 <span className={reachabilityClassNames[assessment.status]}>{assessment.status}</span>
                 {assessment.status === 'Unverified' && ' · open Departures for times'}
                 {mode === 'rail' && assessment.departureMs !== undefined && !railVerified && ' · not live-verified'}

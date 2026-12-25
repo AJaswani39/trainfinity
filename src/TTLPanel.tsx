@@ -1,20 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Timer } from 'lucide-react'
 import { alertStatus } from '../shared/alerts.ts'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import { lifecycleStatuses } from '../shared/lifecycle.ts'
 import type { LifecycleEvent, LifecycleIncident, LifecycleNotice, LifecyclePage, LifecycleStatus } from '../shared/lifecycle.ts'
 import { AlertDetails } from './AlertsPanel.tsx'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
+import { atlantaFull } from './format.ts'
 import { fetchJson } from './transitApi.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { subscribePoll } from './pollfinity.ts'
 import { useNowTick } from './useNow.ts'
-
-const dates = new Intl.DateTimeFormat('en-US', {
-  timeZone: atlantaZone, month: 'short', day: 'numeric', year: 'numeric',
-  hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
-})
 
 function duration(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000))
@@ -82,7 +77,7 @@ function Timeline({ incident }: { incident: number }) {
                 : event.kind === 'Duplicate linked' ? 'Inferred duplicate'
                   : event.kind === 'Withdrawn' ? 'Withdrawn from feed (inferred)'
                     : event.kind === 'Expired' && event.alert.source === 'GTFS trip updates' ? 'Tracking window ended' : event.kind}
-            {' · '}{dates.format(event.at)}
+            {' · '}{atlantaFull.format(event.at)}
           </summary>
           <p>Notice #{event.alertRecordId}{event.relatedRecordId !== null && ' linked to #' + event.relatedRecordId}</p>
           <AlertDetails alert={event.alert} />
@@ -110,7 +105,7 @@ function Incident({ incident }: { incident: LifecycleIncident }) {
     <details onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>Lifecycle timeline</summary>
       {open && <>
-        <p>First seen {dates.format(incident.firstSeen)}<br />Last seen {dates.format(incident.lastSeen)}</p>
+        <p>First seen {atlantaFull.format(incident.firstSeen)}<br />Last seen {atlantaFull.format(incident.lastSeen)}</p>
         {incident.notices.map(notice => <div key={notice.id} className="ttl-notice">
           <strong>Notice #{notice.id} · {notice.status}</strong>
           {notice.id !== newest.id && <NoticeTiming notice={notice} />}
@@ -170,7 +165,7 @@ export default function TTLPanel() {
     {!!page?.gaps.length && <details className="ttl-gaps">
       <summary><Timer size={13} /> Monitoring gaps ({page.gaps.length})</summary>
       <ul>{page.gaps.map(gap => <li key={gap.source + gap.start}>
-        {gap.source} · {dates.format(gap.start)} → {gap.end === null ? 'Ongoing' : dates.format(gap.end)}
+        {gap.source} · {atlantaFull.format(gap.start)} → {gap.end === null ? 'Ongoing' : atlantaFull.format(gap.end)}
       </li>)}</ul>
     </details>}
     {page && !page.incidents.length && <p>No retained incidents match these filters.</p>}

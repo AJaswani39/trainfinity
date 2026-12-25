@@ -18,6 +18,7 @@ import { PwaControls } from './PwaControls.tsx'
 import { AndroidBackendPanel } from './AndroidBackendPanel.tsx'
 import { androidBuild } from './transitApi.ts'
 import { MobileDock, MobileSheetHeader } from './MobileWorkspace.tsx'
+import { atlantaClock } from './format.ts'
 import { recordNearbyRecalculation, useDeviceLocation } from './useDeviceLocation.ts'
 import { findNearby, nearbyRadii, shouldRefreshNearby } from './location.ts'
 import type { BoardingStop, LocationFix, Point } from './location.ts'
@@ -53,9 +54,6 @@ const validRadius = (value: unknown): value is number => nearbyRadii.some(radius
 const TransitMap = lazy(() => import('./TransitMap.tsx').then(module => ({ default: module.TransitMap })))
 const DevelopmentSimulationClock = __SIMULATION_AVAILABLE__ ? lazy(() => import('./SimulationClock.tsx')) : undefined
 const PollfinityDiagnosticsPanel = import.meta.env.DEV ? lazy(() => import('./PollfinityDiagnostics.tsx')) : undefined
-const atlantaTime = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
-})
 
 function RailRefreshButton({ disabled, onRefresh }: { disabled: boolean; onRefresh: () => void }) {
   const pending = useRailPending()
@@ -336,7 +334,7 @@ export default function App() {
                 }[status]}</p>
               </div>
               <dl><dt>Last successful refresh</dt><dd>{positionsRefreshedAt
-                ? <time dateTime={positionsRefreshedAt}>{atlantaTime.format(new Date(positionsRefreshedAt))}</time>
+                ? <time dateTime={positionsRefreshedAt}>{atlantaClock.format(new Date(positionsRefreshedAt))}</time>
                 : 'Awaiting data'}</dd></dl>
             </section>
             <section className="panel bus-sheet-panel" data-panel={(busEnabled || showBusStops) && busStop ? 'more stops' : 'more'} aria-label="Busfinity">

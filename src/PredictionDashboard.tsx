@@ -1,19 +1,15 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import type { PredictionReport, DataQualityWarning, PredictionHorizon, PredictionAccuracyStats } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
-
-const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-})
+import { atlantaDate } from './format.ts'
 
 function Time({ at }: { at: number }) {
-  return <time dateTime={new Date(at).toISOString()}>{clock.format(at)}</time>
+  return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
 }
 
 function number(value: number | null) {

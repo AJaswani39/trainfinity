@@ -1,19 +1,15 @@
 import { memo, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { atlantaZone } from '../shared/atlantaTime.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { AlertDetails } from './AlertsPanel.tsx'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
+import { atlantaDateSeconds } from './format.ts'
 import { androidBuild, apiUrl, fetchJson } from './transitApi.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { subscribePoll } from './pollfinity.ts'
 
-const clock = new Intl.DateTimeFormat('en-US', {
-  timeZone: atlantaZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
-  timeZoneName: 'short',
-})
 const stationLabels = new Map(railStations.map(station => [stationKey(station.name), station.name]))
 
 interface Filters {
@@ -52,7 +48,7 @@ async function historyJson<T>(url: string, signal?: AbortSignal): Promise<T> {
  * @returns a JSX element displaying the formatted time and date
  */
 function Time({ at }: { at: number }) {
-  return <time dateTime={new Date(at).toISOString()}>{clock.format(at)}</time>
+  return <time dateTime={new Date(at).toISOString()}>{atlantaDateSeconds.format(at)}</time>
 }
 
 function EventDescription({ event }: { event: HistoryEvent }) {

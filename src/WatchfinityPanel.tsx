@@ -6,10 +6,7 @@ import { useSimulationClock } from './simulation.ts'
 import { useNowTick } from './useNow.ts'
 import { isDisconnected, useConnectivityStatus } from './connectivity.ts'
 import { useRescue, watchJourney as watchJourneyAction } from './store.ts'
-
-const time = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-})
+import { time } from './format.ts'
 
 function minutes(milliseconds: number) {
   return Math.max(0, Math.ceil(milliseconds / 60_000))
