@@ -15,6 +15,7 @@ import type { ReturnJourneyInputs } from './returnJourney.ts'
 import type { BusDeparture } from '../server/lastBusfinity.ts'
 import { useBusCatalog } from './useBus.ts'
 import { useRailSnapshot, useRailFailed, useRailPending } from './store.ts'
+import { useServiceAlerts } from './useServiceAlerts.ts'
 import { useNowTick } from './useNow.ts'
 import { getSimulationNow } from './simulation.ts'
 
@@ -61,12 +62,13 @@ interface ReturnJourneyForm {
   journeyType: ReturnJourneyType
   busRoute: string
   busDirection: string
-  busStop: string
+  busBoardingStopId: string
+  busDestinationStopId: string
   walkingMinutes: string
 }
 
 function emptyForm(): ReturnJourneyForm {
-  return { originId: '', destinationId: '', journeyType: 'PARKED_CAR', busRoute: '', busDirection: '', busStop: '', walkingMinutes: '' }
+  return { originId: '', destinationId: '', journeyType: 'PARKED_CAR', busRoute: '', busDirection: '', busBoardingStopId: '', busDestinationStopId: '', walkingMinutes: '' }
 }
 
 function mapBusDepartures(board: { departures: { id: string; route: string; destination: string; scheduled: number; expected: number; basis: string; status?: string }[] }, stopId: string, serviceDate: string): BusDeparture[] {
@@ -81,6 +83,7 @@ const YourWayBack = memo(function YourWayBack() {
   const snapshot = useRailSnapshot()
   const railFailed = useRailFailed()
   const railPending = useRailPending()
+  const { snapshot: alerts } = useServiceAlerts()
   const catalog = useBusCatalog(true)
   const now = useNowTick(1_000)
   const [data, setData] = useState<StaticData>()
@@ -108,15 +111,15 @@ const YourWayBack = memo(function YourWayBack() {
   const timetable = useMemo(() => data ? materializeJourneys(data[1], data[0], stations, day) : undefined, [data, day])
   const evidence = useMemo(() => {
     if (!timetable?.covered) return undefined
-    return journeyEvidence(timetable, stations, clockMinute, railEvidenceInput)
-  }, [timetable, clockMinute, railEvidenceInput])
+    return journeyEvidence(timetable, stations, clockMinute, railEvidenceInput, alerts)
+  }, [timetable, clockMinute, railEvidenceInput, alerts])
 
   const origin = form.originId
   const destination = form.destinationId
   const journeyType = form.journeyType
   const selection = origin && destination && origin !== destination
   const busNeeded = journeyType === 'CONNECTING_BUS' || journeyType === 'BUS_ONLY'
-  const busStopForBoard = journeyType === 'CONNECTING_BUS' ? form.busStop : (journeyType === 'BUS_ONLY' ? form.destinationId : '')
+  const busStopForBoard = journeyType === 'CONNECTING_BUS' || journeyType === 'BUS_ONLY' ? form.busBoardingStopId : ''
 
   const refreshBus = useCallback(async () => {
     if (!busStopForBoard) return
@@ -150,11 +153,11 @@ const YourWayBack = memo(function YourWayBack() {
     endpointId: destination, endpointName: stationName(destination), endpointMode: 'rail',
     journeyType,
     segments: [{ originId: origin, originName: stationName(origin), destinationId: destination, destinationName: stationName(destination), mode: 'rail', required: true }],
-    ...(journeyType === 'CONNECTING_BUS' ? { busConnection: { routeId: form.busRoute, direction: form.busDirection, stopId: form.busStop, stopName: form.busStop, destinationStopId: form.busStop, destinationStopName: form.busStop } } : {}),
+    ...(journeyType === 'CONNECTING_BUS' ? { busConnection: { routeId: form.busRoute, direction: form.busDirection, stopId: form.busBoardingStopId, stopName: form.busBoardingStopId, destinationStopId: form.busDestinationStopId, destinationStopName: form.busDestinationStopId } } : {}),
     requestedDeparture: undefined,
     transferPreferences: journeyType === 'WALKING' && form.walkingMinutes ? { maxWalkingMinutes: Number(form.walkingMinutes) || undefined } : undefined,
     walkingDurationMs: journeyType === 'WALKING' && form.walkingMinutes ? (Number(form.walkingMinutes) || 0) * minuteMs : undefined,
-  }), [origin, destination, journeyType, form.busRoute, form.busDirection, form.busStop, form.walkingMinutes])
+  }), [origin, destination, journeyType, form.busRoute, form.busDirection, form.busBoardingStopId, form.busDestinationStopId, form.walkingMinutes])
 
   const evaluation: ReturnJourneyEvaluation | undefined = useMemo(() => {
     if (!selection || !timetable || !evidence) return undefined
@@ -176,7 +179,8 @@ const YourWayBack = memo(function YourWayBack() {
   const handleDestinationChange = useCallback((value: string) => setForm(current => ({ ...current, destinationId: value })), [])
   const handleBusRouteChange = useCallback((value: string) => setForm(current => ({ ...current, busRoute: value })), [])
   const handleBusDirectionChange = useCallback((value: string) => setForm(current => ({ ...current, busDirection: value })), [])
-  const handleBusStopChange = useCallback((value: string) => setForm(current => ({ ...current, busStop: value })), [])
+  const handleBusBoardingStopChange = useCallback((value: string) => setForm(current => ({ ...current, busBoardingStopId: value })), [])
+  const handleBusDestinationStopChange = useCallback((value: string) => setForm(current => ({ ...current, busDestinationStopId: value })), [])
   const handleWalkingChange = useCallback((value: string) => setForm(current => ({ ...current, walkingMinutes: value })), [])
 
   const busRouteOptions = useMemo(() => {
@@ -255,8 +259,15 @@ const YourWayBack = memo(function YourWayBack() {
           </select>
         </div>
         <div className="your-way-back-field your-way-back-field-bus" style={{ display: busNeeded ? '' : 'none' }}>
+          <label>Boarding stop</label>
+          <select value={form.busBoardingStopId} onChange={event => handleBusBoardingStopChange(event.target.value)}>
+            <option value="">Choose a stop</option>
+            {busStopOptions.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}
+          </select>
+        </div>
+        <div className="your-way-back-field your-way-back-field-bus" style={{ display: busNeeded ? '' : 'none' }}>
           <label>Destination stop</label>
-          <select value={form.busStop} onChange={event => handleBusStopChange(event.target.value)}>
+          <select value={form.busDestinationStopId} onChange={event => handleBusDestinationStopChange(event.target.value)}>
             <option value="">Choose a stop</option>
             {busStopOptions.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}
           </select>

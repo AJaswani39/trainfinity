@@ -407,10 +407,10 @@ export default function App() {
               {simulation.enabled
                 ? <p role="status"><strong>Predictionfinity unavailable in simulation mode.</strong> Simulated events are never recorded.</p>
                 : <Suspense fallback={<p>Loading prediction report…</p>}><PredictionDashboard /></Suspense>}
-            <details className="panel history-section" data-panel="more">
-              <summary>Intelligence Dashboard</summary>
-              <Suspense fallback={<p>Loading intelligence dashboard�</p>}><IntelligenceDashboard /></Suspense>
             </details>
+<details className="panel history-section" data-panel="more">
+              <summary>Intelligence Dashboard</summary>
+              <Suspense fallback={<p>Loading intelligence dashboard…</p>}><IntelligenceDashboard /></Suspense>
             </details>
             {PollfinityDiagnosticsPanel && <Suspense fallback={null}><PollfinityDiagnosticsPanel /></Suspense>}
             <section className="panel" data-panel="more">

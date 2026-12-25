@@ -53,7 +53,7 @@ export interface JourneySegmentIntent {
 
 export interface BusConnectionSelection {
   routeId: string;
-  direction: string;
+  direction?: string;
   stopId: string; // transfer/boarding stop for the connecting bus
   stopName: string;
   destinationStopId: string;
@@ -412,7 +412,7 @@ function connectingBusEvaluation(
         now,
         connection.routeId,
         scoped[0].stopId ?? "",
-        connection.direction,
+        connection.direction ?? '',
         connection.destinationStopId,
         scoped[0].serviceDate,
       )
@@ -585,7 +585,7 @@ export function evaluateReturnJourney(
         now,
         busConnection.routeId,
         busConnection.stopId,
-        busConnection.direction,
+        busConnection.direction ?? '',
         busConnection.destinationStopId,
         serviceDate,
       );

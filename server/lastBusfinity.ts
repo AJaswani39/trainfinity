@@ -80,7 +80,7 @@ export function computeLastBus(
     (d) =>
       d.routeId === routeId &&
       d.stopId === stopId &&
-      d.direction === direction &&
+      (direction == null || direction === '' || d.direction === direction) &&
       d.destination === destination &&
       d.serviceDate === serviceDate
   );
