@@ -226,7 +226,7 @@ const YourWayBack = memo(function YourWayBack() {
       <div className="your-way-back-controls">
         <div className="your-way-back-field">
           <label>Origin station<span aria-hidden="true">*</span></label>
-          <select value={origin} onChange={event => handleOriginChange(event.target.value)} disabled={!selection}>
+          <select value={origin} onChange={event => handleOriginChange(event.target.value)}>
             <option value="">Choose a station</option>
             {stationOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
           </select>
