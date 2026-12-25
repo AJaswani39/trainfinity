@@ -6,6 +6,7 @@ import type { AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.
 import type { LifecycleFilter } from '../../shared/lifecycle.ts'
 import type { BusHistoryUpdate, BusVehicle } from '../../shared/bus.ts'
 import { BusHistory } from './busHistory.ts'
+import { BusTrendArchive } from './busTrend.ts'
 import type { TrendQuery } from '../../shared/history.ts'
 
 export type HistoryCommand =
@@ -35,6 +36,7 @@ const readOnly = workerData.readOnly === true
 parentPort?.postMessage({ activeCommand: 'startup' })
 const database = new HistoryDatabase(workerData, readOnly)
 let busHistory: BusHistory | undefined
+let busTrends: BusTrendArchive | undefined
 let recentCoverage: { report: ReturnType<HistoryDatabase['coverageReport']>; expiresAt: number } | undefined
 
 function loadCoverage() {
@@ -99,7 +101,12 @@ function runCommand(command: HistoryCommand): unknown {
     case 'promotions': result = database.promotionReport(command); break
     case 'predictions': result = database.predictionReport(command); break
     case 'reliability': result = database.reliabilityReport(command); break
-    case 'trends': result = database.trendReport(command.query, loadCoverage); break
+    case 'trends':
+      if (command.query.mode === 'bus') {
+        busTrends ??= new BusTrendArchive(workerData.path + '.bus.sqlite')
+        result = busTrends.report(command.query)
+      } else result = database.trendReport(command.query, loadCoverage)
+      break
     case 'warm-trend-day': if (readOnly) database.warmNextTrendDay(); break
     case 'close': {
       if (!readOnly) {

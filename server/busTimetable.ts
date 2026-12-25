@@ -99,7 +99,7 @@ export class BusTimetable {
         sequence, stopId, arrival: arrival === null ? null : base + arrival * 1000,
         departure: departure === null ? null : base + departure * 1000,
       }))
-      return { ...update, scheduledCalls }
+      return { ...update, routeId: route, scheduledCalls }
     })
   }
 

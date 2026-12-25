@@ -12,6 +12,8 @@ import {
 import { atlantaDate, number } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { railLines, railStations } from './railNetwork.ts'
+import { stationKey } from '../shared/stationNames.ts'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
@@ -43,7 +45,16 @@ const dayOptions = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Fri
 const timeOptions = ['morning', 'afternoon', 'evening', 'night']
 
 const filterFields: HistoryFilterField[] = [
-  { type: 'mode' },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => <label>Mode
+      <select value={filters.mode} onChange={event => setFilters({
+        ...filters, mode: event.target.value, line: '', station: '', direction: '',
+      })}>
+        <option value="rail">Rail</option><option value="bus">Bus</option>
+      </select>
+    </label>,
+  },
   {
     type: 'custom',
     render: ({ filters, setFilters }) => (
@@ -55,9 +66,34 @@ const filterFields: HistoryFilterField[] = [
       </label>
     ),
   },
-  { type: 'line' },
-  { type: 'direction' },
-  { type: 'station' },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => filters.mode === 'bus'
+      ? <label>Bus route<input value={filters.line} onChange={event => setFilters({ ...filters, line: event.target.value })} /></label>
+      : <label>Rail line<select value={filters.line} onChange={event => setFilters({ ...filters, line: event.target.value })}>
+        <option value="">All</option>
+        {railLines.map(line => <option key={line.code} value={line.code}>{line.name} ({line.code})</option>)}
+      </select></label>,
+  },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => filters.mode === 'bus' ? null
+      : <label>Direction<select value={filters.direction} onChange={event => setFilters({ ...filters, direction: event.target.value })}>
+        <option value="">All</option>
+        <option value="N">Northbound</option><option value="S">Southbound</option>
+        <option value="E">Eastbound</option><option value="W">Westbound</option>
+      </select></label>,
+  },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => filters.mode === 'bus'
+      ? <label>Bus stop ID<input value={filters.station} onChange={event => setFilters({ ...filters, station: event.target.value })} /></label>
+      : <label>Station<select value={filters.station} onChange={event => setFilters({ ...filters, station: event.target.value })}>
+        <option value="">All</option>
+        {[...railStations].sort((first, second) => first.name.localeCompare(second.name))
+          .map(station => <option key={station.id} value={stationKey(station.name)}>{station.name}</option>)}
+      </select></label>,
+  },
   {
     type: 'custom',
     render: ({ filters, setFilters }) => (
@@ -612,9 +648,9 @@ export default function TrendDashboard() {
       mode: applied.mode,
       window: applied.window,
     })
-    if (applied.line) params.set('line', applied.line)
+    if (applied.line.trim()) params.set('line', applied.line.trim())
     if (applied.direction) params.set('direction', applied.direction)
-    if (applied.station) params.set('station', applied.station)
+    if (applied.station.trim()) params.set('station', applied.station.trim())
     if (applied.dayOfWeek) params.set('dayOfWeek', applied.dayOfWeek)
     if (applied.timeOfDay) params.set('timeOfDay', applied.timeOfDay)
     if (applied.from) params.set('from', applied.from)
@@ -679,8 +715,8 @@ export default function TrendDashboard() {
           <Overview report={state.data} />
           <PeriodComparison report={state.data} />
           <CoverageSection report={state.data} />
-          <PatternsSection patterns={state.data.patterns} />
-          <PromotionSection report={state.data} />
+          {state.data.scope.mode === 'rail' && <PatternsSection patterns={state.data.patterns} />}
+          {state.data.scope.mode === 'rail' && <PromotionSection report={state.data} />}
           <Visualizations report={state.data} />
           <details className="trend-evidence">
             <summary>Data provenance, limits, and metric support</summary>

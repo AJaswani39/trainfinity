@@ -12,6 +12,8 @@ import { BusTimetable, timedCalls } from './busTimetable.ts'
 import type { TransitTrip } from './busTimetable.ts'
 import { HistoryDatabase } from './history/database.ts'
 import { BusHistory } from './history/busHistory.ts'
+import { BusTrendArchive } from './history/busTrend.ts'
+import { parseTrendQuery } from './history/trends.ts'
 import { multimodalPlan, stopWalks } from './multimodal.ts'
 
 const { transit_realtime: gtfs } = bindings
@@ -215,6 +217,36 @@ test('archives changed bus evidence and stores a matched timetable once per trip
       assert.equal(read.prepare('SELECT count(*) AS n FROM trip_updates').get()?.n, 0)
       assert.equal(read.prepare('SELECT count(*) AS n FROM trip_schedules').get()?.n, 0)
     } finally { read.close() }
+  } finally {
+    history.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('bus trends use archived predictions and explicit trip and stop statuses without inferring arrivals', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-bus-trends-'))
+  const path = join(directory, 'history.sqlite')
+  const history = new BusHistory(path, 30)
+  try {
+    const scheduledCalls = [{ sequence: 1, stopId: '100', departure: at(6), arrival: at(5) }]
+    const call = { sequence: 1, stopId: '100', skipped: false, noData: false,
+      arrival: null, departure: at(9), arrivalDelay: null, departureDelay: null }
+    const sample = { tripId: 'trip', serviceDate: '20261212', routeId: 'test-route', observedAt: at(0),
+      canceled: false, scheduledCalls, calls: [call] }
+    history.record(at(0), [], [sample])
+    history.record(at(1), [], [{ ...sample, observedAt: at(1), calls: [{ ...call, departure: at(10) }] }])
+    history.record(at(2), [], [{ ...sample, observedAt: at(2), canceled: true, calls: [] }])
+    history.record(at(3), [], [{ ...sample, tripId: 'skip', observedAt: at(3), calls: [{ ...call, skipped: true }] }])
+    const parsed = parseTrendQuery({ mode: 'bus', from: '2026-12-12', to: '2026-12-12', station: '100', line: 'TEST-ROUTE' })
+    assert.ok(parsed.ok)
+    const report = new BusTrendArchive(path).report(parsed.query)
+    assert.equal(report.currentCoverage.inferredArrivals, 0)
+    assert.equal(report.currentCoverage.comparable, false)
+    assert.equal(report.currentCoverage.predictions, 1)
+    assert.deepEqual(report.metrics.map(metric => [metric.id, metric.current.value]), [
+      ['bus-delay-predicted-median', 4], ['bus-cancellation-count', 1], ['bus-skipped-stop-count', 1],
+    ])
+    assert.ok(report.metrics.every(metric => metric.previous.value === null))
   } finally {
     history.close()
     rmSync(directory, { recursive: true, force: true })

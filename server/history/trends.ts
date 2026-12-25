@@ -108,8 +108,10 @@ const SUPPORTED_METRIC_IDS = new Set<string>([
   'rail-cancellation-count',
   'rail-cancellation-rate',
   'bus-delay-observed-median',
+  'bus-delay-predicted-median',
   'bus-cancellation-count',
   'bus-cancellation-rate',
+  'bus-skipped-stop-count',
   'service-reliability-observed-feasible-rate',
   'transfer-reliability-median-margin',
   'journey-reliability-final-vulnerabilities',
@@ -1610,6 +1612,122 @@ function mergeWarnings(...reports: (DataQualityWarning[] | undefined)[]): DataQu
     }
   }
   return warnings.slice(0, 50)
+}
+
+export interface ArchivedBusTrip {
+  serviceDate: string
+  route: string
+  canceledAt: number | null
+  scheduledCalls: { stopId: string; departure: number | null }[]
+  predictions: { stopId: string; at: number; delaySeconds: number }[]
+  skipped: { stopId: string | null; at: number }[]
+}
+
+export function buildArchivedBusTrend(
+  query: TrendQuery, windows: ReturnType<typeof resolveTrendWindows>, trips: ArchivedBusTrip[], generatedAt: number,
+): TrendReport {
+  const { currentWindow, previousWindow, anchor } = windows
+  const thresholds = resolveTrendThresholds(query)
+  const scoped = trips.filter(trip => !query.direction &&
+    (!query.line || trip.route.toUpperCase() === query.line) &&
+    (!query.dayOfWeek || dayOfWeekLabel(trip.serviceDate) === query.dayOfWeek))
+  const matchesStopAndTime = (stopId: string | null, at: number) =>
+    (!query.station || stopId?.toUpperCase() === query.station) &&
+    (!query.timeOfDay || hourCategory(at) === query.timeOfDay)
+
+  function summarize(window: TrendWindow) {
+    const days = new Set<string>()
+    const scheduledDays = new Set<string>()
+    const delays: number[] = []
+    let scheduledDepartures = 0
+    let confirmedCancellations = 0
+    let skippedStops = 0
+    let observationCount = 0
+    for (const trip of scoped) {
+      if (trip.serviceDate < window.from || trip.serviceDate > window.to) continue
+      const scheduled = trip.scheduledCalls.filter(call => call.departure !== null && matchesStopAndTime(call.stopId, call.departure))
+      const predictions = trip.predictions.filter(call => matchesStopAndTime(call.stopId, call.at))
+      const skipped = trip.skipped.filter(call => matchesStopAndTime(call.stopId, call.at))
+      const timeOfTrip = trip.scheduledCalls.find(call => call.departure !== null)?.departure ?? trip.canceledAt
+      const canceled = trip.canceledAt !== null && (query.station
+        ? scheduled.length > 0
+        : !query.timeOfDay || (timeOfTrip !== null && hourCategory(timeOfTrip) === query.timeOfDay))
+      if ((query.station || query.timeOfDay) && !scheduled.length && !predictions.length && !skipped.length && !canceled) continue
+      days.add(trip.serviceDate)
+      if (scheduled.length) scheduledDays.add(trip.serviceDate)
+      observationCount++
+      scheduledDepartures += scheduled.length
+      if (canceled) confirmedCancellations++
+      skippedStops += skipped.length
+      for (const prediction of predictions) delays.push(prediction.delaySeconds / 60)
+    }
+    const data: TrendPeriodData = {
+      window, calendarDays: window.days, observationServiceDays: days.size, scheduledServiceDays: scheduledDays.size,
+      serviceDaysWithData: days.size, missingServiceDays: window.days - days.size, partialServiceDays: days.size,
+      incompleteServiceDays: window.days, incompleteServiceDayRatio: 1, comparable: false,
+      comparabilityLimitations: ['The bus archive covers sampled GTFS trips. Complete service-day coverage has not been verified.'],
+      observationCount, scheduledDepartures, inferredArrivals: 0, predictions: delays.length,
+      confirmedCancellations, promotions: 0, coverage: days.size / window.days, completeness: scheduledDays.size / window.days,
+    }
+    return { data, medianDelay: median(delays), skippedStops }
+  }
+
+  const current = summarize(currentWindow)
+  const previous = summarize(previousWindow)
+  const metrics: TrendMetric[] = []
+  const values = [
+    { id: 'bus-delay-predicted-median', label: 'Median predicted bus departure delay', family: 'delay', unit: 'minutes',
+      value: (period: typeof current) => period.medianDelay, samples: (period: typeof current) => period.data.predictions },
+    { id: 'bus-cancellation-count', label: 'Bus trips reported canceled by GTFS', family: 'cancellation', unit: 'count',
+      value: (period: typeof current) => period.data.confirmedCancellations, samples: (period: typeof current) => period.data.observationCount },
+    { id: 'bus-skipped-stop-count', label: 'Bus stops reported skipped by GTFS', family: 'cancellation', unit: 'count',
+      value: (period: typeof current) => period.skippedStops, samples: (period: typeof current) => period.data.observationCount },
+  ] as const
+  for (const metric of values) {
+    const periodValue = (period: typeof current) => {
+      const samples = metric.samples(period)
+      return valueInput(samples ? metric.value(period) : null, samples, samples, period.data.coverage,
+        period.data.completeness, !samples, !samples ? 'No matching bus evidence in the archive for this window.' : null, metric.label)
+    }
+    metrics.push(buildMetric({
+      id: metric.id, label: metric.label, family: metric.family, mode: 'bus', unit: metric.unit, direction: 'higher-is-worse',
+      current: periodValue(current), previous: periodValue(previous),
+      currentData: current.data, previousData: previous.data, thresholds,
+    }))
+  }
+
+  const emptyWindow = (window: TrendWindow) => buildWindowReports({
+    generatedAt, schemaVersion: 1, window, mode: 'bus', line: null, direction: null, station: null,
+    dayOfWeek: null, timeOfDay: null, scheduled: [], cancellations: [], reinstatements: new Map(),
+    positions: [], simulatedRecords: 0, openFeedGaps: 0, missingServiceDays: window.days,
+  })
+  const emptyCurrent = emptyWindow(currentWindow)
+  const emptyPrevious = emptyWindow(previousWindow)
+  const promotions = buildPromotionTrend(emptyCurrent.promotion, emptyPrevious.promotion, emptyCurrent.reliability,
+    emptyPrevious.reliability, current.data, previous.data, 'bus', thresholds, false)
+  return {
+    generatedAt, schemaVersion: 1, anchor, currentWindow, previousWindow,
+    windowPreset: windows.windowPreset,
+    scope: { mode: 'bus', line: query.line ?? null, direction: query.direction ?? null, station: query.station ?? null,
+      dayOfWeek: query.dayOfWeek ?? null, timeOfDay: query.timeOfDay ?? null, metric: query.metric ?? null },
+    thresholds, currentCoverage: current.data, previousCoverage: previous.data,
+    metrics: query.metric ? metrics.filter(metric => metric.id === query.metric) : metrics,
+    patterns: [], promotions,
+    dataProvenance: ['Archived MARTA GTFS bus trip updates', 'Published bus stop times matched by trip, service date, and stop sequence'],
+    warnings: [{
+      code: 'bus-sampled-coverage', severity: 'info',
+      message: 'Bus counts cover archived GTFS reports. Predicted delays are estimates; the archive does not verify arrivals or cover every scheduled trip.',
+    }, ...(query.direction ? [{
+      code: 'bus-direction-unsupported', severity: 'warning' as const,
+      message: 'Compass-direction filtering is unavailable for archived bus trips.',
+    }] : [])],
+    resultLimits: { maxPatterns: MAX_PATTERNS, truncatedPatterns: false, maxMetrics: MAX_METRICS },
+    metricSupport: [
+      { metric: 'Predicted bus departure delays', supported: current.data.predictions > 0, basis: 'Latest usable prediction per matched trip-stop.', limitation: 'Predictions are estimates.' },
+      { metric: 'Bus cancellations and skipped stops', supported: current.data.observationCount > 0, basis: 'Explicit GTFS trip and stop statuses.', limitation: 'Counts cover sampled evidence; a network-wide rate is unavailable.' },
+      { metric: 'Observed bus delays and connection reliability', supported: false, basis: 'No validated arrival evidence is available.', limitation: 'Bus GPS positions do not establish an observed arrival.' },
+    ],
+  }
 }
 
 export function buildTrendReport(input: TrendRawInputs): TrendReport {
