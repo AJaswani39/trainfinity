@@ -60,12 +60,14 @@ export function straightLineMeters([lat, lon]: Point, [toLat, toLon]: Point) {
   return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, a)))
 }
 
-export function findNearby(fix: LocationFix, stops: BoardingStop[], radius: number): NearbyStop[] {
+export function findNearby(fix: LocationFix, stops: BoardingStop[], radius: number,
+  walkingSpeedKmh: number = 4.5, walkFactor: number = 1.3): NearbyStop[] {
   return stops.flatMap(stop => {
     const meters = straightLineMeters(fix.point, stop.point)
     if (meters > radius) return []
     // Allow for an indirect street route, the reported accuracy radius, and entering the stop.
-    const walkMs = Math.ceil(((meters * 1.3 + fix.accuracy) / 1.2 + 60) / 60) * 60_000
+    const speedMps = walkingSpeedKmh * 1000 / 3600
+    const walkMs = Math.ceil(((meters * walkFactor + fix.accuracy) / speedMps + 60) / 60) * 60_000
     return [{ ...stop, meters, walkMs }]
   }).sort((a, b) => a.meters - b.meters || a.id.localeCompare(b.id))
 }
