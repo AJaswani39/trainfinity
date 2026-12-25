@@ -1,21 +1,16 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useState } from 'react'
 import type { PromotionReport } from '../shared/history.ts'
-import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchJson } from './transitApi.ts'
 import { formatMs, time } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time>
 }
 
-async function promotionJson<T>(query: string, signal?: AbortSignal): Promise<T> {
-  return fetchJson<T>('/api/history/promotions' + query, { signal })
-}
-
-const initialFilters: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', destination: '', from: '', to: '' }
+const initialFilters: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', destination: '', from: '', to: '', latestServiceDay: '1' }
 
 const destinationOptions = ['DORAVILLE', 'NORTH SPRINGS', 'AIRPORT', 'HAMILTON E. HOLMES', 'INDIAN CREEK', 'EDGEWOOD/CANDLER PARK', 'BANKHEAD', 'KING MEMORIAL']
 
@@ -42,46 +37,18 @@ const filterFields: HistoryFilterField[] = [
 
 export default memo(function PromotionDashboard() {
   const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
-  const [report, setReport] = useState<PromotionReport>()
-  const [failed, setFailed] = useState(false)
-  const { status } = useConnectivity()
-  const disconnected = isDisconnected(status)
-
-  useEffect(() => {
-    if (disconnected) return
-    const abort = new AbortController()
-    const query = new URLSearchParams({
-      mode: applied.mode,
-      line: applied.line,
-      direction: applied.direction,
-      station: applied.station,
-      destination: applied.destination,
-      from: applied.from,
-      to: applied.to,
-      latestServiceDay: '1',
-    }).toString()
-    void promotionJson<PromotionReport>('?' + query, abort.signal).then(data => {
-      if (abort.signal.aborted) return
-      setReport(data); setFailed(false)
-    }, () => {
-      if (abort.signal.aborted) return
-      setFailed(true)
-    })
-    return () => abort.abort()
-  }, [applied, disconnected])
+  const { data: report, error, isLoading } = useHistoryReport<PromotionReport>('/api/history/promotions', applied)
 
   const filters = <HistoryFilters
     fields={filterFields}
     initialFilters={initialFilters}
     onApply={(next) => {
       setApplied(next)
-      setReport(undefined)
-      setFailed(false)
     }}
     showReset={false}
     className="promotion-filters"
   />
-  if (!report) return <>{filters}<p role="status">{failed ? 'Promotion report unavailable.' : 'Loading promotion report…'}</p></>
+  if (!report) return <>{filters}<p role="status">{error ? 'Promotion report unavailable.' : isLoading ? 'Loading promotion report…' : 'Promotion report unavailable.'}</p></>
 
   const { summary, byRoute, byStation, byDirection, byDestination, byHour, byDayOfWeek, chainedSequences, retroactiveDeathGates, cascadingTransferFailures, deathGateReversals, records, warnings, metricSupport, observationCoverage, serviceRange } = report
 

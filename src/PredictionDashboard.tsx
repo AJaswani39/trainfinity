@@ -1,12 +1,11 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import type { PredictionReport, PredictionHorizon, PredictionAccuracyStats } from '../shared/history.ts'
-import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchJson } from './transitApi.ts'
 import { atlantaDate, number } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
@@ -22,11 +21,7 @@ function ms(value: number | null) {
 
 const HORIZONS: PredictionHorizon[] = [1, 3, 5, 10, 15, 30]
 
-async function predictionJson<T>(query: string, signal?: AbortSignal): Promise<T> {
-  return fetchJson<T>('/api/history/predictions' + query, { signal })
-}
-
-const initialFilters: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', from: '', to: '', finalTripsOnly: 'false' }
+const initialFilters: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', from: '', to: '', finalTripsOnly: 'false', latestServiceDay: '1' }
 
 const filterFields: HistoryFilterField[] = [
   { type: 'mode' },
@@ -180,45 +175,17 @@ function StabilityTable({ groups, title }: { groups: { label: string; stats: { t
 
 export default memo(function PredictionDashboard() {
   const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
-  const [report, setReport] = useState<PredictionReport>()
-  const [failed, setFailed] = useState(false)
-  const { status } = useConnectivity()
-  const disconnected = isDisconnected(status)
-
-  useEffect(() => {
-    if (disconnected) return
-    const abort = new AbortController()
-    const query = new URLSearchParams({
-      mode: applied.mode,
-      line: applied.line,
-      direction: applied.direction,
-      station: applied.station,
-      from: applied.from,
-      to: applied.to,
-      finalTripsOnly: applied.finalTripsOnly,
-      latestServiceDay: '1',
-    }).toString()
-    void predictionJson<PredictionReport>('?' + query, abort.signal).then(data => {
-      if (abort.signal.aborted) return
-      setReport(data); setFailed(false)
-    }, () => {
-      if (abort.signal.aborted) return
-      setFailed(true)
-    })
-    return () => abort.abort()
-  }, [applied, disconnected])
+  const { data: report, error, isLoading } = useHistoryReport<PredictionReport>('/api/history/predictions', applied)
 
   const filters = <HistoryFilters
     fields={filterFields}
     initialFilters={initialFilters}
     onApply={next => {
       setApplied(next)
-      setReport(undefined)
-      setFailed(false)
     }}
     className="prediction-filters"
   />
-  if (!report) return <>{filters}<p role="status">{failed ? 'Prediction report unavailable.' : 'Loading prediction report…'}</p></>
+  if (!report) return <>{filters}<p role="status">{error ? 'Prediction report unavailable.' : isLoading ? 'Loading prediction report…' : 'Prediction report unavailable.'}</p></>
 
   const { summary, accuracyByHorizon, accuracyByRoute, accuracyByStation, accuracyByDirection, accuracyByHour, accuracyByDayOfWeek, stabilityByRoute, stabilityByStation, cancellationPredictions, finalTripPredictions, observationCoverage, warnings, metricSupport, serviceRange } = report
 

@@ -296,3 +296,20 @@ test('keeps only observed bus positions and applies retention and the bus write 
     assert.equal(capped.stats().busPositions, 0)
   } finally { db.close(); capped.close() }
 })
+
+test('bus positions are attributed to the 3am Atlanta service date, not the GTFS start date', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-bus-service-date-'))
+  const path = join(directory, 'history.sqlite')
+  const vehicle: BusVehicle = { id: 'v', label: 'v', routeId: '10', tripId: 'trip', destination: null,
+    latitude: 33.75, longitude: -84.39, observedAt: at(0), serviceDate: '20261213', bearing: null }
+  const db = new HistoryDatabase({ path, retentionDays: 1, gapAfter: 90_000 })
+  try {
+    db.recordBusPositions(at(0), [vehicle])
+    db.close()
+    const raw = new DatabaseSync(path, { readOnly: true })
+    try {
+      const row = raw.prepare('SELECT service_date FROM bus_positions').get() as { service_date: string } | undefined
+      assert.equal(row?.service_date, '2026-12-12')
+    } finally { raw.close() }
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+})

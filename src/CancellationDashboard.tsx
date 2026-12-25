@@ -1,12 +1,12 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import type { CancellationReport } from '../shared/history.ts'
-import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { androidBuild, fetchJson } from './transitApi.ts'
+import { androidBuild } from './transitApi.ts'
 import { atlantaDate, number } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
@@ -16,16 +16,12 @@ function percent(value: number | null) {
   return value === null ? '—' : (value * 100).toFixed(2) + '%'
 }
 
-async function cancellationJson<T>(query: string, signal?: AbortSignal): Promise<T> {
-  return fetchJson<T>('/api/history/cancellations' + query, { signal })
-}
-
 function EvidenceLink({ url, text }: { url: string | null; text: string }) {
   if (!url) return <span>{text}</span>
   return <a href={url} rel="noreferrer" target={androidBuild ? '_blank' : undefined} className="evidence-link">{text}</a>
 }
 
-const initialFilters: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', from: '', to: '' }
+const initialFilters: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', from: '', to: '', latestServiceDay: '1' }
 
 const filterFields: HistoryFilterField[] = [
   { type: 'mode' },
@@ -38,44 +34,17 @@ const filterFields: HistoryFilterField[] = [
 
 export default memo(function CancellationDashboard() {
   const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
-  const [report, setReport] = useState<CancellationReport>()
-  const [failed, setFailed] = useState(false)
-  const { status } = useConnectivity()
-  const disconnected = isDisconnected(status)
-
-  useEffect(() => {
-    if (disconnected) return
-    const abort = new AbortController()
-    const query = new URLSearchParams({
-      mode: applied.mode,
-      line: applied.line,
-      direction: applied.direction,
-      station: applied.station,
-      from: applied.from,
-      to: applied.to,
-      latestServiceDay: '1',
-    }).toString()
-    void cancellationJson<CancellationReport>('?' + query, abort.signal).then(data => {
-      if (abort.signal.aborted) return
-      setReport(data); setFailed(false)
-    }, () => {
-      if (abort.signal.aborted) return
-      setFailed(true)
-    })
-    return () => abort.abort()
-  }, [applied, disconnected])
+  const { data: report, error, isLoading } = useHistoryReport<CancellationReport>('/api/history/cancellations', applied)
 
   const filters = <HistoryFilters
     fields={filterFields}
     initialFilters={initialFilters}
     onApply={(next) => {
       setApplied(next)
-      setReport(undefined)
-      setFailed(false)
     }}
     className="cancellation-filters"
   />
-  if (!report) return <>{filters}<p role="status">{failed ? 'Cancellation report unavailable.' : 'Loading cancellation report…'}</p></>
+  if (!report) return <>{filters}<p role="status">{error ? 'Cancellation report unavailable.' : isLoading ? 'Loading cancellation report…' : 'Cancellation report unavailable.'}</p></>
 
   const { summary, byRoute, byStation, byDirection, byHour, byDayOfWeek, finalTrips, consecutiveSequences, reinstatements, records, warnings, serviceRange } = report
 

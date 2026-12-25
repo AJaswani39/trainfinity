@@ -1,12 +1,11 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useState } from 'react'
 import { Clock } from 'lucide-react'
 import type { DelayReport } from '../shared/history.ts'
-import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchJson } from './transitApi.ts'
 import { atlantaDate, number } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
@@ -14,10 +13,6 @@ function Time({ at }: { at: number }) {
 
 function secondsToMinutes(seconds: number | null) {
   return seconds === null ? '—' : (seconds / 60).toFixed(1) + ' min'
-}
-
-async function delayJson<T>(query: string, signal?: AbortSignal): Promise<T> {
-  return fetchJson<T>('/api/history/delay' + query, { signal })
 }
 
 function DistributionBars({ distribution }: { distribution: { bucket: string; observed: number; predicted: number }[] }) {
@@ -54,7 +49,7 @@ function DistributionBars({ distribution }: { distribution: { bucket: string; ob
   )
 }
 
-const initialFilters: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', from: '', to: '' }
+const initialFilters: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', from: '', to: '', latestServiceDay: '1' }
 
 const filterFields: HistoryFilterField[] = [
   { type: 'mode' },
@@ -67,44 +62,17 @@ const filterFields: HistoryFilterField[] = [
 
 export default memo(function DelayDashboard() {
   const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
-  const [report, setReport] = useState<DelayReport>()
-  const [failed, setFailed] = useState(false)
-  const { status } = useConnectivity()
-  const disconnected = isDisconnected(status)
-
-  useEffect(() => {
-    if (disconnected) return
-    const abort = new AbortController()
-    const query = new URLSearchParams({
-      mode: applied.mode,
-      line: applied.line,
-      direction: applied.direction,
-      station: applied.station,
-      from: applied.from,
-      to: applied.to,
-      latestServiceDay: '1',
-    }).toString()
-    void delayJson<DelayReport>('?' + query, abort.signal).then(data => {
-      if (abort.signal.aborted) return
-      setReport(data); setFailed(false)
-    }, () => {
-      if (abort.signal.aborted) return
-      setFailed(true)
-    })
-    return () => abort.abort()
-  }, [applied, disconnected])
+  const { data: report, error, isLoading } = useHistoryReport<DelayReport>('/api/history/delay', applied)
 
   const filters = <HistoryFilters
     fields={filterFields}
     initialFilters={initialFilters}
     onApply={(next) => {
       setApplied(next)
-      setReport(undefined)
-      setFailed(false)
     }}
     className="delay-filters"
   />
-  if (!report) return <>{filters}<p role="status">{failed ? 'Delay report unavailable.' : 'Loading delay report…'}</p></>
+  if (!report) return <>{filters}<p role="status">{error ? 'Delay report unavailable.' : isLoading ? 'Loading delay report…' : 'Delay report unavailable.'}</p></>
 
   const { summary, byLine, byDirection, byStation, byHour, byDayOfWeek, delayDistribution, coverage, warnings, serviceRange } = report
   const observed = summary.observed

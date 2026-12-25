@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, Clock, Minus } from 'lucide-react'
 import type {
   RecurringPattern, TrendReport,
 } from '../shared/history.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchJson } from './transitApi.ts'
 import {
   classificationLabel, formatTrendValue,
   insufficientReasons, resolveTrendState,
@@ -14,13 +13,10 @@ import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
 import { railLines, railStations } from './railNetwork.ts'
 import { stationKey } from '../shared/stationNames.ts'
+import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
-}
-
-async function trendJson<T>(query: string, signal?: AbortSignal): Promise<T> {
-  return fetchJson<T>('/api/history/trends' + query, { signal })
 }
 
 const initialFilters: Record<string, string> = {
@@ -627,57 +623,25 @@ function Visualizations({ report }: { report: TrendReport }) {
 
 export default function TrendDashboard() {
   const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
-  const [report, setReport] = useState<TrendReport | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
-
-  useEffect(() => {
-    if (!disconnected) return
-    queueMicrotask(() => {
-      setLoading(false)
-      setError('The backend is disconnected. Trendfinity cannot load historical trends right now.')
-    })
-  }, [disconnected])
-
-  useEffect(() => {
-    if (disconnected) return
-    const abort = new AbortController()
-    const params = new URLSearchParams({
-      mode: applied.mode,
-      window: applied.window,
-    })
-    if (applied.line.trim()) params.set('line', applied.line.trim())
-    if (applied.direction) params.set('direction', applied.direction)
-    if (applied.station.trim()) params.set('station', applied.station.trim())
-    if (applied.dayOfWeek) params.set('dayOfWeek', applied.dayOfWeek)
-    if (applied.timeOfDay) params.set('timeOfDay', applied.timeOfDay)
-    if (applied.from) params.set('from', applied.from)
-    if (applied.to) params.set('to', applied.to)
-    queueMicrotask(() => {
-      setLoading(true)
-      setError(null)
-    })
-    void trendJson<TrendReport>('?' + params.toString(), abort.signal).then(
-      data => {
-        if (abort.signal.aborted) return
-        setReport(data)
-        setLoading(false)
-      },
-      () => {
-        if (abort.signal.aborted) return
-        setError('Trend report could not be loaded. Try again or choose a shorter date range.')
-        setLoading(false)
-      },
-    )
-    return () => abort.abort()
-  }, [applied, disconnected])
+  const params = useMemo(() => ({
+    mode: applied.mode,
+    window: applied.window,
+    line: applied.line.trim(),
+    direction: applied.direction,
+    station: applied.station.trim(),
+    dayOfWeek: applied.dayOfWeek,
+    timeOfDay: applied.timeOfDay,
+    from: applied.from,
+    to: applied.to,
+  }), [applied.mode, applied.window, applied.line, applied.direction, applied.station, applied.dayOfWeek, applied.timeOfDay, applied.from, applied.to])
+  const { data: report, error, isLoading } = useHistoryReport<TrendReport>('/api/history/trends', params)
 
   const state = resolveTrendState({
-    loading,
-    error,
-    data: report,
+    loading: isLoading,
+    error: error?.message ?? null,
+    data: report ?? null,
     emptyMessage: 'No trend data was returned for the selected filters and window.',
   })
 
@@ -691,11 +655,7 @@ export default function TrendDashboard() {
       <HistoryFilters
         fields={filterFields}
         initialFilters={initialFilters}
-        onApply={(next) => {
-          setApplied(next)
-          setReport(null)
-          setError(null)
-        }}
+        onApply={next => setApplied(next)}
         className="trend-filters"
       />
 

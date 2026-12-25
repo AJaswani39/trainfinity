@@ -1,14 +1,13 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useState } from 'react'
 import { Clock, AlertTriangle, TrendingDown, TrendingUp, AlertCircle, CheckCircle, XCircle, MinusCircle, HelpCircle } from 'lucide-react'
 import { stationKey } from '../shared/stationNames.ts'
 import type { ReliabilityReport, TransferMode, RiskClassification } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
-import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchJson } from './transitApi.ts'
 import { formatMs, time } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time>
@@ -36,14 +35,10 @@ function RiskBadge({ classification }: { classification: RiskClassification }) {
   )
 }
 
-async function reliabilityJson<T>(query: string, signal?: AbortSignal): Promise<T> {
-  return fetchJson<T>('/api/history/reliability' + query, { signal })
-}
-
 const initialFilters: Record<string, string> = {
   mode: 'rail', line: '', direction: '', station: '', destination: '', transferStation: '',
   incomingRoute: '', connectingRoute: '', transferMode: '', timeOfDay: '', dayOfWeek: '',
-  finalConnectionsOnly: 'false', evidenceQuality: 'all', from: '', to: '',
+  finalConnectionsOnly: 'false', evidenceQuality: 'all', from: '', to: '', latestServiceDay: '1',
 }
 
 const destinationOptions = ['DORAVILLE', 'NORTH SPRINGS', 'AIRPORT', 'HAMILTON E. HOLMES', 'INDIAN CREEK', 'EDGEWOOD/CANDLER PARK', 'BANKHEAD', 'KING MEMORIAL']
@@ -177,53 +172,15 @@ const filterFields: HistoryFilterField[] = [
 
 export default memo(function ReliabilityDashboard() {
   const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
-  const [report, setReport] = useState<ReliabilityReport>()
-  const [failed, setFailed] = useState(false)
-  const { status } = useConnectivity()
-  const disconnected = isDisconnected(status)
-
-  useEffect(() => {
-    if (disconnected) return
-    const abort = new AbortController()
-    const query = new URLSearchParams({
-      mode: applied.mode,
-      line: applied.line,
-      direction: applied.direction,
-      station: applied.station,
-      destination: applied.destination,
-      transferStation: applied.transferStation,
-      incomingRoute: applied.incomingRoute,
-      connectingRoute: applied.connectingRoute,
-      transferMode: applied.transferMode,
-      timeOfDay: applied.timeOfDay,
-      dayOfWeek: applied.dayOfWeek,
-      finalConnectionsOnly: applied.finalConnectionsOnly,
-      evidenceQuality: applied.evidenceQuality,
-      from: applied.from,
-      to: applied.to,
-      latestServiceDay: '1',
-    }).toString()
-    void reliabilityJson<ReliabilityReport>('?' + query, abort.signal).then(data => {
-      if (abort.signal.aborted) return
-      setReport(data); setFailed(false)
-    }, () => {
-      if (abort.signal.aborted) return
-      setFailed(true)
-    })
-    return () => abort.abort()
-  }, [applied, disconnected])
+  const { data: report, error, isLoading } = useHistoryReport<ReliabilityReport>('/api/history/reliability', applied)
 
   const filters = <HistoryFilters
     fields={filterFields}
     initialFilters={initialFilters}
-    onApply={next => {
-      setApplied(next)
-      setReport(undefined)
-      setFailed(false)
-    }}
+    onApply={next => setApplied(next)}
     className="reliability-filters"
   />
-  if (!report) return <>{filters}<p role="status">{failed ? 'Reliability report unavailable.' : 'Loading reliability report…'}</p></>
+  if (!report) return <>{filters}<p role="status">{error ? 'Reliability report unavailable.' : isLoading ? 'Loading reliability report…' : 'No reliability data available.'}</p></>
 
   const {
     summary, connectionsByTransferStation, connectionsByIncomingRoute, connectionsByConnectingRoute,

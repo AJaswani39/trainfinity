@@ -107,6 +107,9 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
         if (savedPositions.length || savedUpdates.length) {
           history.record({ kind: 'bus-sample', at: Date.now(), vehicles: savedPositions, updates: savedUpdates })
         }
+        if (newPositions && savedPositions.length && positions.at !== null) {
+          history.record({ kind: 'bus-positions', at: positions.at, vehicles: savedPositions })
+        }
         if (newPositions && observed.status === 'fulfilled') lastPositionsAt = positions.at
         if (newUpdates && scheduled.status === 'fulfilled') lastUpdatesAt = predictions.at
       } catch (error) {

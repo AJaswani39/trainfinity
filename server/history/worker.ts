@@ -6,6 +6,7 @@ import type { AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.
 import type { LifecycleFilter } from '../../shared/lifecycle.ts'
 import type { BusHistoryUpdate, BusVehicle } from '../../shared/bus.ts'
 import { BusHistory } from './busHistory.ts'
+import { BusReportArchive } from './busReports.ts'
 import { BusTrendArchive } from './busTrend.ts'
 import type { TrendQuery } from '../../shared/history.ts'
 
@@ -36,6 +37,7 @@ const readOnly = workerData.readOnly === true
 parentPort?.postMessage({ activeCommand: 'startup' })
 const database = new HistoryDatabase(workerData, readOnly)
 let busHistory: BusHistory | undefined
+let busReports: BusReportArchive | undefined
 let busTrends: BusTrendArchive | undefined
 let recentCoverage: { report: ReturnType<HistoryDatabase['coverageReport']>; expiresAt: number } | undefined
 
@@ -75,6 +77,11 @@ parentPort?.on('message', ({ id, command, enqueuedAt, deadline }: {
   }
 })
 
+function getBusReports() {
+  busReports ??= new BusReportArchive(workerData.path === ':memory:' ? ':memory:' : workerData.path + '.bus.sqlite')
+  return busReports
+}
+
 function runCommand(command: HistoryCommand): unknown {
   let result: unknown
   switch (command.kind) {
@@ -96,11 +103,11 @@ function runCommand(command: HistoryCommand): unknown {
       break
     }
     case 'coverage': result = loadCoverage(); break
-    case 'delay': result = database.delayReport(command); break
-    case 'cancellations': result = database.cancellationReport(command); break
-    case 'promotions': result = database.promotionReport(command); break
-    case 'predictions': result = database.predictionReport(command); break
-    case 'reliability': result = database.reliabilityReport(command); break
+    case 'delay': result = command.mode === 'bus' ? getBusReports().delay(command) : database.delayReport(command); break
+    case 'cancellations': result = command.mode === 'bus' ? getBusReports().cancellations(command) : database.cancellationReport(command); break
+    case 'promotions': result = command.mode === 'bus' ? getBusReports().promotions(command) : database.promotionReport(command); break
+    case 'predictions': result = command.mode === 'bus' ? getBusReports().prediction(command) : database.predictionReport(command); break
+    case 'reliability': result = command.mode === 'bus' ? getBusReports().reliability(command) : database.reliabilityReport(command); break
     case 'trends':
       if (command.query.mode === 'bus') {
         busTrends ??= new BusTrendArchive(workerData.path + '.bus.sqlite')

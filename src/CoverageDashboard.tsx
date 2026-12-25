@@ -1,9 +1,7 @@
-import { memo, useEffect, useState } from 'react'
+import { memo } from 'react'
 import { Database, Route, Train, Bus, Clock } from 'lucide-react'
 import type { CoverageReport, DataQualityWarning } from '../shared/history.ts'
-import { subscribePoll } from './pollfinity.ts'
-import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchJson } from './transitApi.ts'
+import { useHistoryReport } from './useHistory.ts'
 import { atlantaDate } from './format.ts'
 
 function Time({ at }: { at: number }) {
@@ -12,10 +10,6 @@ function Time({ at }: { at: number }) {
 
 function number(value: number | null) {
   return value === null ? '—' : value.toLocaleString()
-}
-
-async function coverageJson<T>(signal?: AbortSignal): Promise<T> {
-  return fetchJson<T>('/api/history/coverage', { signal })
 }
 
 function SeverityBadge({ severity }: { severity: DataQualityWarning['severity'] }) {
@@ -49,25 +43,12 @@ function CoverageMetric({ icon: Icon, label, value, note }: { icon: React.Compon
   )
 }
 
-export default memo(function CoverageDashboard() {
-  const [report, setReport] = useState<CoverageReport>()
-  const [failed, setFailed] = useState(false)
-  const { status } = useConnectivity()
-  const disconnected = isDisconnected(status)
-  useEffect(() => {
-    if (disconnected) return
-    return subscribePoll('/api/history/coverage', {
-      intervalMs: 30_000,
-      run: signal => coverageJson<CoverageReport>(signal),
-      onResult: (data, error) => {
-        if (error) setFailed(true)
-        else { setReport(data as CoverageReport); setFailed(false) }
-      },
-    })
-  }, [disconnected])
+const coverageParams: Record<string, string> = {}
 
-  if (failed && !report) return <p>Coverage report unavailable.</p>
-  if (!report) return <p>Loading coverage report…</p>
+export default memo(function CoverageDashboard() {
+  const { data: report, error, isLoading } = useHistoryReport<CoverageReport>('/api/history/coverage', coverageParams, { intervalMs: 30_000 })
+
+  if (!report) return <p>{error ? 'Coverage report unavailable.' : isLoading ? 'Loading coverage report…' : 'Coverage report unavailable.'}</p>
 
   const completeDays = report.coverageByDate.filter(day => day.complete).length
   const incompleteDays = report.coverageByDate.filter(day => !day.complete).length

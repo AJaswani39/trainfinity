@@ -747,8 +747,8 @@ export class HistoryDatabase {
         if (last && (last.observed_at >= vehicle.observedAt || last.latitude === vehicle.latitude && last.longitude === vehicle.longitude
           && last.route_id === vehicle.routeId && last.trip_id === vehicle.tripId)) continue
         this.run(`INSERT OR IGNORE INTO bus_positions(vehicle_id,observed_at,route_id,trip_id,service_date,latitude,longitude)
-          VALUES(?,?,?,?,?,?,?)`, vehicle.id, vehicle.observedAt, vehicle.routeId, vehicle.tripId, vehicle.serviceDate,
-        vehicle.latitude, vehicle.longitude)
+          VALUES(?,?,?,?,?,?,?)`, vehicle.id, vehicle.observedAt, vehicle.routeId, vehicle.tripId,
+        historyServiceDate(vehicle.observedAt), vehicle.latitude, vehicle.longitude)
       }
       trim()
     })
