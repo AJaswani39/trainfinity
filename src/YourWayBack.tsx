@@ -182,14 +182,18 @@ const YourWayBack = memo(function YourWayBack() {
 
   const busRouteOptions = useMemo(() => {
     const routes = catalog.data?.routes ?? {}
-    return Object.entries(routes).map(([id, route]) => ({ id, name: route[1] }))
+    return Object.entries(routes).map(([id, route]) => ({ id, name: route[0] + ' · ' + route[1] }))
   }, [catalog.data])
 
   const busDirectionOptions = ['N', 'S', 'E', 'W']
   const busStopOptions = useMemo(() => {
     const stops = catalog.data?.stops ?? {}
-    return Object.entries(stops).map(([id, stop]) => ({ id, name: stop[0] }))
-  }, [catalog.data])
+    const route = form.busRoute
+    return Object.entries(stops)
+      .filter(([, stop]) => !route || stop[3].includes(route))
+      .map(([id, stop]) => ({ id, name: stop[0] }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }, [catalog.data, form.busRoute])
 
   const statusLabels: Record<ReturnJourneyEvaluation['status'], string> = {
     RETURN_JOURNEY_AVAILABLE: 'Return journey available',
