@@ -62,7 +62,7 @@ export default memo(function CoverageDashboard() {
       <div className="coverage-grid">
         <CoverageMetric icon={Clock} label="Observation period" value={
           report.observationPeriod.firstDate && report.observationPeriod.lastDate
-            ? `${report.observationPeriod.firstDate} → ${report.observationPeriod.lastDate} ({report.observationPeriod.days} service day(s))`
+            ? `${report.observationPeriod.firstDate} → ${report.observationPeriod.lastDate} (${report.observationPeriod.days} service day(s))`
             : 'No observations recorded'
         } note="Earliest to latest retained event timestamp." />
         <CoverageMetric icon={Database} label="Total recorded observations" value={number(report.totals.events)} note="History events across all sources and kinds." />
