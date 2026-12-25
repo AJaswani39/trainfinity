@@ -16,6 +16,8 @@ export class HistoryService {
   private restartTimes: number[] = []
   private restartTimer: ReturnType<typeof setTimeout> | undefined
   private pending = new Map<number, { resolve: (value: unknown) => void; reject: (reason: Error) => void }>()
+  private reportCache = new Map<string, { value: unknown; expiresAt: number }>()
+  private readonly reportCacheTtl = 60_000
 
   constructor(path: string, retentionDays: number, gapAfter: number, alertGapAfter?: number, alertRenewalWindow?: number,
     storageBudgetBytes?: number) {
@@ -74,6 +76,7 @@ export class HistoryService {
 
   record(command: Extract<HistoryCommand, { kind: 'success' | 'failure' | 'alerts' | 'alert-conflicts' | 'bus-positions' }>) {
     if (this.closed || this.unavailable) return
+    this.reportCache.clear()
     this.worker?.postMessage({ command })
   }
 
@@ -141,6 +144,11 @@ export class HistoryService {
 
   request<T>(command: HistoryCommand): Promise<T> {
     if (this.closed || this.unavailable || !this.worker) return Promise.reject(new Error('History worker unavailable'))
+    const key = JSON.stringify(command)
+    const cached = this.reportCache.get(key)
+    if (cached && cached.expiresAt > Date.now()) {
+      return Promise.resolve(cached.value as T)
+    }
     const id = ++this.nextId
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -148,7 +156,7 @@ export class HistoryService {
         console.error('History worker timed out on command:', command.kind)
         reject(new Error('History worker timed out'))
       }, 300_000)
-      this.pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value as T) }, reject: reason => { clearTimeout(timer); reject(reason) } })
+      this.pending.set(id, { resolve: value => { clearTimeout(timer); this.reportCache.set(key, { value, expiresAt: Date.now() + this.reportCacheTtl }); resolve(value as T) }, reject: reason => { clearTimeout(timer); reject(reason) } })
       this.worker!.postMessage({ id, command })
     })
   }
