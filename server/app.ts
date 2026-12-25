@@ -37,7 +37,7 @@ export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, poll
           failed = false
           history?.record({ kind: 'success', at, data: rail })
           if (compareAlerts) setImmediate(() => compareAlerts(at))
-        } catch {
+        } catch (error) { console.error(error)
           failed = true
           history?.record({ kind: 'failure', at: Date.now() })
           if (compareAlerts) setImmediate(() => compareAlerts())

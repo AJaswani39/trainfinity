@@ -158,8 +158,14 @@ function boundedNonNegative(value: number | null | undefined, maximum: number): 
 }
 
 function firstString(value: unknown): string | undefined {
-  if (typeof value === 'string') return value.trim()
-  if (Array.isArray(value) && typeof value[0] === 'string') return value[0].trim()
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    return trimmed === '' ? undefined : trimmed
+  }
+  if (Array.isArray(value) && typeof value[0] === 'string') {
+    const trimmed = value[0].trim()
+    return trimmed === '' ? undefined : trimmed
+  }
   return undefined
 }
 

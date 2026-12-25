@@ -55,7 +55,7 @@ export function advanceSimulation(minutes: 1 | 5 | 15) {
 
 /**
  * @param value a string representing a date and time in the format "YYYY-MM-DDTHH:MM"
- * @returns the corresponding epoch timestamp in milliseconds for the specified date and time in the "America/New_York" timezone, or undefined if the input is invalid or ambiguous due to DST transitions
+ * @returns the corresponding epoch timestamp in milliseconds for the specified date and time in the "America/New_York" timezone, or undefined if the input is invalid or refers to a non-existent wall-clock time during a spring-forward DST transition
  */
 export function parseAtlantaDateTime(value: string): number | undefined {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value)
@@ -79,7 +79,7 @@ export function parseAtlantaDateTime(value: string): number | undefined {
     const parts = Object.fromEntries(formatter.formatToParts(instant).map(part => [part.type, part.value]))
     if (`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}` === wall) candidates.push(instant)
   }
-  return candidates.length === 1 ? candidates[0] : undefined
+  return candidates.length > 0 ? candidates[0] : undefined
 }
 
 /**

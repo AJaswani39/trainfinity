@@ -1,18 +1,17 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, Clock, Minus } from 'lucide-react'
-import { stationKey } from '../shared/stationNames.ts'
 import type {
-  RecurringPattern, TrendMetric, TrendReport,
+  RecurringPattern, TrendReport,
 } from '../shared/history.ts'
-import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
 import {
-  classificationHint, classificationLabel, formatChange, formatTrendValue,
+  classificationLabel, formatTrendValue,
   insufficientReasons, resolveTrendState,
 } from './trendState.ts'
 import { atlantaDate, number } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
+import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
@@ -22,19 +21,7 @@ async function trendJson<T>(query: string, signal?: AbortSignal): Promise<T> {
   return fetchJson<T>('/api/history/trends' + query, { signal })
 }
 
-interface TrendFilters {
-  mode: 'rail' | 'bus'
-  window: '7' | '14' | '30' | '90'
-  from: string
-  to: string
-  line: string
-  direction: string
-  station: string
-  dayOfWeek: string
-  timeOfDay: string
-}
-
-const initialFilters: TrendFilters = {
+const initialFilters: Record<string, string> = {
   mode: 'rail',
   window: '7',
   from: '',
@@ -46,54 +33,61 @@ const initialFilters: TrendFilters = {
   timeOfDay: '',
 }
 
+const windowOptions = [
+  { value: '7', label: 'Last 7 days' },
+  { value: '14', label: 'Last 14 days' },
+  { value: '30', label: 'Last 30 days' },
+  { value: '90', label: 'Last 90 days' },
+]
+const dayOptions = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const timeOptions = ['morning', 'afternoon', 'evening', 'night']
+
+const filterFields: HistoryFilterField[] = [
+  { type: 'mode' },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Window
+        <select value={filters.window ?? ''} onChange={event => setFilters({ ...filters, window: event.target.value })}>
+          {windowOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      </label>
+    ),
+  },
+  { type: 'line' },
+  { type: 'direction' },
+  { type: 'station' },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Day of week
+        <select value={filters.dayOfWeek ?? ''} onChange={event => setFilters({ ...filters, dayOfWeek: event.target.value })}>
+          <option value="">All</option>
+          {dayOptions.map(day => <option key={day} value={day}>{day}</option>)}
+        </select>
+      </label>
+    ),
+  },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Time of day
+        <select value={filters.timeOfDay ?? ''} onChange={event => setFilters({ ...filters, timeOfDay: event.target.value })}>
+          <option value="">All</option>
+          {timeOptions.map(option => <option key={option} value={option}>{option[0].toUpperCase() + option.slice(1)}</option>)}
+        </select>
+      </label>
+    ),
+  },
+  { type: 'from' },
+  { type: 'to' },
+]
+
 function ClassificationBadge({ classification }: { classification: TrendReport['metrics'][number]['classification'] }) {
   return <span className={`severity severity-classification-${classification.replaceAll('-', '')}`}>{classificationLabel(classification)}</span>
-}
-
-function MetricCard({ metric }: { metric: TrendMetric }) {
-  const arrow = metric.classification === 'improving' ? <ArrowUp size={15} aria-hidden="true" />
-    : metric.classification === 'worsening' ? <ArrowDown size={15} aria-hidden="true" />
-      : metric.classification === 'stable' ? <Minus size={15} aria-hidden="true" />
-        : <AlertTriangle size={15} aria-hidden="true" />
-  return (
-    <article className="coverage-metric trend-metric">
-      <div>
-        <div className="coverage-metric-value">
-          {formatTrendValue(metric, metric.current.value)} {arrow}
-        </div>
-        <div className="coverage-metric-label">{metric.label}</div>
-        <div className="coverage-metric-note">
-          Current {formatTrendValue(metric, metric.current.value)} · Previous {formatTrendValue(metric, metric.previous.value)}
-          {' · '}{formatChange(metric)}
-        </div>
-        <div className="trend-metric-meta">
-          Samples {number(metric.current.sampleSize)} / {number(metric.previous.sampleSize)}
-          {' · Coverage '}{((metric.current.coverage) * 100).toFixed(0)}% / {((metric.previous.coverage) * 100).toFixed(0)}%
-          {' · '}<ClassificationBadge classification={metric.classification} />
-        </div>
-        <MetricEvidence metric={metric} />
-      </div>
-    </article>
-  )
-}
-
-function MetricEvidence({ metric }: { metric: TrendMetric }) {
-  const reasons = insufficientReasons(metric)
-  return (
-    <details className="trend-evidence">
-      <summary>Evidence and limitations</summary>
-      <ul>
-        <li>Current sample: {number(metric.current.sampleSize)} observations; previous sample: {number(metric.previous.sampleSize)}.</li>
-        <li>Current service days: {number(metric.current.serviceDays)}; missing: {number(metric.current.missingServiceDays)}; partial: {number(metric.current.partialServiceDays)}.</li>
-        <li>Previous service days: {number(metric.previous.serviceDays)}; missing: {number(metric.previous.missingServiceDays)}; partial: {number(metric.previous.partialServiceDays)}.</li>
-        <li>Absolute change: {metric.absoluteChange === null ? '—' : metric.absoluteChange.toFixed(2)}
-          {' · Relative change: '}{metric.relativeChange === null ? 'undefined (zero previous denominator)' : `${metric.relativeChange.toFixed(1)}%`}
-          {' · Percentage-point change: '}{metric.percentagePointChange === null ? 'not applicable' : `${metric.percentagePointChange.toFixed(2)} pp`}</li>
-        <li>Statistical test: not performed; significance: not assessed.</li>
-        {reasons.map(reason => <li key={reason}>{reason}</li>)}
-      </ul>
-    </details>
-  )
 }
 
 function Overview({ report }: { report: TrendReport }) {
@@ -105,25 +99,22 @@ function Overview({ report }: { report: TrendReport }) {
     { key: 'improving' as const, title: 'Improving', icon: <ArrowUp size={17} aria-hidden="true" /> },
     { key: 'worsening' as const, title: 'Worsening', icon: <ArrowDown size={17} aria-hidden="true" /> },
     { key: 'stable' as const, title: 'Stable', icon: <Minus size={17} aria-hidden="true" /> },
-    { key: 'insufficient-evidence' as const, title: 'Insufficient evidence', icon: <AlertTriangle size={17} aria-hidden="true" /> },
-    { key: 'not-comparable' as const, title: 'Not comparable', icon: <AlertTriangle size={17} aria-hidden="true" /> },
+    { key: 'unknown' as const, title: 'Unknown', icon: <AlertTriangle size={17} aria-hidden="true" /> },
   ]
   return (
-    <section className="trend-section" aria-labelledby="trend-overview-heading">
-      <h3 id="trend-overview-heading">A. Trend Overview</h3>
-      <div className="coverage-grid trend-summary-grid">
-        {groups.map(group => (
-          <div className="coverage-metric" key={group.key}>
-            <div>
-              <div className="coverage-metric-value">{counts[group.key] ?? 0} {group.icon}</div>
-              <div className="coverage-metric-label">{group.title}</div>
-              <div className="coverage-metric-note">{classificationHint(group.key)}</div>
+    <section className="trend-section">
+      <h3>Overview</h3>
+      <div className="trend-overview-grid">
+        {groups.map(group => {
+          const count = counts[group.key] ?? 0
+          return (
+            <div key={group.key} className={`trend-overview-card trend-${group.key}`}>
+              {group.icon}
+              <div className="trend-overview-count">{count}</div>
+              <div className="trend-overview-label">{group.title}</div>
             </div>
-          </div>
-        ))}
-      </div>
-      <div className="trend-metric-list">
-        {report.metrics.map(metric => <MetricCard key={metric.id} metric={metric} />)}
+          )
+        })}
       </div>
     </section>
   )
@@ -599,8 +590,7 @@ function Visualizations({ report }: { report: TrendReport }) {
 }
 
 export default function TrendDashboard() {
-  const [filters, setFilters] = useState<TrendFilters>(initialFilters)
-  const [applied, setApplied] = useState<TrendFilters>(initialFilters)
+  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
   const [report, setReport] = useState<TrendReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -622,12 +612,12 @@ export default function TrendDashboard() {
     const params = new URLSearchParams({
       mode: applied.mode,
       window: applied.window,
-      line: applied.line,
-      direction: applied.direction,
-      station: applied.station,
-      dayOfWeek: applied.dayOfWeek,
-      timeOfDay: applied.timeOfDay,
     })
+    if (applied.line) params.set('line', applied.line)
+    if (applied.direction) params.set('direction', applied.direction)
+    if (applied.station) params.set('station', applied.station)
+    if (applied.dayOfWeek) params.set('dayOfWeek', applied.dayOfWeek)
+    if (applied.timeOfDay) params.set('timeOfDay', applied.timeOfDay)
     if (applied.from) params.set('from', applied.from)
     if (applied.to) params.set('to', applied.to)
     queueMicrotask(() => {
@@ -649,16 +639,6 @@ export default function TrendDashboard() {
     return () => abort.current?.abort()
   }, [applied, disconnected])
 
-  function apply(event: FormEvent) {
-    event.preventDefault()
-    setApplied(filters)
-    setReport(null)
-    setError(null)
-  }
-
-  const stationOptions = [...railStations].sort((first, second) => first.name.localeCompare(second.name))
-  const dayOptions = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-  const timeOptions = ['morning', 'afternoon', 'evening', 'night']
   const state = resolveTrendState({
     loading,
     error,
@@ -673,74 +653,16 @@ export default function TrendDashboard() {
         Bounded comparisons of retained historical observations. This is not forecasting; classifications are threshold-based and no statistical significance is claimed.
       </p>
 
-      <form className="trend-filters" onSubmit={apply}>
-        <label>
-          Mode
-          <select value={filters.mode} onChange={event => setFilters({ ...filters, mode: event.target.value as 'rail' | 'bus' })}>
-            <option value="rail">Rail</option>
-            <option value="bus">Bus</option>
-          </select>
-        </label>
-        <label>
-          Window
-          <select value={filters.window} onChange={event => setFilters({ ...filters, window: event.target.value as TrendFilters['window'] })}>
-            <option value="7">Last 7 days</option>
-            <option value="14">Last 14 days</option>
-            <option value="30">Last 30 days</option>
-            <option value="90">Last 90 days</option>
-          </select>
-        </label>
-        <label>
-          Line / route
-          <select value={filters.line} onChange={event => setFilters({ ...filters, line: event.target.value })}>
-            <option value="">All</option>
-            {railLines.map(line => <option key={line.code} value={line.code}>{line.name} ({line.code})</option>)}
-          </select>
-        </label>
-        <label>
-          Direction
-          <select value={filters.direction} onChange={event => setFilters({ ...filters, direction: event.target.value })}>
-            <option value="">All</option>
-            <option value="N">Northbound</option>
-            <option value="S">Southbound</option>
-            <option value="E">Eastbound</option>
-            <option value="W">Westbound</option>
-          </select>
-        </label>
-        <label>
-          Station / stop
-          <select value={filters.station} onChange={event => setFilters({ ...filters, station: event.target.value })}>
-            <option value="">All</option>
-            {stationOptions.map(station => <option key={station.id} value={stationKey(station.name)}>{station.name}</option>)}
-          </select>
-        </label>
-        <label>
-          Day of week
-          <select value={filters.dayOfWeek} onChange={event => setFilters({ ...filters, dayOfWeek: event.target.value })}>
-            <option value="">All</option>
-            {dayOptions.map(day => <option key={day} value={day}>{day}</option>)}
-          </select>
-        </label>
-        <label>
-          Time of day
-          <select value={filters.timeOfDay} onChange={event => setFilters({ ...filters, timeOfDay: event.target.value })}>
-            <option value="">All</option>
-            {timeOptions.map(option => <option key={option} value={option}>{option[0].toUpperCase() + option.slice(1)}</option>)}
-          </select>
-        </label>
-        <label>
-          From
-          <input type="date" value={filters.from} max={filters.to || undefined} onChange={event => setFilters({ ...filters, from: event.target.value })} />
-        </label>
-        <label>
-          To
-          <input type="date" value={filters.to} min={filters.from || undefined} onChange={event => setFilters({ ...filters, to: event.target.value })} />
-        </label>
-        <button className="board-button" type="submit">Apply filters</button>
-        {JSON.stringify(applied) !== JSON.stringify(filters) && (
-          <button className="board-button" type="button" onClick={() => setFilters(applied)}>Reset</button>
-        )}
-      </form>
+      <HistoryFilters
+        fields={filterFields}
+        initialFilters={initialFilters}
+        onApply={(next) => {
+          setApplied(next)
+          setReport(null)
+          setError(null)
+        }}
+        className="trend-filters"
+      />
 
       {disconnected && <p role="alert" className="trend-error">The backend is disconnected. Trendfinity cannot load historical trends right now.</p>}
 

@@ -84,7 +84,7 @@ function PwaInstallation() {
     try {
       await prompt.prompt()
       if ((await prompt.userChoice).outcome === 'accepted') setInstalled(true)
-    } catch { /* browser menu instructions remain available */ }
+    } catch (error) { console.error(error) /* browser menu instructions remain available */ }
   }
 
   return <section className="panel pwa-panel" data-panel="more" aria-label="App installation">

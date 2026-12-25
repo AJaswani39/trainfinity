@@ -1,41 +1,52 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
-import { stationKey } from '../shared/stationNames.ts'
 import type { PromotionReport } from '../shared/history.ts'
-import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
 import { formatMs, time } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
+import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time>
-}
-
-interface PromotionFilters {
-  mode: string
-  line: string
-  direction: string
-  station: string
-  destination: string
-  from: string
-  to: string
 }
 
 async function promotionJson<T>(query: string, signal?: AbortSignal): Promise<T> {
   return fetchJson<T>('/api/history/promotions' + query, { signal })
 }
 
+const initialFilters: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', destination: '', from: '', to: '' }
+
+const destinationOptions = ['DORAVILLE', 'NORTH SPRINGS', 'AIRPORT', 'HAMILTON E. HOLMES', 'INDIAN CREEK', 'EDGEWOOD/CANDLER PARK', 'BANKHEAD', 'KING MEMORIAL']
+
+const filterFields: HistoryFilterField[] = [
+  { type: 'mode' },
+  { type: 'line' },
+  { type: 'direction' },
+  { type: 'station' },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Destination
+        <select value={filters.destination ?? ''} onChange={event => setFilters({ ...filters, destination: event.target.value })}>
+          <option value="">All destinations</option>
+          {destinationOptions.map(dest => <option key={dest} value={dest}>{dest}</option>)}
+        </select>
+      </label>
+    ),
+  },
+  { type: 'from' },
+  { type: 'to' },
+]
+
 export default memo(function PromotionDashboard() {
-  const initial: PromotionFilters = { mode: 'rail', line: '', direction: '', station: '', destination: '', from: '', to: '' }
-  const [filters, setFilters] = useState<PromotionFilters>(initial)
+  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
   const [report, setReport] = useState<PromotionReport>()
   const [failed, setFailed] = useState(false)
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
   const abort = useRef<AbortController | null>(null)
-  const [applied, setApplied] = useState<PromotionFilters>(initial)
 
   useEffect(() => {
     if (disconnected) return
@@ -59,21 +70,6 @@ export default memo(function PromotionDashboard() {
     return () => abort.current?.abort()
   }, [applied, disconnected])
 
-  function apply(event: FormEvent) {
-    event.preventDefault()
-    setApplied(filters)
-    setReport(undefined)
-    setFailed(false)
-  }
-
-  const modeOptions = [
-    { value: 'rail', label: 'Rail' },
-    { value: 'bus', label: 'Bus' },
-  ]
-  const lineOptions = railLines.map(line => ({ value: line.code, label: line.name }))
-  const stationOptions = [...railStations].sort((first, second) => first.name.localeCompare(second.name))
-  const destinationOptions = ['DORAVILLE', 'NORTH SPRINGS', 'AIRPORT', 'HAMILTON E. HOLMES', 'INDIAN CREEK', 'EDGEWOOD/CANDLER PARK', 'BANKHEAD', 'KING MEMORIAL']
-
   if (failed && !report) return <p>Promotion report unavailable.</p>
   if (!report) return <p>Loading promotion report…</p>
 
@@ -82,62 +78,20 @@ export default memo(function PromotionDashboard() {
   return (
     <section className="promotion-dashboard" aria-label="Promotionfinity Dashboard">
       <h2>Promotionfinity</h2>
-      <form onSubmit={apply} className="promotion-filters">
-        <div className="filter-row">
-          <label>
-            Mode
-            <select value={filters.mode} onChange={e => setFilters(f => ({ ...f, mode: e.target.value }))}>
-              {modeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </label>
-          <label>
-            Line
-            <select value={filters.line} onChange={e => setFilters(f => ({ ...f, line: e.target.value }))}>
-              <option value="">All lines</option>
-              {lineOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </label>
-          <label>
-            Direction
-            <select value={filters.direction} onChange={e => setFilters(f => ({ ...f, direction: e.target.value }))}>
-              <option value="">All directions</option>
-              <option value="N">Northbound</option>
-              <option value="S">Southbound</option>
-              <option value="E">Eastbound</option>
-              <option value="W">Westbound</option>
-            </select>
-          </label>
-        </div>
-        <div className="filter-row">
-          <label>
-            Station
-            <select value={filters.station} onChange={e => setFilters(f => ({ ...f, station: e.target.value }))}>
-              <option value="">All stations</option>
-              {stationOptions.map(opt => <option key={opt.id} value={stationKey(opt.name)}>{opt.name}</option>)}
-            </select>
-          </label>
-          <label>
-            Destination
-            <select value={filters.destination} onChange={e => setFilters(f => ({ ...f, destination: e.target.value }))}>
-              <option value="">All destinations</option>
-              {destinationOptions.map(dest => <option key={dest} value={dest}>{dest}</option>)}
-            </select>
-          </label>
-        </div>
-        <div className="filter-row">
-          <label>
-            From (YYYY-MM-DD)
-            <input type="date" value={filters.from} onChange={e => setFilters(f => ({ ...f, from: e.target.value }))} />
-          </label>
-          <label>
-            To (YYYY-MM-DD)
-            <input type="date" value={filters.to} onChange={e => setFilters(f => ({ ...f, to: e.target.value }))} />
-          </label>
-        </div>
-        <button type="submit">Apply</button>
-      </form>
 
-        <HistoryWarnings warnings={warnings} />
+      <HistoryFilters
+        fields={filterFields}
+        initialFilters={initialFilters}
+        onApply={(next) => {
+          setApplied(next)
+          setReport(undefined)
+          setFailed(false)
+        }}
+        showReset={false}
+        className="promotion-filters"
+      />
+
+      <HistoryWarnings warnings={warnings} />
 
       <section className="promotion-section">
         <h3>Summary</h3>

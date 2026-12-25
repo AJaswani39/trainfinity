@@ -143,7 +143,12 @@ export class HistoryService {
     if (this.closed || this.unavailable || !this.worker) return Promise.reject(new Error('History worker unavailable'))
     const id = ++this.nextId
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: value => resolve(value as T), reject })
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        console.error('History worker timed out on command:', command.kind)
+        reject(new Error('History worker timed out'))
+      }, 300_000)
+      this.pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value as T) }, reject: reason => { clearTimeout(timer); reject(reason) } })
       this.worker!.postMessage({ id, command })
     })
   }

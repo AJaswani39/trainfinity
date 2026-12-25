@@ -1,14 +1,12 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { stationKey } from '../shared/stationNames.ts'
 import type { CancellationReport } from '../shared/history.ts'
-import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { androidBuild, fetchJson } from './transitApi.ts'
 import { atlantaDate, number } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
+import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
@@ -22,29 +20,29 @@ async function cancellationJson<T>(query: string, signal?: AbortSignal): Promise
   return fetchJson<T>('/api/history/cancellations' + query, { signal })
 }
 
-interface CancellationFilters {
-  mode: string
-  line: string
-  direction: string
-  station: string
-  from: string
-  to: string
-}
-
 function EvidenceLink({ url, text }: { url: string | null; text: string }) {
   if (!url) return <span>{text}</span>
   return <a href={url} rel="noreferrer" target={androidBuild ? '_blank' : undefined} className="evidence-link">{text}</a>
 }
 
+const initialFilters: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', from: '', to: '' }
+
+const filterFields: HistoryFilterField[] = [
+  { type: 'mode' },
+  { type: 'line' },
+  { type: 'direction' },
+  { type: 'station' },
+  { type: 'from' },
+  { type: 'to' },
+]
+
 export default memo(function CancellationDashboard() {
-  const initial: CancellationFilters = { mode: 'rail', line: '', direction: '', station: '', from: '', to: '' }
-  const [filters, setFilters] = useState<CancellationFilters>(initial)
+  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
   const [report, setReport] = useState<CancellationReport>()
   const [failed, setFailed] = useState(false)
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
   const abort = useRef<AbortController | null>(null)
-  const [applied, setApplied] = useState<CancellationFilters>(initial)
 
   useEffect(() => {
     if (disconnected) return
@@ -67,19 +65,6 @@ export default memo(function CancellationDashboard() {
     return () => abort.current?.abort()
   }, [applied, disconnected])
 
-  function apply(event: FormEvent) {
-    event.preventDefault()
-    setApplied(filters)
-    setReport(undefined)
-    setFailed(false)
-  }
-
-  const modeOptions = [
-    { value: 'rail', label: 'Rail' },
-    { value: 'bus', label: 'Bus' },
-  ]
-  const stationOptions = [...railStations].sort((first, second) => first.name.localeCompare(second.name))
-
   if (failed && !report) return <p>Cancellation report unavailable.</p>
   if (!report) return <p>Loading cancellation report…</p>
 
@@ -92,54 +77,16 @@ export default memo(function CancellationDashboard() {
       </h2>
       <p className="cancellation-generated">Report generated <Time at={report.generatedAt} /></p>
 
-      <form className="cancellation-filters" onSubmit={apply}>
-        <label>
-          Mode
-          <select value={filters.mode} onChange={event => setFilters({ ...filters, mode: event.target.value })}>
-            {modeOptions.map(option => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Line / route
-          <select value={filters.line} onChange={event => setFilters({ ...filters, line: event.target.value })}>
-            <option value="">All</option>
-            {railLines.map(line => (
-              <option key={line.code} value={line.code}>{line.name} ({line.code})</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Direction
-          <select value={filters.direction} onChange={event => setFilters({ ...filters, direction: event.target.value })}>
-            <option value="">All</option>
-            <option value="N">Northbound</option>
-            <option value="S">Southbound</option>
-            <option value="E">Eastbound</option>
-            <option value="W">Westbound</option>
-          </select>
-        </label>
-        <label>
-          Station / stop
-          <select value={filters.station} onChange={event => setFilters({ ...filters, station: event.target.value })}>
-            <option value="">All</option>
-            {stationOptions.map(station => (
-              <option key={station.id} value={stationKey(station.name)}>{station.name}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          From
-          <input type="date" value={filters.from} onChange={event => setFilters({ ...filters, from: event.target.value })} />
-        </label>
-        <label>
-          To
-          <input type="date" value={filters.to} onChange={event => setFilters({ ...filters, to: event.target.value })} />
-        </label>
-        <button className="board-button" type="submit">Apply filters</button>
-        {JSON.stringify(applied) !== JSON.stringify(filters) && <button className="board-button" type="button" onClick={() => setFilters(applied)}>Reset</button>}
-      </form>
+      <HistoryFilters
+        fields={filterFields}
+        initialFilters={initialFilters}
+        onApply={(next) => {
+          setApplied(next)
+          setReport(undefined)
+          setFailed(false)
+        }}
+        className="cancellation-filters"
+      />
 
       <div className="cancellation-grid">
         <HistoryMetric variant="coverage" label="Confirmed cancellations" value={number(summary.confirmed)} note="Explicitly confirmed trip cancellations, deduplicated across repeated and renewed alerts." />

@@ -18,11 +18,11 @@ export function useDisplayPreference<T>(name: string, initial: T | (() => T), va
     try {
       const saved = JSON.parse(localStorage.getItem(key) ?? 'null') as unknown
       if (valid(saved)) return saved
-    } catch { /* use the default when storage is unavailable */ }
+    } catch (error) { console.error(error) /* use the default when storage is unavailable */ }
     return typeof initial === 'function' ? (initial as () => T)() : initial
   })
   useEffect(() => {
-    try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* preferences still work for the session */ }
+    try { localStorage.setItem(key, JSON.stringify(value)) } catch (error) { console.error(error) /* preferences still work for the session */ }
   }, [key, value])
   return [value, setValue] as const
 }

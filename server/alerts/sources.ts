@@ -23,7 +23,7 @@ export function officialLink(value?: string) {
       url.search = ''
       return url.href
     }
-  } catch {
+  } catch (error) { console.error(error)
     // The published alert text remains available even without a valid URL.
   }
   return serviceUpdates

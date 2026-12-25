@@ -8,7 +8,7 @@ import { validateBackend } from './shared/backendOrigin.ts'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'CARTO_KEY')
   const cartoKey = (process.env.CARTO_KEY ?? env.CARTO_KEY ?? '').trim()
-  const proxy = { '/api': 'http://127.0.0.1:' + apiPort() }
+  const proxy = { '/api': { target: 'http://127.0.0.1:' + apiPort(), timeout: 300_000 } }
   const native = mode === 'mobile'
   const simulationAvailable = mode === 'development' || native && process.env.VITE_ENABLE_SIMULATION === 'true'
   const backend = native ? process.env.TRAINFINITY_ANDROID_BACKEND_URL?.trim() : undefined

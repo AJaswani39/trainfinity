@@ -45,7 +45,7 @@ async function probe() {
   try {
     const response = await fetchApi('/api/health', { signal: controller.signal, redirect: 'error' })
     reachable = response.status === 204 && response.headers.get('X-Trainfinity-Health') === '1'
-  } catch { /* an available network does not guarantee access to Express */ }
+  } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) console.error(error) /* an available network does not guarantee access to Express */ }
   finally { window.clearTimeout(timeout) }
   if (request !== controller) return
   request = undefined

@@ -164,7 +164,7 @@ function broadcast(entry: Entry, data: unknown, error: unknown | null) {
   for (const subscriber of entry.subscribers) {
     try {
       subscriber.options.onResult?.(data, error)
-    } catch { /* one subscriber must not break polling for the others */ }
+    } catch (error) { console.error(error) /* one subscriber must not break polling for the others */ }
   }
 }
 
@@ -260,7 +260,7 @@ export function subscribePoll(key: string, options: PollOptions): () => void {
   if (!first && entry.lastResult) {
     try {
       options.onResult?.(entry.lastResult.data, entry.lastResult.error)
-    } catch { /* one subscriber must not break polling for the others */ }
+    } catch (error) { console.error(error) /* one subscriber must not break polling for the others */ }
   }
   if (first && isActive()) void execute(entry)
   let active = true

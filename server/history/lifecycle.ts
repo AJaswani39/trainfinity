@@ -131,7 +131,7 @@ export class AlertLifecycle {
     for (const row of open) {
       const previous = JSON.parse(row.document) as RailAlert
       const updated = incoming.get(previous.id)
-      const status = alertStatus(previous, at)
+      const status = previous.periods.length === 0 ? 'active' : alertStatus(previous, at)
       if (status === 'expired') {
         this.close(row, at, 'expired')
       } else if (status !== row.status) {
@@ -154,7 +154,7 @@ export class AlertLifecycle {
     const document = JSON.stringify(alert)
     const fingerprint = signature(alert)
     const key = matchKey(alert)
-    const status = alertStatus(alert, at)
+    const status = alert.periods.length === 0 ? 'active' : alertStatus(alert, at)
     const old = previous && JSON.parse(previous.document) as RailAlert | undefined
     if (previous && old) {
       const isExtension = extended(old, alert)

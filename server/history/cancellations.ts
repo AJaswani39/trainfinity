@@ -62,7 +62,7 @@ interface CancellationReportInputs {
 
 function parseAlert(alertData: string | null): RailAlert | null {
   if (!alertData) return null
-  try { return JSON.parse(alertData) as RailAlert } catch { return null }
+  try { return JSON.parse(alertData) as RailAlert } catch (error) { console.error(error); return null }
 }
 
 function findCall(alert: RailAlert | null, station: string | null, scheduledDeparture: number | null) {

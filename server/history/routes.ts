@@ -9,7 +9,9 @@ import type { HistoryService } from './service.ts'
 
 function text(query: Request['query'], key: string, max = 120) {
   const value = query[key]
-  return typeof value === 'string' ? value.trim().slice(0, max) : undefined
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim().slice(0, max)
+  return trimmed === '' ? undefined : trimmed
 }
 
 function integer(query: Request['query'], key: string) {
@@ -71,7 +73,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
           minimumDuration: Math.min(integer(request.query, 'minutes') ?? 0, 3650 * 1440) * 60_000,
           offset: integer(request.query, 'offset') },
       }))
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Alert lifecycle history is unavailable.' })
     }
   })
@@ -86,7 +88,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       response.set('Cache-Control', 'no-store').json(await history.request({
         kind: 'alert-timeline', incident, before: integer(request.query, 'before'),
       }))
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Alert lifecycle timeline is unavailable.' })
     }
   })
@@ -96,7 +98,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       const query = filter(request.query)
       const limit = Math.min(integer(request.query, 'limit') ?? 30, 100)
       response.json(await history.request<HistoryPage>({ kind: 'history', filter: query, limit }))
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'History is unavailable.' })
     }
   })
@@ -104,7 +106,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
   app.get('/api/history/stats', async (_request, response) => {
     try {
       response.json(await history.request<HistoryStats>({ kind: 'stats' }))
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'History is unavailable.' })
     }
   })
@@ -114,7 +116,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       response.set('Cache-Control', 'no-store').json(await history.request<StorageReport>({
         kind: 'storage', fresh: request.query.fresh === '1',
       }))
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Storage report is unavailable.' })
     }
   })
@@ -122,7 +124,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
   app.get('/api/history/coverage', async (_request, response) => {
     try {
       response.set('Cache-Control', 'no-store').json(await history.request<CoverageReport>({ kind: 'coverage' }))
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Coverage report is unavailable.' })
     }
   })
@@ -147,7 +149,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       response.set('Cache-Control', 'no-store').json(await history.request<DelayReport>({
         kind: 'delay', from, to, line, direction, station, mode,
       }))
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Delay report is unavailable.' })
     }
   })
@@ -172,7 +174,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       response.set('Cache-Control', 'no-store').json(await history.request<CancellationReport>({
         kind: 'cancellations', from, to, line, direction, station, mode,
       }))
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Cancellation report is unavailable.' })
     }
   })
@@ -198,7 +200,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       response.set('Cache-Control', 'no-store').json(await history.request<PromotionReport>({
         kind: 'promotions', from, to, line, direction, station, destination, mode,
       }))
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Promotion report is unavailable.' })
     }
   })
@@ -224,7 +226,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       response.set('Cache-Control', 'no-store').json(await history.request<PredictionReport>({
         kind: 'predictions', from, to, line, direction, station, mode, finalTripsOnly,
       }))
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Prediction report is unavailable.' })
     }
   })
@@ -264,7 +266,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       response.set('Cache-Control', 'no-store').json(await history.request<ReliabilityReport>({
         kind: 'reliability', from, to, line, direction, station, destination, transferStation, incomingRoute, connectingRoute, transferMode, timeOfDay, dayOfWeek, finalConnectionsOnly, evidenceQuality, mode,
       }))
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Reliability report is unavailable.' })
     }
   })
@@ -278,7 +280,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     try {
       const report = await history.request<TrendReport>({ kind: 'trends', query: parsed.query })
       response.set('Cache-Control', 'no-store').json(report)
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Trend report is unavailable.', code: 'trend-unavailable' })
     }
   })
@@ -287,7 +289,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     if (!parsed.ok) return undefined
     try {
       return await history.request<TrendReport>({ kind: 'trends', query: parsed.query })
-    } catch {
+    } catch (error) { console.error(error)
       return undefined
     }
   }
@@ -315,7 +317,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
         resultLimits: report.resultLimits,
       }
       response.set('Cache-Control', 'no-store').json(body)
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Trend patterns are unavailable.', code: 'trend-unavailable' })
     }
   })
@@ -342,7 +344,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
         warnings: report.warnings,
       }
       response.set('Cache-Control', 'no-store').json(body)
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'Trend promotion data is unavailable.', code: 'trend-unavailable' })
     }
   })
@@ -360,7 +362,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       })
       if (!path) response.status(404).json({ message: 'No recorded path for this train run yet.' })
       else response.json(path)
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'History is unavailable.' })
     }
   })
@@ -375,7 +377,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       response.on('close', () => stream.destroy())
       stream.on('error', () => response.destroy())
       stream.pipe(response)
-    } catch {
+    } catch (error) { console.error(error)
       response.status(503).json({ message: 'History export is unavailable.' })
     }
   })

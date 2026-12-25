@@ -190,7 +190,7 @@ export class HistoryDatabase {
 
   private fileBytes(suffix: string) {
     if (this.settings.path === ':memory:') return 0
-    try { return statSync(this.settings.path + suffix).size } catch { return 0 }
+    try { return statSync(this.settings.path + suffix).size } catch (error) { console.error(error); return 0 }
   }
 
   private recordSnapshot(at: number) {
@@ -233,7 +233,7 @@ export class HistoryDatabase {
         this.setMeta('last_integrity_at', String(Date.now()))
         this.setMeta('last_fk_violations', String(violations))
       }
-    } catch { void 0 }
+    } catch (error) { console.error(error); void 0 }
   }
 
   private batch(work: () => void) {
@@ -242,7 +242,7 @@ export class HistoryDatabase {
       work()
       this.db.exec('COMMIT')
     } catch (error) {
-      try { this.db.exec('ROLLBACK') } catch { void 0 }
+      try { this.db.exec('ROLLBACK') } catch (error) { console.error(error); void 0 }
       throw error
     }
     this.afterCommit()
@@ -1416,7 +1416,7 @@ export class HistoryDatabase {
         }).reduce((sum, row) => sum + row.events, 0)
         outsideCalendar = totals.events - withinCalendar
       }
-    } catch { /* No bundled GTFS calendar available to validate attribution against. */ }
+    } catch (error) { console.error(error) /* No bundled GTFS calendar available to validate attribution against. */ }
 
     const monitor = this.one<{ lastSuccess: number | null; lastAttempt: number | null; healthy: number | null }>(
       'SELECT last_success AS lastSuccess, last_attempt AS lastAttempt, healthy FROM monitor_state WHERE id=1')

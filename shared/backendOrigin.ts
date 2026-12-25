@@ -5,5 +5,5 @@ export function validateBackend(value: string) {
     const url = new URL(value.trim())
     return url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/'
       && !url.search && !url.hash && url.origin !== androidOrigin ? url.origin : undefined
-  } catch { return undefined }
+  } catch (error) { console.error(error); return undefined }
 }

@@ -71,7 +71,7 @@ export function installAlertRoutes(app: Express, ttlMs: number, rail: () => Rail
     try {
       snapshot.conflicts = findConflicts(authoritative, live, now)
       if (snapshot.conflicts.length) history?.record({ kind: 'alert-conflicts', at: now, conflicts: snapshot.conflicts })
-    } catch {
+    } catch (error) { console.error(error)
       snapshot.conflicts = []
       console.warn('MARTA alert reconciliation unavailable')
     }

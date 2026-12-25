@@ -1,5 +1,17 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import ErrorBoundary from './ErrorBoundary.tsx'
+
+const STORAGE_KEY = 'trainfinity:intelligence-dashboard:open-sections'
+
+function loadOpenSections(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) return JSON.parse(raw) as Record<string, boolean>
+  } catch (error) { console.error(error)
+    // ignore
+  }
+  return { coverage: true }
+}
 
 const CoverageDashboard = lazy(() => import('./CoverageDashboard.tsx'))
 const DelayDashboard = lazy(() => import('./DelayDashboard.tsx'))
@@ -19,7 +31,10 @@ function Section({ title, open, onToggle, children }: { title: string; open: boo
 }
 
 export default function IntelligenceDashboard() {
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({ coverage: true })
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>(loadOpenSections)
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(openSections)) } catch (error) { console.error(error) /* ignore */ }
+  }, [openSections])
   const toggle = (key: string) => (open: boolean) =>
     setOpenSections(prev => ({ ...prev, [key]: open }))
 

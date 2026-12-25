@@ -31,6 +31,7 @@ export type HistoryCommand =
 const database = new HistoryDatabase(workerData)
 database.start(Date.now())
 parentPort?.on('message', ({ id, command }: { id?: number; command: HistoryCommand }) => {
+  const started = Date.now()
   try {
     let result: unknown
     switch (command.kind) {
@@ -53,13 +54,15 @@ parentPort?.on('message', ({ id, command }: { id?: number; command: HistoryComma
       case 'reliability': result = database.reliabilityReport(command); break
       case 'trends': result = database.trendReport(command.query); break
       case 'close': {
-        try { database.checkpointNow() } catch { void 0 }
+        try { database.checkpointNow() } catch (error) { console.error(error); void 0 }
         database.close()
         break
       }
     }
     if (id !== undefined) parentPort?.postMessage({ id, result })
-  } catch {
+    const elapsed = Date.now() - started
+    if (elapsed > 1000) console.warn(`Worker command ${command.kind} took ${elapsed}ms`)
+  } catch (error) { console.error(error)
     parentPort?.postMessage({ id, failed: true })
   }
 })

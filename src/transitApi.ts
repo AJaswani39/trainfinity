@@ -14,7 +14,7 @@ function readBackend() {
   try {
     const stored = localStorage.getItem(storageKey)
     if (stored !== null) return validateBackend(stored)
-  } catch { /* use the build-time default */ }
+  } catch (error) { console.error(error) /* use the build-time default */ }
   return validateBackend(__ANDROID_BACKEND__)
 }
 
@@ -26,7 +26,7 @@ export function setBackend(value: string) {
   if (!next) return false
   if (next !== backend) {
     backend = next
-    try { localStorage.setItem(storageKey, next) } catch { /* available for this session */ }
+    try { localStorage.setItem(storageKey, next) } catch (error) { console.error(error) /* available for this session */ }
     window.dispatchEvent(new Event(backendChangeEvent))
   }
   return true

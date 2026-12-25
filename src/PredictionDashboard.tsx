@@ -1,14 +1,12 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { stationKey } from '../shared/stationNames.ts'
 import type { PredictionReport, PredictionHorizon, PredictionAccuracyStats } from '../shared/history.ts'
-import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
 import { atlantaDate, number } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
+import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
@@ -28,15 +26,29 @@ async function predictionJson<T>(query: string, signal?: AbortSignal): Promise<T
   return fetchJson<T>('/api/history/predictions' + query, { signal })
 }
 
-interface PredictionFilters {
-  mode: string
-  line: string
-  direction: string
-  station: string
-  from: string
-  to: string
-  finalTripsOnly: boolean
-}
+const initialFilters: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', from: '', to: '', finalTripsOnly: 'false' }
+
+const filterFields: HistoryFilterField[] = [
+  { type: 'mode' },
+  { type: 'line' },
+  { type: 'direction' },
+  { type: 'station' },
+  { type: 'from' },
+  { type: 'to' },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label className="checkbox-label">
+        <input
+          type="checkbox"
+          checked={filters.finalTripsOnly === 'true'}
+          onChange={event => setFilters({ ...filters, finalTripsOnly: String(event.target.checked) })}
+        />
+        Final trips only
+      </label>
+    ),
+  },
+]
 
 function AccuracyHorizonTable({ group }: { group: { label: string; horizons: Record<PredictionHorizon, PredictionAccuracyStats> } }) {
   return (
@@ -167,14 +179,12 @@ function StabilityTable({ groups, title }: { groups: { label: string; stats: { t
 }
 
 export default memo(function PredictionDashboard() {
-  const initial: PredictionFilters = { mode: 'rail', line: '', direction: '', station: '', from: '', to: '', finalTripsOnly: false }
-  const [filters, setFilters] = useState<PredictionFilters>(initial)
+  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
   const [report, setReport] = useState<PredictionReport>()
   const [failed, setFailed] = useState(false)
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
   const abort = useRef<AbortController | null>(null)
-  const [applied, setApplied] = useState<PredictionFilters>(initial)
 
   useEffect(() => {
     if (disconnected) return
@@ -186,7 +196,7 @@ export default memo(function PredictionDashboard() {
       station: applied.station,
       from: applied.from,
       to: applied.to,
-      finalTripsOnly: String(applied.finalTripsOnly),
+      finalTripsOnly: applied.finalTripsOnly,
     }).toString()
     void predictionJson<PredictionReport>('?' + query, abort.current.signal).then(data => {
       if (abort.current?.signal.aborted) return
@@ -197,19 +207,6 @@ export default memo(function PredictionDashboard() {
     })
     return () => abort.current?.abort()
   }, [applied, disconnected])
-
-  function apply(event: FormEvent) {
-    event.preventDefault()
-    setApplied(filters)
-    setReport(undefined)
-    setFailed(false)
-  }
-
-  const modeOptions = [
-    { value: 'rail', label: 'Rail' },
-    { value: 'bus', label: 'Bus' },
-  ]
-  const stationOptions = [...railStations].sort((first, second) => first.name.localeCompare(second.name))
 
   if (failed && !report) return <p>Prediction report unavailable.</p>
   if (!report) return <p>Loading prediction report…</p>
@@ -223,58 +220,16 @@ export default memo(function PredictionDashboard() {
       </h2>
       <p className="prediction-generated">Report generated <Time at={report.generatedAt} /></p>
 
-      <form className="prediction-filters" onSubmit={apply}>
-        <label>
-          Mode
-          <select value={filters.mode} onChange={event => setFilters({ ...filters, mode: event.target.value })}>
-            {modeOptions.map(option => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Line / route
-          <select value={filters.line} onChange={event => setFilters({ ...filters, line: event.target.value })}>
-            <option value="">All</option>
-            {railLines.map(line => (
-              <option key={line.code} value={line.code}>{line.name} ({line.code})</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Direction
-          <select value={filters.direction} onChange={event => setFilters({ ...filters, direction: event.target.value })}>
-            <option value="">All</option>
-            <option value="N">Northbound</option>
-            <option value="S">Southbound</option>
-            <option value="E">Eastbound</option>
-            <option value="W">Westbound</option>
-          </select>
-        </label>
-        <label>
-          Station / stop
-          <select value={filters.station} onChange={event => setFilters({ ...filters, station: event.target.value })}>
-            <option value="">All</option>
-            {stationOptions.map(station => (
-              <option key={station.id} value={stationKey(station.name)}>{station.name}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          From
-          <input type="date" value={filters.from} onChange={event => setFilters({ ...filters, from: event.target.value })} />
-        </label>
-        <label>
-          To
-          <input type="date" value={filters.to} onChange={event => setFilters({ ...filters, to: event.target.value })} />
-        </label>
-        <label className="checkbox-label">
-          <input type="checkbox" checked={filters.finalTripsOnly} onChange={event => setFilters({ ...filters, finalTripsOnly: event.target.checked })} />
-          Final trips only
-        </label>
-        <button className="board-button" type="submit">Apply filters</button>
-        {JSON.stringify(applied) !== JSON.stringify(filters) && <button className="board-button" type="button" onClick={() => setFilters(applied)}>Reset</button>}
-      </form>
+      <HistoryFilters
+        fields={filterFields}
+        initialFilters={initialFilters}
+        onApply={(next) => {
+          setApplied(next)
+          setReport(undefined)
+          setFailed(false)
+        }}
+        className="prediction-filters"
+      />
 
       <div className="prediction-grid">
         <HistoryMetric variant="prediction" label="Total predictions analyzed" value={number(summary.totalPredictionsAnalyzed)} />
@@ -355,7 +310,7 @@ export default memo(function PredictionDashboard() {
             <tr><td>Line / route</td><td>{report.scope.line ?? 'All'}</td></tr>
             <tr><td>Direction</td><td>{report.scope.direction ?? 'All'}</td></tr>
             <tr><td>Station</td><td>{report.scope.station ?? 'All'}</td></tr>
-            <tr><td>Final trips only</td><td>{report.scope.finalTripsOnly ? 'Yes' : 'No'}</td></tr>
+            <tr><td>Final trips only</td><td>{applied.finalTripsOnly === 'true' ? 'Yes' : 'No'}</td></tr>
             <tr><td>Range</td><td>{serviceRange.from && serviceRange.to ? `${serviceRange.from} → ${serviceRange.to}` : 'All retained history'}</td></tr>
             <tr><td>Service days</td><td>{number(serviceRange.days)}</td></tr>
           </tbody>

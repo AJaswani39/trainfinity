@@ -126,7 +126,7 @@ const YourWayBack = memo(function YourWayBack() {
       const board = await response.json()
       setBusData(board)
       setBusFailed(false)
-    } catch { setBusFailed(true); setBusData(null) }
+    } catch (error) { console.error(error); setBusFailed(true); setBusData(null) }
   }, [busStopForBoard])
 
   useEffect(() => {

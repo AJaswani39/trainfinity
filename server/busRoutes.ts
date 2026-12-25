@@ -149,7 +149,7 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
     try {
       response.set('Cache-Control', 'public, max-age=3600')
         .json(await jobs.request({ kind: 'geometry', route: request.params.route }))
-    } catch { response.status(503).json({ message: 'Bus route geometry unavailable.' }) }
+    } catch (error) { console.error(error); response.status(503).json({ message: 'Bus route geometry unavailable.' }) }
   })
 
   app.get('/api/bus/stops/:stop', async (request, response) => {
@@ -168,7 +168,7 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
       response.set('Cache-Control', 'no-store')
         .json(await jobs.request({ kind: 'board', stop: request.params.stop,
           evidence: await evidence(simulated, now, disruptionState(request.query.disruptionState)) }))
-    } catch { response.status(503).json({ message: 'Bus departures unavailable.' }) }
+    } catch (error) { console.error(error); response.status(503).json({ message: 'Bus departures unavailable.' }) }
   })
 
   function validStop(value: unknown): value is string {
@@ -195,7 +195,7 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
           && item.arrivalDelayMs >= 0 && item.arrivalDelayMs <= 3600000
       })) return undefined
       return parsed as DisruptionState
-    } catch { return undefined }
+    } catch (error) { console.error(error); return undefined }
   }
 
   app.get('/api/bus/journeys', async (request, response) => {
@@ -218,7 +218,7 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
           throw new Error('invalid candidates')
         }
         origins = parsed
-      } catch {
+      } catch (error) { console.error(error)
         response.status(400).json({ message: 'Choose valid nearby boarding stops.' })
         return
       }
@@ -245,6 +245,6 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
         cachedPlans.set(key, plan)
       }
       response.set('Cache-Control', 'no-store').json(await plan)
-    } catch { response.status(503).json({ message: 'Multimodal timetable unavailable.' }) }
+    } catch (error) { console.error(error); response.status(503).json({ message: 'Multimodal timetable unavailable.' }) }
   })
 }

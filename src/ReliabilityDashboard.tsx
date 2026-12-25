@@ -1,5 +1,4 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
 import { Clock, AlertTriangle, TrendingDown, TrendingUp, AlertCircle, CheckCircle, XCircle, MinusCircle, HelpCircle } from 'lucide-react'
 import { stationKey } from '../shared/stationNames.ts'
 import type { ReliabilityReport, TransferMode, RiskClassification } from '../shared/history.ts'
@@ -9,6 +8,7 @@ import { fetchJson } from './transitApi.ts'
 import { formatMs, time } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
+import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time>
@@ -36,41 +36,152 @@ function RiskBadge({ classification }: { classification: RiskClassification }) {
   )
 }
 
-interface ReliabilityFilters {
-  mode: string
-  line: string
-  direction: string
-  station: string
-  destination: string
-  transferStation: string
-  incomingRoute: string
-  connectingRoute: string
-  transferMode: string
-  timeOfDay: string
-  dayOfWeek: string
-  finalConnectionsOnly: boolean
-  evidenceQuality: string
-  from: string
-  to: string
-}
-
 async function reliabilityJson<T>(query: string, signal?: AbortSignal): Promise<T> {
   return fetchJson<T>('/api/history/reliability' + query, { signal })
 }
 
+const initialFilters: Record<string, string> = {
+  mode: 'rail', line: '', direction: '', station: '', destination: '', transferStation: '',
+  incomingRoute: '', connectingRoute: '', transferMode: '', timeOfDay: '', dayOfWeek: '',
+  finalConnectionsOnly: 'false', evidenceQuality: 'all', from: '', to: '',
+}
+
+const destinationOptions = ['DORAVILLE', 'NORTH SPRINGS', 'AIRPORT', 'HAMILTON E. HOLMES', 'INDIAN CREEK', 'EDGEWOOD/CANDLER PARK', 'BANKHEAD', 'KING MEMORIAL']
+const transferModeOptions: { value: TransferMode; label: string }[] = [
+  { value: 'rail-to-rail', label: 'Rail → Rail' },
+  { value: 'rail-to-bus', label: 'Rail → Bus' },
+  { value: 'bus-to-rail', label: 'Bus → Rail' },
+  { value: 'bus-to-bus', label: 'Bus → Bus' },
+]
+const evidenceQualityOptions = [
+  { value: 'all', label: 'All evidence' },
+  { value: 'scheduled', label: 'Scheduled only' },
+  { value: 'predicted', label: 'Predicted only' },
+  { value: 'observed', label: 'Observed only' },
+]
+const dayOfWeekOptions = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+const filterFields: HistoryFilterField[] = [
+  { type: 'mode' },
+  { type: 'line' },
+  { type: 'direction' },
+  { type: 'station' },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Transfer Station
+        <select value={filters.transferStation ?? ''} onChange={event => setFilters({ ...filters, transferStation: event.target.value })}>
+          <option value="">All stations</option>
+          {railStations.map(station => <option key={station.id} value={stationKey(station.name)}>{station.name}</option>)}
+        </select>
+      </label>
+    ),
+  },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Incoming Route
+        <select value={filters.incomingRoute ?? ''} onChange={event => setFilters({ ...filters, incomingRoute: event.target.value })}>
+          <option value="">All routes</option>
+          {railLines.map(line => <option key={line.code} value={line.code}>{line.name}</option>)}
+        </select>
+      </label>
+    ),
+  },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Connecting Route
+        <select value={filters.connectingRoute ?? ''} onChange={event => setFilters({ ...filters, connectingRoute: event.target.value })}>
+          <option value="">All routes</option>
+          {railLines.map(line => <option key={line.code} value={line.code}>{line.name}</option>)}
+        </select>
+      </label>
+    ),
+  },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Destination
+        <select value={filters.destination ?? ''} onChange={event => setFilters({ ...filters, destination: event.target.value })}>
+          <option value="">All destinations</option>
+          {destinationOptions.map(dest => <option key={dest} value={dest}>{dest}</option>)}
+        </select>
+      </label>
+    ),
+  },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Transfer Mode
+        <select value={filters.transferMode ?? ''} onChange={event => setFilters({ ...filters, transferMode: event.target.value })}>
+          <option value="">All modes</option>
+          {transferModeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+        </select>
+      </label>
+    ),
+  },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Evidence Quality
+        <select value={filters.evidenceQuality ?? ''} onChange={event => setFilters({ ...filters, evidenceQuality: event.target.value })}>
+          {evidenceQualityOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+        </select>
+      </label>
+    ),
+  },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Time of Day (0-23)
+        <input type="number" min="0" max="23" value={filters.timeOfDay ?? ''} onChange={event => setFilters({ ...filters, timeOfDay: event.target.value })} />
+      </label>
+    ),
+  },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label>
+        Day of Week
+        <select value={filters.dayOfWeek ?? ''} onChange={event => setFilters({ ...filters, dayOfWeek: event.target.value })}>
+          <option value="">All days</option>
+          {dayOfWeekOptions.map(day => <option key={day} value={day}>{day}</option>)}
+        </select>
+      </label>
+    ),
+  },
+  {
+    type: 'custom',
+    render: ({ filters, setFilters }) => (
+      <label className="checkbox-label">
+        <input
+          type="checkbox"
+          checked={filters.finalConnectionsOnly === 'true'}
+          onChange={event => setFilters({ ...filters, finalConnectionsOnly: String(event.target.checked) })}
+        />
+        Final connections only
+      </label>
+    ),
+  },
+  { type: 'from' },
+  { type: 'to' },
+]
+
 export default memo(function ReliabilityDashboard() {
-  const initial: ReliabilityFilters = {
-    mode: 'rail', line: '', direction: '', station: '', destination: '', transferStation: '',
-    incomingRoute: '', connectingRoute: '', transferMode: '', timeOfDay: '', dayOfWeek: '',
-    finalConnectionsOnly: false, evidenceQuality: 'all', from: '', to: '',
-  }
-  const [filters, setFilters] = useState<ReliabilityFilters>(initial)
+  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
   const [report, setReport] = useState<ReliabilityReport>()
   const [failed, setFailed] = useState(false)
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
   const abort = useRef<AbortController | null>(null)
-  const [applied, setApplied] = useState<ReliabilityFilters>(initial)
 
   useEffect(() => {
     if (disconnected) return
@@ -87,7 +198,7 @@ export default memo(function ReliabilityDashboard() {
       transferMode: applied.transferMode,
       timeOfDay: applied.timeOfDay,
       dayOfWeek: applied.dayOfWeek,
-      finalConnectionsOnly: String(applied.finalConnectionsOnly),
+      finalConnectionsOnly: applied.finalConnectionsOnly,
       evidenceQuality: applied.evidenceQuality,
       from: applied.from,
       to: applied.to,
@@ -101,34 +212,6 @@ export default memo(function ReliabilityDashboard() {
     })
     return () => abort.current?.abort()
   }, [applied, disconnected])
-
-  function apply(event: FormEvent) {
-    event.preventDefault()
-    setApplied(filters)
-    setReport(undefined)
-    setFailed(false)
-  }
-
-  const modeOptions = [
-    { value: 'rail', label: 'Rail' },
-    { value: 'bus', label: 'Bus' },
-  ]
-  const lineOptions = railLines.map(line => ({ value: line.code, label: line.name }))
-  const stationOptions = [...railStations].sort((first, second) => first.name.localeCompare(second.name))
-  const destinationOptions = ['DORAVILLE', 'NORTH SPRINGS', 'AIRPORT', 'HAMILTON E. HOLMES', 'INDIAN CREEK', 'EDGEWOOD/CANDLER PARK', 'BANKHEAD', 'KING MEMORIAL']
-  const transferModeOptions: { value: TransferMode; label: string }[] = [
-    { value: 'rail-to-rail', label: 'Rail → Rail' },
-    { value: 'rail-to-bus', label: 'Rail → Bus' },
-    { value: 'bus-to-rail', label: 'Bus → Rail' },
-    { value: 'bus-to-bus', label: 'Bus → Bus' },
-  ]
-  const evidenceQualityOptions = [
-    { value: 'all', label: 'All evidence' },
-    { value: 'scheduled', label: 'Scheduled only' },
-    { value: 'predicted', label: 'Predicted only' },
-    { value: 'observed', label: 'Observed only' },
-  ]
-  const dayOfWeekOptions = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
   if (failed && !report) return <p>Reliability report unavailable.</p>
   if (!report) return <p>Loading reliability report…</p>
@@ -147,111 +230,18 @@ export default memo(function ReliabilityDashboard() {
       </h2>
       <p className="reliability-generated">Report generated <Time at={report.generatedAt} /></p>
 
-      <form onSubmit={apply} className="reliability-filters">
-        <div className="filter-row">
-          <label>
-            Mode
-            <select value={filters.mode} onChange={e => setFilters(f => ({ ...f, mode: e.target.value }))}>
-              {modeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </label>
-          <label>
-            Line / Route
-            <select value={filters.line} onChange={e => setFilters(f => ({ ...f, line: e.target.value }))}>
-              <option value="">All lines</option>
-              {lineOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </label>
-          <label>
-            Direction
-            <select value={filters.direction} onChange={e => setFilters(f => ({ ...f, direction: e.target.value }))}>
-              <option value="">All directions</option>
-              <option value="N">Northbound</option>
-              <option value="S">Southbound</option>
-              <option value="E">Eastbound</option>
-              <option value="W">Westbound</option>
-            </select>
-          </label>
-        </div>
-        <div className="filter-row">
-          <label>
-            Transfer Station
-            <select value={filters.transferStation} onChange={e => setFilters(f => ({ ...f, transferStation: e.target.value }))}>
-              <option value="">All stations</option>
-              {stationOptions.map(opt => <option key={opt.id} value={stationKey(opt.name)}>{opt.name}</option>)}
-            </select>
-          </label>
-          <label>
-            Incoming Route
-            <select value={filters.incomingRoute} onChange={e => setFilters(f => ({ ...f, incomingRoute: e.target.value }))}>
-              <option value="">All routes</option>
-              {lineOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </label>
-          <label>
-            Connecting Route
-            <select value={filters.connectingRoute} onChange={e => setFilters(f => ({ ...f, connectingRoute: e.target.value }))}>
-              <option value="">All routes</option>
-              {lineOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </label>
-        </div>
-        <div className="filter-row">
-          <label>
-            Destination
-            <select value={filters.destination} onChange={e => setFilters(f => ({ ...f, destination: e.target.value }))}>
-              <option value="">All destinations</option>
-              {destinationOptions.map(dest => <option key={dest} value={dest}>{dest}</option>)}
-            </select>
-          </label>
-          <label>
-            Transfer Mode
-            <select value={filters.transferMode} onChange={e => setFilters(f => ({ ...f, transferMode: e.target.value }))}>
-              <option value="">All modes</option>
-              {transferModeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </label>
-          <label>
-            Evidence Quality
-            <select value={filters.evidenceQuality} onChange={e => setFilters(f => ({ ...f, evidenceQuality: e.target.value }))}>
-              {evidenceQualityOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-            </select>
-          </label>
-        </div>
-        <div className="filter-row">
-          <label>
-            Time of Day (0-23)
-            <input type="number" min="0" max="23" value={filters.timeOfDay} onChange={e => setFilters(f => ({ ...f, timeOfDay: e.target.value }))} />
-          </label>
-          <label>
-            Day of Week
-            <select value={filters.dayOfWeek} onChange={e => setFilters(f => ({ ...f, dayOfWeek: e.target.value }))}>
-              <option value="">All days</option>
-              {dayOfWeekOptions.map(day => <option key={day} value={day}>{day}</option>)}
-            </select>
-          </label>
-          <label className="checkbox-label">
-            <input type="checkbox" checked={filters.finalConnectionsOnly} onChange={e => setFilters(f => ({ ...f, finalConnectionsOnly: e.target.checked }))} />
-            Final connections only
-          </label>
-        </div>
-        <div className="filter-row">
-          <label>
-            From (YYYY-MM-DD)
-            <input type="date" value={filters.from} onChange={e => setFilters(f => ({ ...f, from: e.target.value }))} />
-          </label>
-          <label>
-            To (YYYY-MM-DD)
-            <input type="date" value={filters.to} onChange={e => setFilters(f => ({ ...f, to: e.target.value }))} />
-          </label>
-        </div>
-        <div className="filter-actions">
-          <button type="submit">Apply</button>
-          {JSON.stringify(applied) !== JSON.stringify(filters) && <button type="button" onClick={() => setFilters(applied)}>Reset</button>}
-        </div>
-      </form>
+      <HistoryFilters
+        fields={filterFields}
+        initialFilters={initialFilters}
+        onApply={(next) => {
+          setApplied(next)
+          setReport(undefined)
+          setFailed(false)
+        }}
+        className="reliability-filters"
+      />
 
-        <HistoryWarnings warnings={warnings} />
+      <HistoryWarnings warnings={warnings} />
 
       <section className="reliability-section">
         <h3>Summary</h3>
@@ -277,7 +267,7 @@ export default memo(function ReliabilityDashboard() {
             <>
               {historicalReliability.evidenceQuality === 'sufficient' ? <span className="quality-sufficient">Sufficient</span> :
                historicalReliability.evidenceQuality === 'sparse' ? <span className="quality-sparse">Sparse</span> :
-               <span className="quality-insufficient">Insufficient</span>}
+                <span className="quality-insufficient">Insufficient</span>}
               {' '}({historicalReliability.sampleSize} observed, {historicalReliability.observationCoverage > 0 ? Math.round(historicalReliability.observationCoverage * 100) : 0}% coverage)
             </>
           } icon={<HelpCircle size={20} aria-hidden="true" />} note={

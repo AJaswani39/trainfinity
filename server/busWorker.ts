@@ -227,7 +227,7 @@ function handle(command: BusCommand) {
 parentPort?.on('message', ({ id, command }: { id: number; command: BusCommand }) => {
   try {
     parentPort?.postMessage({ id, result: handle(command) })
-  } catch {
+  } catch (error) { console.error(error)
     parentPort?.postMessage({ id, failed: true })
   }
 })

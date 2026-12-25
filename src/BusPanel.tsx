@@ -105,7 +105,7 @@ export default memo(function BusPanel({ catalog, snapshot, route, setRoute, geom
       {(failed || !snapshot.websiteAlerts.fresh || !snapshot.gtfsAlerts.fresh) && <p>Some alert sources could not be refreshed.</p>}
       {!notices.length && snapshot.websiteAlerts.fresh && snapshot.gtfsAlerts.fresh && !failed &&
         <p>No matching notices in the latest feeds.</p>}
-      <ul>{notices.map(alert => <li key={alert.id}><a href={alert.url} target="_blank" rel="noreferrer">{alert.text}</a></li>)}</ul>
+      <ul>{notices.map((alert, i) => <li key={alert.id + '-' + i}><a href={alert.url} target="_blank" rel="noreferrer">{alert.text}</a></li>)}</ul>
       <a href="https://itsmarta.com/bus-reroutes.aspx" target="_blank" rel="noreferrer">MARTA bus reroutes and delays</a>
     </details>}
     </div>
