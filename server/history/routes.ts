@@ -1,8 +1,9 @@
 import { Readable } from 'node:stream'
 import type { Express, Request } from 'express'
-import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport, TrainPath, CoverageReport, DelayReport, CancellationReport, PromotionReport, PredictionReport, ReliabilityReport } from '../../shared/history.ts'
+import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport, TrainPath, CoverageReport, DelayReport, CancellationReport, PromotionReport, PredictionReport, ReliabilityReport, TrendReport, TrendPatternsResponse, TrendPromotionsResponse } from '../../shared/history.ts'
 import { stationKey } from '../../shared/stationNames.ts'
 import { lifecycleStatuses } from '../../shared/lifecycle.ts'
+import { parseTrendQuery } from './trends.ts'
 import type { HistoryFilter } from './database.ts'
 import type { HistoryService } from './service.ts'
 
@@ -265,6 +266,67 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       }))
     } catch {
       response.status(503).json({ message: 'Reliability report is unavailable.' })
+    }
+  })
+
+  app.get('/api/history/trends', async (request, response) => {
+    const parsed = parseTrendQuery(request.query as unknown as Record<string, unknown>)
+    if (!parsed.ok) {
+      response.status(400).json({ message: parsed.message, code: 'invalid-trend-parameters' })
+      return
+    }
+    try {
+      const report = await history.request<TrendReport>({ kind: 'trends', query: parsed.query })
+      response.set('Cache-Control', 'no-store').json(report)
+    } catch {
+      response.status(503).json({ message: 'Trend report is unavailable.', code: 'trend-unavailable' })
+    }
+  })
+
+  app.get('/api/history/trends/patterns', async (request, response) => {
+    const parsed = parseTrendQuery(request.query as unknown as Record<string, unknown>)
+    if (!parsed.ok) {
+      response.status(400).json({ message: parsed.message, code: 'invalid-trend-parameters' })
+      return
+    }
+    try {
+      const report = await history.request<TrendReport>({ kind: 'trends', query: parsed.query })
+      const body: TrendPatternsResponse = {
+        generatedAt: report.generatedAt,
+        schemaVersion: report.schemaVersion,
+        scope: report.scope,
+        currentWindow: report.currentWindow,
+        previousWindow: report.previousWindow,
+        patterns: report.patterns,
+        warnings: report.warnings,
+        resultLimits: report.resultLimits,
+      }
+      response.set('Cache-Control', 'no-store').json(body)
+    } catch {
+      response.status(503).json({ message: 'Trend patterns are unavailable.', code: 'trend-unavailable' })
+    }
+  })
+
+  app.get('/api/history/trends/promotions', async (request, response) => {
+    const parsed = parseTrendQuery(request.query as unknown as Record<string, unknown>)
+    if (!parsed.ok) {
+      response.status(400).json({ message: parsed.message, code: 'invalid-trend-parameters' })
+      return
+    }
+    try {
+      const report = await history.request<TrendReport>({ kind: 'trends', query: parsed.query })
+      const body: TrendPromotionsResponse = {
+        generatedAt: report.generatedAt,
+        schemaVersion: report.schemaVersion,
+        scope: report.scope,
+        currentWindow: report.currentWindow,
+        previousWindow: report.previousWindow,
+        promotions: report.promotions,
+        warnings: report.warnings,
+      }
+      response.set('Cache-Control', 'no-store').json(body)
+    } catch {
+      response.status(503).json({ message: 'Trend promotion data is unavailable.', code: 'trend-unavailable' })
     }
   })
 

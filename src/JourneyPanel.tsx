@@ -126,10 +126,10 @@ const JourneyCard = memo(function JourneyCard({ journey, buffer, final = false, 
     previousDeadlineReason: watched?.promotionReason ?? promotionReason,
   }), [signature, journey, walkMs, buffer, liveFresh, alertsFresh, promotion, watched?.latestJourneyStart, watched?.promotionReason, limiting, margins, legs, promotionReason, threateningLeg])
   const watchedJourneyRef = useRef(watchedJourney)
-  watchedJourneyRef.current = watchedJourney
   useEffect(() => {
+    watchedJourneyRef.current = watchedJourney
     if (watched?.signature === signature) dispatch(refreshWatchedJourney(watchedJourneyRef.current))
-  }, [signature, liveFresh, alertsFresh, journey, watched?.signature, dispatch])
+  }, [signature, liveFresh, alertsFresh, journey, watched?.signature, dispatch, watchedJourney])
   return <article className="journey-card">
     <div className="journey-badges">
       {final && <strong>FINAL CONNECTION</strong>}

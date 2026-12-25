@@ -954,3 +954,283 @@ export interface MarginDistributionBucket {
   predicted: number
   observed: number
 }
+
+/* Phase 8.8 — Trendfinity */
+
+export type TrendWindowPreset = 7 | 14 | 30 | 90
+
+export type TrendClassification = 'improving' | 'worsening' | 'stable'
+  | 'insufficient-evidence' | 'not-comparable'
+
+export type TrendDirection = 'higher-is-worse' | 'higher-is-better' | 'neutral'
+
+export type TrendUnit = 'count' | 'percent' | 'minutes' | 'seconds' | 'milliseconds' | 'ratio'
+
+export type TrendFamily = 'delay' | 'cancellation' | 'reliability' | 'promotion' | 'coverage'
+
+export interface TrendThresholds {
+  minSampleSize: number
+  minServiceDays: number
+  minCoverage: number
+  minCompleteness: number
+  minAbsoluteChange: number
+  minRelativeChangePercent: number
+  minPercentagePointChange: number
+  maxIncompleteServiceDayRatio: number
+}
+
+export interface TrendWindow {
+  from: string
+  to: string
+  days: number
+  label: string
+}
+
+export interface TrendPeriodData {
+  window: TrendWindow
+  calendarDays: number
+  observationServiceDays: number
+  scheduledServiceDays: number
+  serviceDaysWithData: number
+  missingServiceDays: number
+  partialServiceDays: number
+  incompleteServiceDays: number
+  incompleteServiceDayRatio: number
+  comparable: boolean
+  comparabilityLimitations: string[]
+  observationCount: number
+  scheduledDepartures: number
+  inferredArrivals: number
+  predictions: number
+  confirmedCancellations: number
+  promotions: number
+  coverage: number
+  completeness: number
+}
+
+export interface TrendPeriodValue {
+  value: number | null
+  sampleSize: number
+  observations: number
+  serviceDays: number
+  missingServiceDays: number
+  partialServiceDays: number
+  coverage: number
+  completeness: number
+  sufficient: boolean
+  unavailable: boolean
+  unavailableReason: string | null
+  label: string
+}
+
+export interface TrendEvidence {
+  currentSampleSize: number
+  previousSampleSize: number
+  currentObservations: number
+  previousObservations: number
+  currentServiceDays: number
+  previousServiceDays: number
+  currentMissingServiceDays: number
+  previousMissingServiceDays: number
+  currentPartialServiceDays: number
+  previousPartialServiceDays: number
+  observationCoverage: number
+  completeness: number
+  comparable: boolean
+  comparabilityLimitations: string[]
+  thresholds: TrendThresholds
+  statisticalTest: 'not_performed'
+  significance: 'not_assessed'
+  zeroDenominator: boolean
+  limitations: string[]
+  dataProvenance: string[]
+}
+
+export interface TrendMetric {
+  id: string
+  label: string
+  family: TrendFamily
+  mode: 'rail' | 'bus'
+  unit: TrendUnit
+  direction: TrendDirection
+  current: TrendPeriodValue
+  previous: TrendPeriodValue
+  absoluteChange: number | null
+  relativeChange: number | null
+  percentagePointChange: number | null
+  classification: TrendClassification
+  evidence: TrendEvidence
+  limitations: string[]
+  warnings: DataQualityWarning[]
+}
+
+export interface RecurringPattern {
+  id: string
+  category: 'delay' | 'cancellation' | 'connection_failure' | 'promotion' | 'reliability'
+  dimension: 'mode' | 'route' | 'rail_line' | 'direction' | 'station'
+    | 'day_of_week' | 'time_of_day' | 'transfer' | 'journey'
+  key: string
+  label: string
+  metric: string
+  occurrences: number
+  observationCount: number
+  firstServiceDate: string | null
+  lastServiceDate: string | null
+  severity: 'low' | 'moderate' | 'high'
+  recurring: boolean
+  isolated: boolean
+  causation: 'not_claimed'
+  evidence: {
+    sampleSize: number
+    observationCoverage: number
+    limitations: string[]
+  }
+}
+
+export interface TrendPromotionGroup {
+  label: string
+  promotions: number
+  serviceDates: number
+  routeLevel: number
+  stationLevel: number
+  destinationLevel: number
+  journeyLevel: number
+  observedInRealTime: number
+  historicalReconstructions: number
+  medianServiceWindowLostMinutes: number | null
+  maxServiceWindowLostMinutes: number | null
+}
+
+export interface TrendPromotionSummary {
+  promotionEvents: number
+  distinctServiceDates: number
+  routes: number
+  lines: number
+  directions: number
+  observedInRealTime: number
+  historicalReconstructions: number
+  scheduledFinalDepartureMin: number | null
+  scheduledFinalDepartureMax: number | null
+  revisedFinalDepartureMin: number | null
+  revisedFinalDepartureMax: number | null
+  serviceWindowLostMinutesTotal: number
+  medianServiceWindowLostMinutes: number | null
+  maxServiceWindowLostMinutes: number | null
+  scheduledDepartures: number
+  promotionRate: number | null
+}
+
+export interface TrendPromotionEvidence {
+  confirmedCancellationPromotions: number
+  observedInRealTime: number
+  historicalReconstructions: number
+  inferredPromotions: number
+  predictedPromotions: number
+  unknownOutcomes: number
+  currentSampleSize: number
+  previousSampleSize: number
+  currentObservations: number
+  previousObservations: number
+  currentServiceDays: number
+  previousServiceDays: number
+  observationCoverage: number
+  completeness: number
+  comparable: boolean
+  comparabilityLimitations: string[]
+  limitations: string[]
+  note: string
+}
+
+export interface TrendPromotionTrend {
+  mode: 'rail' | 'bus'
+  classificationBasis: 'promotion-rate' | 'promotion-count'
+  current: TrendPromotionSummary
+  previous: TrendPromotionSummary
+  absoluteChange: number | null
+  relativeChange: number | null
+  percentagePointChange: number | null
+  classification: TrendClassification
+  evidence: TrendPromotionEvidence
+  byRoute: TrendPromotionGroup[]
+  byDirection: TrendPromotionGroup[]
+  byDayOfWeek: TrendPromotionGroup[]
+  byTimeOfDay: TrendPromotionGroup[]
+  recoveryOptions: {
+    rescueCount: number
+    medianAdditionalTravelMs: number | null
+    meanAdditionalTravelMs: number | null
+    medianRescueMarginMs: number | null
+    note: string
+  }
+  limitations: string[]
+  warnings: DataQualityWarning[]
+}
+
+export interface TrendQuery {
+  window?: TrendWindowPreset | string | null
+  from?: string | null
+  to?: string | null
+  referenceDate?: string | null
+  mode?: 'rail' | 'bus' | null
+  line?: string | null
+  direction?: string | null
+  station?: string | null
+  dayOfWeek?: string | null
+  timeOfDay?: string | null
+  metric?: string | null
+  minSampleSize?: number | null
+  minCoverage?: number | null
+  minCompleteness?: number | null
+  minRelativeChangePercent?: number | null
+  minPercentagePointChange?: number | null
+  maxIncompleteServiceDayRatio?: number | null
+}
+
+export interface TrendReport {
+  generatedAt: number
+  schemaVersion: number
+  windowPreset: TrendWindowPreset | null
+  anchor: { source: 'reference-date' | 'newest-retained-service-date' | 'explicit-range'; date: string | null }
+  currentWindow: TrendWindow
+  previousWindow: TrendWindow
+  scope: {
+    mode: 'rail' | 'bus'
+    line: string | null
+    direction: string | null
+    station: string | null
+    dayOfWeek: string | null
+    timeOfDay: string | null
+    metric: string | null
+  }
+  thresholds: TrendThresholds
+  currentCoverage: TrendPeriodData
+  previousCoverage: TrendPeriodData
+  metrics: TrendMetric[]
+  patterns: RecurringPattern[]
+  promotions: TrendPromotionTrend
+  dataProvenance: string[]
+  warnings: DataQualityWarning[]
+  resultLimits: { maxPatterns: number; truncatedPatterns: boolean; maxMetrics: number }
+  metricSupport: MetricSupport[]
+}
+
+export interface TrendPatternsResponse {
+  generatedAt: number
+  schemaVersion: number
+  scope: TrendReport['scope']
+  currentWindow: TrendWindow
+  previousWindow: TrendWindow
+  patterns: RecurringPattern[]
+  warnings: DataQualityWarning[]
+  resultLimits: { maxPatterns: number; truncatedPatterns: boolean }
+}
+
+export interface TrendPromotionsResponse {
+  generatedAt: number
+  schemaVersion: number
+  scope: TrendReport['scope']
+  currentWindow: TrendWindow
+  previousWindow: TrendWindow
+  promotions: TrendPromotionTrend
+  warnings: DataQualityWarning[]
+}

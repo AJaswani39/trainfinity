@@ -39,7 +39,8 @@ import { buildCancellationReport, type CancellationInput, type ScheduledInput, t
 import { buildPromotionReport } from './promotions.ts'
 import { buildPredictionReport, type PredictionInput, type VerifiedObservationInput } from './predictions.ts'
 import { buildReliabilityReport, buildTransferConnections, buildCascadingStrandEvents, buildHistoricalRescues, buildServiceWindowReductions, type ReliabilityReportInputs } from './reliability.ts'
-import type { ReliabilityScope } from '../../shared/history.ts'
+import { buildTrendReport, resolveTrendWindows, type DelayPatternObservation } from './trends.ts'
+import type { ReliabilityScope, TrendReport, TrendQuery } from '../../shared/history.ts'
 
 interface Context {
   id: number
@@ -1402,6 +1403,158 @@ export class HistoryDatabase {
       departuresPerLine,
     }
     return buildCoverageReport(inputs)
+  }
+
+  trendReport(params: TrendQuery): TrendReport {
+    const generatedAt = Date.now()
+    const schemaVersion = Number(this.one<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
+    const mode = params.mode ?? 'rail'
+    const line = params.line ? String(params.line).toUpperCase() : null
+    const direction = params.direction ? String(params.direction).toUpperCase() : null
+    const station = params.station ?? null
+    const newest = this.newestServiceDateForTrends()
+    const { currentWindow, previousWindow, anchor } = resolveTrendWindows(params, newest)
+    const unionFrom = previousWindow.from
+    const unionTo = currentWindow.to
+    const atStart = Date.parse(`${unionFrom}T00:00:00Z`) - 2 * dayMs
+    const atEnd = Date.parse(`${unionTo}T00:00:00Z`) + 3 * dayMs
+
+    const scheduledConditions = ["s.kind = 'Scheduled'", "s.source <> ?", "s.service_date >= ?", "s.service_date <= ?"]
+    const scheduledValues: SQLInputValue[] = ['Simulation', unionFrom, unionTo]
+    if (line !== null) { scheduledConditions.push('s.line = ?'); scheduledValues.push(line) }
+    if (direction !== null) { scheduledConditions.push('s.direction = ?'); scheduledValues.push(direction) }
+    if (station !== null) { scheduledConditions.push('s.station = ?'); scheduledValues.push(station) }
+
+    const scheduled = this.all<ScheduledInput>(`
+      SELECT s.id, s.target_at AS targetAt, s.service_date AS serviceDate, s.station, s.line, s.direction,
+        s.destination, d.run_id AS runId
+      FROM events s LEFT JOIN departures d ON d.id = s.departure_id
+      WHERE ${scheduledConditions.join(' AND ')} ORDER BY s.service_date, s.target_at, s.id
+    `, ...scheduledValues)
+
+    const cancellationConditions = ["e.kind = 'Confirmed cancellation'", "e.source <> ?", "e.at >= ?", "e.at <= ?"]
+    const cancellationValues: SQLInputValue[] = ['Simulation', atStart, atEnd]
+    if (line !== null) { cancellationConditions.push('e.line = ?'); cancellationValues.push(line) }
+    if (direction !== null) { cancellationConditions.push('e.direction = ?'); cancellationValues.push(direction) }
+    if (station !== null) { cancellationConditions.push('e.station = ?'); cancellationValues.push(station) }
+    const cancellations = this.all<CancellationInput>(`
+      SELECT e.id, e.at, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination,
+        e.target_at AS targetAt, e.run_id AS runId, e.departure_id AS departureId, e.alert_data AS alertData
+      FROM events e WHERE ${cancellationConditions.join(' AND ')} ORDER BY e.at ASC, e.id ASC
+    `, ...cancellationValues)
+
+    const reinstatementConditions = ["e.kind = 'Prediction received'", "e.source <> ?", "e.target_at IS NOT NULL", "e.service_date >= ?", "e.service_date <= ?"]
+    const reinstatementValues: SQLInputValue[] = ['Simulation', unionFrom, unionTo]
+    if (line !== null) { reinstatementConditions.push('e.line = ?'); reinstatementValues.push(line) }
+    if (direction !== null) { reinstatementConditions.push('e.direction = ?'); reinstatementValues.push(direction) }
+    if (station !== null) { reinstatementConditions.push('e.station = ?'); reinstatementValues.push(station) }
+    const reinstatementRows = this.all<ReinstatementInput & {
+      serviceDate: string; station: string | null; line: string; direction: string; destination: string | null; targetAt: number
+    }>(`
+      SELECT e.id, e.at, e.kind, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination,
+        e.target_at AS targetAt
+      FROM events e WHERE ${reinstatementConditions.join(' AND ')} ORDER BY e.at ASC, e.id ASC
+    `, ...reinstatementValues)
+    const reinstatements = new Map<string, ReinstatementInput[]>()
+    for (const row of reinstatementRows) {
+      const key = `${row.line}|${row.direction}|${row.destination ?? ''}|${normalizeServiceDate(row.serviceDate)}|${row.station ?? ''}`
+      const entry = reinstatements.get(key)
+      if (entry) entry.push({ id: row.id, at: row.at, kind: row.kind })
+      else reinstatements.set(key, [{ id: row.id, at: row.at, kind: row.kind }])
+    }
+    for (const entry of reinstatements.values()) entry.sort((left, right) => left.at - right.at || left.id - right.id)
+
+    const runIds = [...new Set(scheduled.map(row => row.runId).filter((value): value is number => value !== null))]
+    const positions: PositionInput[] = []
+    for (let index = 0; index < runIds.length; index += 900) {
+      const chunk = runIds.slice(index, index + 900)
+      positions.push(...this.all<PositionInput>(
+        `SELECT run_id AS runId, MAX(at) AS at FROM positions WHERE run_id IN (${chunk.map(() => '?').join(',')}) GROUP BY run_id`,
+        ...chunk,
+      ))
+    }
+
+    interface TrendDelayRow {
+      departureId: number | null
+      observedAt: number
+      serviceDate: string
+      line: string
+      direction: string
+      destination: string
+      station: string | null
+      scheduledAt: number | null
+      at: number
+    }
+    const delayConditions = ["e.kind = 'Arrival inferred'", "e.source <> ?", "e.service_date >= ?", "e.service_date <= ?"]
+    const delayValues: SQLInputValue[] = ['Simulation', unionFrom, unionTo]
+    if (line !== null) { delayConditions.push('e.line = ?'); delayValues.push(line) }
+    if (direction !== null) { delayConditions.push('e.direction = ?'); delayValues.push(direction) }
+    if (station !== null) { delayConditions.push('e.station = ?'); delayValues.push(station) }
+    const delayRows = this.all<TrendDelayRow>(`
+      SELECT e.departure_id AS departureId, e.target_at AS observedAt, e.service_date AS serviceDate,
+        e.line, e.direction, e.destination, e.station,
+        (SELECT s.target_at FROM events s WHERE s.departure_id = e.departure_id AND s.kind = 'Scheduled'
+          ORDER BY s.id LIMIT 1) AS scheduledAt,
+        e.at AS at
+      FROM events e WHERE ${delayConditions.join(' AND ')} ORDER BY e.at ASC, e.id ASC
+    `, ...delayValues)
+    const delayByDeparture = new Map<string, DelayPatternObservation>()
+    for (const row of delayRows) {
+      if (row.scheduledAt === null) continue
+      const key = row.departureId !== null
+        ? `dep:${row.departureId}`
+        : `${row.serviceDate}|${row.line}|${row.direction}|${row.destination}|${row.station ?? ''}|${row.scheduledAt}`
+      const existing = delayByDeparture.get(key)
+      if (existing && existing.at >= row.at) continue
+      delayByDeparture.set(key, {
+        departureId: row.departureId,
+        serviceDate: normalizeServiceDate(row.serviceDate),
+        line: row.line,
+        direction: row.direction,
+        destination: row.destination,
+        station: row.station,
+        delayMinutes: (row.observedAt - row.scheduledAt) / 60_000,
+        scheduledAt: row.scheduledAt,
+        at: row.at,
+      })
+    }
+
+    const simulatedRecords = Number(this.one<{ n: number }>(
+      `SELECT count(*) AS n FROM events WHERE source='Simulation' AND at BETWEEN ? AND ?`,
+      atStart, atEnd,
+    )?.n ?? 0)
+    const openFeedGaps = Number(this.one<{ n: number }>(
+      `SELECT count(*) AS n FROM gaps WHERE scope='feed' AND end IS NULL`,
+    )?.n ?? 0)
+    const coverage = this.coverageReport()
+    const currentDelay = this.delayReport({ from: currentWindow.from, to: currentWindow.to, line, direction, station, mode })
+    const previousDelay = this.delayReport({ from: previousWindow.from, to: previousWindow.to, line, direction, station, mode })
+
+    return buildTrendReport({
+      generatedAt,
+      schemaVersion,
+      query: params,
+      currentWindow,
+      previousWindow,
+      anchor,
+      scheduled,
+      cancellations,
+      reinstatements,
+      positions,
+      delayObservations: [...delayByDeparture.values()],
+      currentDelay,
+      previousDelay,
+      coverage,
+      simulatedRecords,
+      openFeedGaps,
+    })
+  }
+
+  private newestServiceDateForTrends(): string {
+    const row = this.one<{ serviceDate: string }>(
+      `SELECT service_date AS serviceDate FROM events WHERE kind = 'Scheduled' ORDER BY service_date DESC LIMIT 1`,
+    )
+    return row ? normalizeServiceDate(row.serviceDate) : historyServiceDate(Date.now())
   }
 
   predictionReport(params: {

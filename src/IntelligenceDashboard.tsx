@@ -6,6 +6,7 @@ const CancellationDashboard = lazy(() => import('./CancellationDashboard.tsx'))
 const PromotionDashboard = lazy(() => import('./PromotionDashboard.tsx').then(m => ({ default: m.default })))
 const PredictionDashboard = lazy(() => import('./PredictionDashboard.tsx'))
 const ReliabilityDashboard = lazy(() => import('./ReliabilityDashboard.tsx'))
+const TrendfinityDashboard = lazy(() => import('./TrendDashboard.tsx'))
 
 export default function IntelligenceDashboard() {
   return (
@@ -35,6 +36,10 @@ export default function IntelligenceDashboard() {
       <details className="panel history-section">
         <summary>Promotionfinity</summary>
         <Suspense fallback={<p>Loading promotions…</p>}><PromotionDashboard /></Suspense>
+      </details>
+      <details className="panel history-section">
+        <summary>Trendfinity</summary>
+        <Suspense fallback={<p>Loading trends…</p>}><TrendfinityDashboard /></Suspense>
       </details>
     </div>
   )
