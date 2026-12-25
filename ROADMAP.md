@@ -138,6 +138,10 @@ subjects.
   was cut ~4.4Ã— by the `stationKey` memo, grouped schedule matching, and the
   empty-prediction skip, but device numbers remain unmeasured.
 
-- **Phase 8.7 — Intelligence Dashboard** — consolidated intelligence dashboard section integrating existing capabilities. See INTELLIGENCE_DASHBOARD.md.
-- **Phase 8.8 — Trendfinity** — historical trend analysis, recurring pattern detection, promotion trends. See INTELLIGENCEFINITY.md.
-- **Phase 8.9 — Intelligencefinity** — final integration, stabilization, performance, and regression validation. See INTELLIGENCEFINITY.md.
+- **Phase 8.7 ï¿½ Intelligence Dashboard** ï¿½ consolidated intelligence dashboard section integrating existing capabilities. See INTELLIGENCE_DASHBOARD.md.
+- **Phase 8.8 ï¿½ Trendfinity** ï¿½ historical trend analysis, recurring pattern detection, promotion trends. See INTELLIGENCEFINITY.md.
+- **Phase 8.9 ï¿½ Intelligencefinity** ï¿½ final integration, stabilization, performance, and regression validation. See INTELLIGENCEFINITY.md.
+
+- **Phase 9.1 â€” YOUR WAY BACK** â€” unified return journey orchestration engine (`src/returnJourney.ts`, `src/YourWayBack.tsx`): deterministic return journey evaluation with rail/bus/walk modes, transfer feasibility, Death Gate countdown, rescue alternatives, past-train filtering, alert integration, bus direction filtering, and separate boarding/destination stops. 38 deterministic regression tests.
+
+- **Phase 9.1.1 â€” Consolidation and Stabilization** â€” consolidation audit and stabilization pass. P0: YOUR WAY BACK feature parity (alerts, bus direction, stop mapping, BUS_ONLY, dashboard nesting). P1: dead code removal (JourneyPanel, MultimodalPanel, LocationOrigin, useBoardingOrigin), dashboard consolidation, duplicate validation removal, empty-period alert fix, walking estimate consistency, desktop sidebar CSS fix, trend computation consolidation. P2: keyboard input types, DST docs, no-op disabled fix, README sync. P3: dependency cleanup (dotenv, concurrently, devtools), no-op disabled, README update. Fixed origin dropdown disabled bug. All 38 tests pass, typecheck clean, lint clean (1 pre-existing warning).
