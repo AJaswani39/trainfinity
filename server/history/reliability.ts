@@ -217,13 +217,17 @@ export function buildTransferConnections(
 
           const scheduledMarginMs = connecting.targetAt - incoming.targetAt - requiredTransferTimeMs - boardingBufferMs
 
-          const incomingPredicted = null
-          const connectingPredicted = null
-          const incomingObserved = null
-          const connectingObserved = null
+          const incomingPredicted = incoming.predictedTargetAt ?? null
+          const connectingPredicted = connecting.predictedTargetAt ?? null
+          const incomingObserved = incoming.observedTargetAt ?? null
+          const connectingObserved = connecting.observedTargetAt ?? null
 
-          const predictedMarginMs = null
-          const observedMarginMs = null
+          const predictedMarginMs = (incomingPredicted !== null && connectingPredicted !== null)
+            ? connectingPredicted - incomingPredicted - requiredTransferTimeMs - boardingBufferMs
+            : null
+          const observedMarginMs = (incomingObserved !== null && connectingObserved !== null)
+            ? connectingObserved - incomingObserved - requiredTransferTimeMs - boardingBufferMs
+            : null
 
           const scheduledFeasible = scheduledMarginMs >= 0
           const predictedFeasible = predictedMarginMs !== null ? predictedMarginMs >= 0 : null

@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
+import ErrorBoundary from './ErrorBoundary.tsx'
 
 const CoverageDashboard = lazy(() => import('./CoverageDashboard.tsx'))
 const DelayDashboard = lazy(() => import('./DelayDashboard.tsx'))
@@ -8,39 +9,45 @@ const PredictionDashboard = lazy(() => import('./PredictionDashboard.tsx'))
 const ReliabilityDashboard = lazy(() => import('./ReliabilityDashboard.tsx'))
 const TrendfinityDashboard = lazy(() => import('./TrendDashboard.tsx'))
 
+function Section({ title, open, onToggle, children }: { title: string; open: boolean; onToggle: (open: boolean) => void; children: React.ReactNode }) {
+  return (
+    <details className="panel history-section" open={open} onToggle={event => onToggle(event.currentTarget.open)}>
+      <summary>{title}</summary>
+      {open && <ErrorBoundary>{children}</ErrorBoundary>}
+    </details>
+  )
+}
+
 export default function IntelligenceDashboard() {
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({ coverage: true })
+  const toggle = (key: string) => (open: boolean) =>
+    setOpenSections(prev => ({ ...prev, [key]: open }))
+
   return (
     <div className="intelligence-dashboard">
       <h2>Intelligence Dashboard</h2>
       <p className="panel-note">Consolidated transit intelligence. Each section loads independently; a failure in one does not affect others.</p>
-      <details className="panel history-section" open>
-        <summary>Network Overview — Coverage &amp; Data Quality</summary>
+      <Section title="Network Overview — Coverage &amp; Data Quality" open={!!openSections.coverage} onToggle={toggle('coverage')}>
         <Suspense fallback={<p>Loading coverage…</p>}><CoverageDashboard /></Suspense>
-      </details>
-      <details className="panel history-section">
-        <summary>Predictionfinity</summary>
+      </Section>
+      <Section title="Predictionfinity" open={!!openSections.prediction} onToggle={toggle('prediction')}>
         <Suspense fallback={<p>Loading predictions…</p>}><PredictionDashboard /></Suspense>
-      </details>
-      <details className="panel history-section">
-        <summary>Reliabilityfinity</summary>
+      </Section>
+      <Section title="Reliabilityfinity" open={!!openSections.reliability} onToggle={toggle('reliability')}>
         <Suspense fallback={<p>Loading reliability…</p>}><ReliabilityDashboard /></Suspense>
-      </details>
-      <details className="panel history-section">
-        <summary>Delayfinity</summary>
+      </Section>
+      <Section title="Delayfinity" open={!!openSections.delay} onToggle={toggle('delay')}>
         <Suspense fallback={<p>Loading delays…</p>}><DelayDashboard /></Suspense>
-      </details>
-      <details className="panel history-section">
-        <summary>Cancellationfinity</summary>
+      </Section>
+      <Section title="Cancellationfinity" open={!!openSections.cancellation} onToggle={toggle('cancellation')}>
         <Suspense fallback={<p>Loading cancellations…</p>}><CancellationDashboard /></Suspense>
-      </details>
-      <details className="panel history-section">
-        <summary>Promotionfinity</summary>
+      </Section>
+      <Section title="Promotionfinity" open={!!openSections.promotion} onToggle={toggle('promotion')}>
         <Suspense fallback={<p>Loading promotions…</p>}><PromotionDashboard /></Suspense>
-      </details>
-      <details className="panel history-section">
-        <summary>Trendfinity</summary>
+      </Section>
+      <Section title="Trendfinity" open={!!openSections.trend} onToggle={toggle('trend')}>
         <Suspense fallback={<p>Loading trends…</p>}><TrendfinityDashboard /></Suspense>
-      </details>
+      </Section>
     </div>
   )
 }

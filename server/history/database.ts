@@ -996,13 +996,35 @@ export class HistoryDatabase {
     if (line !== null) { schedConditions.push('s.line = ?'); schedValues.push(line) }
     if (direction !== null) { schedConditions.push('s.direction = ?'); schedValues.push(direction) }
     if (station !== null) { schedConditions.push('s.station = ?'); schedValues.push(station) }
-
     const scheduled = this.all<ScheduledInput>(`
       SELECT s.id, s.target_at AS targetAt, s.service_date AS serviceDate, s.station, s.line, s.direction,
-        s.destination, d.run_id AS runId
-      FROM events s LEFT JOIN departures d ON d.id = s.departure_id
+        s.destination, d.run_id AS runId,
+        (
+          SELECT p.delay FROM events p
+          WHERE p.departure_id = s.departure_id
+            AND p.kind IN ('Prediction received','Prediction updated','Delay increased','Delay decreased')
+            AND p.source <> 'Simulation'
+          ORDER BY p.at DESC, p.id DESC LIMIT 1
+        ) AS predictedDelaySeconds,
+        (
+          SELECT o.target_at FROM events o
+          WHERE o.departure_id = s.departure_id
+            AND o.kind = 'Arrival inferred' AND o.source <> 'Simulation'
+          ORDER BY o.at DESC, o.id DESC LIMIT 1
+        ) AS observedTargetAt
+      FROM events s
+      LEFT JOIN departures d ON d.id = s.departure_id
       WHERE ${schedConditions.join(' AND ')} ORDER BY s.service_date, s.target_at, s.id
     `, ...schedValues)
+    for (const row of scheduled) {
+      const r = row as ScheduledInput & { predictedDelaySeconds: number | null; observedTargetAt: number | null }
+      if (r.predictedDelaySeconds !== null && r.predictedDelaySeconds !== undefined) {
+        row.predictedTargetAt = row.targetAt + Math.round(Number(r.predictedDelaySeconds) * 1000)
+      } else {
+        row.predictedTargetAt = null
+      }
+      row.observedTargetAt = r.observedTargetAt ?? null
+    }
 
     let missingServiceDays = 0
     if (from !== null && to !== null) {
@@ -1130,13 +1152,35 @@ export class HistoryDatabase {
     if (direction !== null) { schedConditions.push('s.direction = ?'); schedValues.push(direction) }
     if (station !== null) { schedConditions.push('s.station = ?'); schedValues.push(station) }
     if (destination !== null) { schedConditions.push('s.destination = ?'); schedValues.push(destination) }
-
     const scheduled = this.all<ScheduledInput>(`
       SELECT s.id, s.target_at AS targetAt, s.service_date AS serviceDate, s.station, s.line, s.direction,
-        s.destination, d.run_id AS runId
-      FROM events s LEFT JOIN departures d ON d.id = s.departure_id
+        s.destination, d.run_id AS runId,
+        (
+          SELECT p.delay FROM events p
+          WHERE p.departure_id = s.departure_id
+            AND p.kind IN ('Prediction received','Prediction updated','Delay increased','Delay decreased')
+            AND p.source <> 'Simulation'
+          ORDER BY p.at DESC, p.id DESC LIMIT 1
+        ) AS predictedDelaySeconds,
+        (
+          SELECT o.target_at FROM events o
+          WHERE o.departure_id = s.departure_id
+            AND o.kind = 'Arrival inferred' AND o.source <> 'Simulation'
+          ORDER BY o.at DESC, o.id DESC LIMIT 1
+        ) AS observedTargetAt
+      FROM events s
+      LEFT JOIN departures d ON d.id = s.departure_id
       WHERE ${schedConditions.join(' AND ')} ORDER BY s.service_date, s.target_at, s.id
     `, ...schedValues)
+    for (const row of scheduled) {
+      const r = row as ScheduledInput & { predictedDelaySeconds: number | null; observedTargetAt: number | null }
+      if (r.predictedDelaySeconds !== null && r.predictedDelaySeconds !== undefined) {
+        row.predictedTargetAt = row.targetAt + Math.round(Number(r.predictedDelaySeconds) * 1000)
+      } else {
+        row.predictedTargetAt = null
+      }
+      row.observedTargetAt = r.observedTargetAt ?? null
+    }
 
     let missingServiceDays = 0
     if (from !== null && to !== null) {
@@ -1690,13 +1734,35 @@ export class HistoryDatabase {
     if (line !== null) { schedConditions.push('s.line = ?'); schedValues.push(line) }
     if (direction !== null) { schedConditions.push('s.direction = ?'); schedValues.push(direction) }
     if (station !== null) { schedConditions.push('s.station = ?'); schedValues.push(station) }
-
     const scheduled = this.all<ScheduledInput>(`
       SELECT s.id, s.target_at AS targetAt, s.service_date AS serviceDate, s.station, s.line, s.direction,
-        s.destination, d.run_id AS runId
-      FROM events s LEFT JOIN departures d ON d.id = s.departure_id
+        s.destination, d.run_id AS runId,
+        (
+          SELECT p.delay FROM events p
+          WHERE p.departure_id = s.departure_id
+            AND p.kind IN ('Prediction received','Prediction updated','Delay increased','Delay decreased')
+            AND p.source <> 'Simulation'
+          ORDER BY p.at DESC, p.id DESC LIMIT 1
+        ) AS predictedDelaySeconds,
+        (
+          SELECT o.target_at FROM events o
+          WHERE o.departure_id = s.departure_id
+            AND o.kind = 'Arrival inferred' AND o.source <> 'Simulation'
+          ORDER BY o.at DESC, o.id DESC LIMIT 1
+        ) AS observedTargetAt
+      FROM events s
+      LEFT JOIN departures d ON d.id = s.departure_id
       WHERE ${schedConditions.join(' AND ')} ORDER BY s.service_date, s.target_at, s.id
     `, ...schedValues)
+    for (const row of scheduled) {
+      const r = row as ScheduledInput & { predictedDelaySeconds: number | null; observedTargetAt: number | null }
+      if (r.predictedDelaySeconds !== null && r.predictedDelaySeconds !== undefined) {
+        row.predictedTargetAt = row.targetAt + Math.round(Number(r.predictedDelaySeconds) * 1000)
+      } else {
+        row.predictedTargetAt = null
+      }
+      row.observedTargetAt = r.observedTargetAt ?? null
+    }
 
     let missingServiceDays = 0
     if (from !== null && to !== null) {
@@ -1854,13 +1920,35 @@ export class HistoryDatabase {
     if (direction !== null) { schedConditions.push('s.direction = ?'); schedValues.push(direction) }
     if (station !== null) { schedConditions.push('s.station = ?'); schedValues.push(station) }
     if (destination !== null) { schedConditions.push('s.destination = ?'); schedValues.push(destination) }
-
     const scheduled = this.all<ScheduledInput>(`
       SELECT s.id, s.target_at AS targetAt, s.service_date AS serviceDate, s.station, s.line, s.direction,
-        s.destination, d.run_id AS runId
-      FROM events s LEFT JOIN departures d ON d.id = s.departure_id
+        s.destination, d.run_id AS runId,
+        (
+          SELECT p.delay FROM events p
+          WHERE p.departure_id = s.departure_id
+            AND p.kind IN ('Prediction received','Prediction updated','Delay increased','Delay decreased')
+            AND p.source <> 'Simulation'
+          ORDER BY p.at DESC, p.id DESC LIMIT 1
+        ) AS predictedDelaySeconds,
+        (
+          SELECT o.target_at FROM events o
+          WHERE o.departure_id = s.departure_id
+            AND o.kind = 'Arrival inferred' AND o.source <> 'Simulation'
+          ORDER BY o.at DESC, o.id DESC LIMIT 1
+        ) AS observedTargetAt
+      FROM events s
+      LEFT JOIN departures d ON d.id = s.departure_id
       WHERE ${schedConditions.join(' AND ')} ORDER BY s.service_date, s.target_at, s.id
     `, ...schedValues)
+    for (const row of scheduled) {
+      const r = row as ScheduledInput & { predictedDelaySeconds: number | null; observedTargetAt: number | null }
+      if (r.predictedDelaySeconds !== null && r.predictedDelaySeconds !== undefined) {
+        row.predictedTargetAt = row.targetAt + Math.round(Number(r.predictedDelaySeconds) * 1000)
+      } else {
+        row.predictedTargetAt = null
+      }
+      row.observedTargetAt = r.observedTargetAt ?? null
+    }
 
     let missingServiceDays = 0
     if (from !== null && to !== null) {

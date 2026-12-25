@@ -31,6 +31,8 @@ export interface ScheduledInput {
   direction: string
   destination: string
   runId: number | null
+  predictedTargetAt?: number | null
+  observedTargetAt?: number | null
 }
 
 export interface PositionInput {

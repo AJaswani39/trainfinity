@@ -1,6 +1,6 @@
 # Trainfinity Intelligence Dashboard
 
-Phase 8.7 consolidates existing intelligence capabilities (Coverage, Delay, Cancellation, Promotion, Prediction, Reliability) into a single collapsible "Intelligence Dashboard" section in the main app sheet. Each subsection loads independently via React.lazy + Suspense, so a failure in one does not make the whole dashboard unusable.
+Phase 8.7 consolidates existing intelligence capabilities (Coverage, Delay, Cancellation, Promotion, Prediction, Reliability, Trend) into a single collapsible "Intelligence Dashboard" section in the main app sheet. Each subsection loads independently via React.lazy + Suspense with ErrorBoundary isolation, so a failure in one does not make the whole dashboard unusable.
 
 ## Architecture
 - Component: src/IntelligenceDashboard.tsx
@@ -11,6 +11,6 @@ Phase 8.7 consolidates existing intelligence capabilities (Coverage, Delay, Canc
 All metrics come from existing backend endpoints (/api/history/*). No fabrication.
 
 ## Limitations
-- No new forecasting or trend analysis (Phase 8.8 untouched).
 - Backend-only intelligence surfaces already exposed remain reused.
+- Collapsed sections do not mount their dashboards (no unnecessary historical requests).
 EOF

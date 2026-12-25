@@ -139,3 +139,5 @@ subjects.
   empty-prediction skip, but device numbers remain unmeasured.
 
 - **Phase 8.7 — Intelligence Dashboard** — consolidated intelligence dashboard section integrating existing capabilities. See INTELLIGENCE_DASHBOARD.md.
+- **Phase 8.8 — Trendfinity** — historical trend analysis, recurring pattern detection, promotion trends. See INTELLIGENCEFINITY.md.
+- **Phase 8.9 — Intelligencefinity** — final integration, stabilization, performance, and regression validation. See INTELLIGENCEFINITY.md.
