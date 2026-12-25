@@ -283,14 +283,27 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     }
   })
 
+  async function fetchTrendReport(parsed: ReturnType<typeof parseTrendQuery>): Promise<TrendReport | undefined> {
+    if (!parsed.ok) return undefined
+    try {
+      return await history.request<TrendReport>({ kind: 'trends', query: parsed.query })
+    } catch {
+      return undefined
+    }
+  }
+
   app.get('/api/history/trends/patterns', async (request, response) => {
     const parsed = parseTrendQuery(request.query as unknown as Record<string, unknown>)
     if (!parsed.ok) {
       response.status(400).json({ message: parsed.message, code: 'invalid-trend-parameters' })
       return
     }
+    const report = await fetchTrendReport(parsed)
+    if (!report) {
+      response.status(503).json({ message: 'Trend patterns are unavailable.', code: 'trend-unavailable' })
+      return
+    }
     try {
-      const report = await history.request<TrendReport>({ kind: 'trends', query: parsed.query })
       const body: TrendPatternsResponse = {
         generatedAt: report.generatedAt,
         schemaVersion: report.schemaVersion,
@@ -313,8 +326,12 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       response.status(400).json({ message: parsed.message, code: 'invalid-trend-parameters' })
       return
     }
+    const report = await fetchTrendReport(parsed)
+    if (!report) {
+      response.status(503).json({ message: 'Trend promotion data is unavailable.', code: 'trend-unavailable' })
+      return
+    }
     try {
-      const report = await history.request<TrendReport>({ kind: 'trends', query: parsed.query })
       const body: TrendPromotionsResponse = {
         generatedAt: report.generatedAt,
         schemaVersion: report.schemaVersion,

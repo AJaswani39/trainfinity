@@ -79,7 +79,7 @@ export function parseAtlantaDateTime(value: string): number | undefined {
     const parts = Object.fromEntries(formatter.formatToParts(instant).map(part => [part.type, part.value]))
     if (`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}` === wall) candidates.push(instant)
   }
-  return [...new Set(candidates)].sort((a, b) => a - b)[0]
+  return candidates.length === 1 ? candidates[0] : undefined
 }
 
 /**

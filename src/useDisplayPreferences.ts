@@ -45,7 +45,7 @@ export function useKeyboardViewport(enabled: boolean) {
     const root = document.documentElement
     function update() {
       const focused = document.activeElement
-      const editing = focused instanceof HTMLInputElement && ['search', 'text', 'number', 'date'].includes(focused.type)
+      const editing = focused instanceof HTMLInputElement && ['search', 'text', 'number', 'date', 'url', 'email', 'tel', 'password'].includes(focused.type)
         || focused instanceof HTMLTextAreaElement
       if (editing && viewport && viewport.scale === 1 && window.innerHeight - viewport.height > 80) {
         root.style.setProperty('--keyboard-viewport', viewport.height + 'px')
