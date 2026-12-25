@@ -71,7 +71,8 @@ export interface AlertSnapshot {
 }
 
 export function alertStatus(alert: RailAlert, at: number) {
-  if (!alert.periods.length || alert.periods.some(period => (period.start === null || period.start <= at)
+  if (!alert.periods.length) return 'expired'
+  if (alert.periods.some(period => (period.start === null || period.start <= at)
     && (period.end === null || at < period.end))) return 'active'
   return alert.periods.some(period => period.start !== null && period.start > at) ? 'upcoming' : 'expired'
 }

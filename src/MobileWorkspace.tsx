@@ -25,7 +25,7 @@ export function MobileSheetHeader({ view, expanded, onExpand, onClose }: {
   const start = useRef<number | null>(null)
   const skipClick = useRef(false)
   const [drag, setDrag] = useState(0)
-  const title = view === 'plan' ? 'LastTrainfinity' : view === 'stops' ? 'Departures' : 'Transit controls'
+  const title = view === 'plan' ? 'Your Way Back' : view === 'stops' ? 'Departures' : 'Transit controls'
 
   function finish(event: PointerEvent<HTMLButtonElement>) {
     if (start.current === null) return

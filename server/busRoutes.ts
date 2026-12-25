@@ -164,9 +164,6 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
     if (simulated && typeof request.query.disruptionState === 'string' && !disruptionState(request.query.disruptionState)) {
       response.status(400).json({ message: 'Invalid simulated disruption state.' }); return
     }
-    if (simulated && typeof request.query.disruptionState === 'string' && !disruptionState(request.query.disruptionState)) {
-      response.status(400).json({ message: 'Invalid simulated disruption state.' }); return
-    }
     try {
       response.set('Cache-Control', 'no-store')
         .json(await jobs.request({ kind: 'board', stop: request.params.stop,
