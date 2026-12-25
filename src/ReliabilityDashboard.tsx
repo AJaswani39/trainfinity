@@ -2,19 +2,16 @@ import { memo, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Clock, AlertTriangle, TrendingDown, TrendingUp, AlertCircle, CheckCircle, XCircle, MinusCircle, HelpCircle } from 'lucide-react'
 import { stationKey } from '../shared/stationNames.ts'
-import type { ReliabilityReport, DataQualityWarning, TransferMode, RiskClassification } from '../shared/history.ts'
+import type { ReliabilityReport, TransferMode, RiskClassification } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
 import { formatMs, time } from './format.ts'
+import { HistoryWarnings } from './components/HistoryWarnings.tsx'
+import { HistoryMetric } from './components/HistoryMetric.tsx'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time>
-}
-
-function SeverityBadge({ severity }: { severity: DataQualityWarning['severity'] }) {
-  const label = { info: 'Info', warning: 'Warning', error: 'Error' }[severity]
-  return <span className={`severity severity-${severity}`}>{label}</span>
 }
 
 function RiskBadge({ classification }: { classification: RiskClassification }) {
@@ -36,34 +33,6 @@ function RiskBadge({ classification }: { classification: RiskClassification }) {
     <span className={`risk-badge risk-${classification}`}>
       {icons[classification]} {labels[classification]}
     </span>
-  )
-}
-
-function Warnings({ warnings }: { warnings: DataQualityWarning[] }) {
-  if (warnings.length === 0) return <p>No data quality warnings.</p>
-  return (
-    <ul>
-      {warnings.map(warning => (
-        <li key={warning.code}>
-          <SeverityBadge severity={warning.severity} /> {warning.message} <span className="warning-code">({warning.code})</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function MetricCard({ label, value, note, icon }: { label: string; value: React.ReactNode; note?: string; icon?: React.ReactNode }) {
-  return (
-    <div className="reliability-metric">
-      <div className="reliability-metric-header">
-        {icon && <span className="reliability-metric-icon">{icon}</span>}
-        <div>
-          <div className="reliability-metric-value">{value}</div>
-          <div className="reliability-metric-label">{label}</div>
-        </div>
-      </div>
-      {note && <div className="reliability-metric-note">{note}</div>}
-    </div>
   )
 }
 
@@ -282,29 +251,29 @@ export default memo(function ReliabilityDashboard() {
         </div>
       </form>
 
-      <Warnings warnings={warnings} />
+        <HistoryWarnings warnings={warnings} />
 
       <section className="reliability-section">
         <h3>Summary</h3>
         <div className="reliability-summary-grid">
-          <MetricCard label="Total connections analyzed" value={summary.totalConnectionsAnalyzed.toLocaleString()} icon={<TrendingUp size={20} aria-hidden="true" />} />
-          <MetricCard label="Scheduled feasible" value={summary.scheduledFeasible.toLocaleString()} note={`${summary.negativeScheduledMargins} negative margins`} icon={<CheckCircle size={20} aria-hidden="true" />} />
-          <MetricCard label="Predicted feasible" value={summary.predictedFeasible.toLocaleString()} note={`${summary.negativePredictedMargins} negative margins`} icon={<TrendingUp size={20} aria-hidden="true" />} />
-          <MetricCard label="Observed feasible" value={summary.observedFeasible.toLocaleString()} note={`${summary.observedInfeasible} infeasible`} icon={<CheckCircle size={20} aria-hidden="true" />} />
-          <MetricCard label="Median scheduled margin" value={formatMs(summary.medianScheduledMarginMs)} icon={<Clock size={20} aria-hidden="true" />} />
-          <MetricCard label="Median predicted margin" value={formatMs(summary.medianPredictedMarginMs)} icon={<Clock size={20} aria-hidden="true" />} />
-          <MetricCard label="Median observed margin" value={formatMs(summary.medianObservedMarginMs)} icon={<Clock size={20} aria-hidden="true" />} />
-          <MetricCard label="P10 scheduled margin" value={formatMs(summary.p10ScheduledMarginMs)} note="10th percentile" icon={<TrendingDown size={20} aria-hidden="true" />} />
-          <MetricCard label="P10 predicted margin" value={formatMs(summary.p10PredictedMarginMs)} note="10th percentile" icon={<TrendingDown size={20} aria-hidden="true" />} />
-          <MetricCard label="P10 observed margin" value={formatMs(summary.p10ObservedMarginMs)} note="10th percentile" icon={<TrendingDown size={20} aria-hidden="true" />} />
-          <MetricCard label="Cancellation-related failures" value={summary.cancellationRelatedFailures.toLocaleString()} icon={<AlertCircle size={20} aria-hidden="true" />} />
-          <MetricCard label="Delay-related failures" value={summary.delayRelatedFailures.toLocaleString()} icon={<AlertTriangle size={20} aria-hidden="true" />} />
-          <MetricCard label="Final-connection vulnerabilities" value={summary.finalConnectionVulnerabilities.toLocaleString()} icon={<XCircle size={20} aria-hidden="true" />} />
-          <MetricCard label="Cascading journey failures" value={summary.cascadingJourneyFailures.toLocaleString()} icon={<MinusCircle size={20} aria-hidden="true" />} />
-          <MetricCard label="Historical rescues available" value={summary.historicalRescues.toLocaleString()} icon={<CheckCircle size={20} aria-hidden="true" />} />
-          <MetricCard label="Service window reductions" value={summary.serviceWindowReductions.toLocaleString()} icon={<TrendingDown size={20} aria-hidden="true" />} />
-          <MetricCard label="Observation coverage" value={`${(summary.observationCoverage * 100).toFixed(1)}%`} icon={<HelpCircle size={20} aria-hidden="true" />} />
-          <MetricCard label="Historical reliability" value={
+          <HistoryMetric variant="reliability" label="Total connections analyzed" value={summary.totalConnectionsAnalyzed.toLocaleString()} icon={<TrendingUp size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Scheduled feasible" value={summary.scheduledFeasible.toLocaleString()} note={`${summary.negativeScheduledMargins} negative margins`} icon={<CheckCircle size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Predicted feasible" value={summary.predictedFeasible.toLocaleString()} note={`${summary.negativePredictedMargins} negative margins`} icon={<TrendingUp size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Observed feasible" value={summary.observedFeasible.toLocaleString()} note={`${summary.observedInfeasible} infeasible`} icon={<CheckCircle size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Median scheduled margin" value={formatMs(summary.medianScheduledMarginMs)} icon={<Clock size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Median predicted margin" value={formatMs(summary.medianPredictedMarginMs)} icon={<Clock size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Median observed margin" value={formatMs(summary.medianObservedMarginMs)} icon={<Clock size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="P10 scheduled margin" value={formatMs(summary.p10ScheduledMarginMs)} note="10th percentile" icon={<TrendingDown size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="P10 predicted margin" value={formatMs(summary.p10PredictedMarginMs)} note="10th percentile" icon={<TrendingDown size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="P10 observed margin" value={formatMs(summary.p10ObservedMarginMs)} note="10th percentile" icon={<TrendingDown size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Cancellation-related failures" value={summary.cancellationRelatedFailures.toLocaleString()} icon={<AlertCircle size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Delay-related failures" value={summary.delayRelatedFailures.toLocaleString()} icon={<AlertTriangle size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Final-connection vulnerabilities" value={summary.finalConnectionVulnerabilities.toLocaleString()} icon={<XCircle size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Cascading journey failures" value={summary.cascadingJourneyFailures.toLocaleString()} icon={<MinusCircle size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Historical rescues available" value={summary.historicalRescues.toLocaleString()} icon={<CheckCircle size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Service window reductions" value={summary.serviceWindowReductions.toLocaleString()} icon={<TrendingDown size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Observation coverage" value={`${(summary.observationCoverage * 100).toFixed(1)}%`} icon={<HelpCircle size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Historical reliability" value={
             <>
               {historicalReliability.evidenceQuality === 'sufficient' ? <span className="quality-sufficient">Sufficient</span> :
                historicalReliability.evidenceQuality === 'sparse' ? <span className="quality-sparse">Sparse</span> :
@@ -316,9 +285,9 @@ export default memo(function ReliabilityDashboard() {
               ? `Feasible: ${(historicalReliability.observedFeasibleRate * 100).toFixed(1)}%, Infeasible: ${(historicalReliability.observedInfeasibleRate! * 100).toFixed(1)}%`
               : 'No observed feasibility data available'
           } />
-          <MetricCard label="Median transfer margin (observed)" value={formatMs(historicalReliability.medianTransferMarginMs)} icon={<Clock size={20} aria-hidden="true" />} />
-          <MetricCard label="P10 transfer margin (observed)" value={formatMs(historicalReliability.p10TransferMarginMs)} icon={<TrendingDown size={20} aria-hidden="true" />} />
-          <MetricCard label="Coverage" value={
+          <HistoryMetric variant="reliability" label="Median transfer margin (observed)" value={formatMs(historicalReliability.medianTransferMarginMs)} icon={<Clock size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="P10 transfer margin (observed)" value={formatMs(historicalReliability.p10TransferMarginMs)} icon={<TrendingDown size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label="Coverage" value={
             <>
               {observationCoverage.daysWithConnections} / {observationCoverage.totalServiceDays} days
               ({Math.round(observationCoverage.completeness * 100)}% completeness, {observationCoverage.sampleSize} samples)

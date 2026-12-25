@@ -1,44 +1,16 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { stationKey } from '../shared/stationNames.ts'
-import type { PromotionReport, DataQualityWarning } from '../shared/history.ts'
+import type { PromotionReport } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
 import { formatMs, time } from './format.ts'
+import { HistoryWarnings } from './components/HistoryWarnings.tsx'
+import { HistoryMetric } from './components/HistoryMetric.tsx'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{time.format(at)}</time>
-}
-
-function SeverityBadge({ severity }: { severity: DataQualityWarning['severity'] }) {
-  const label = { info: 'Info', warning: 'Warning', error: 'Error' }[severity]
-  return <span className={`severity severity-${severity}`}>{label}</span>
-}
-
-function Warnings({ warnings }: { warnings: DataQualityWarning[] }) {
-  if (warnings.length === 0) return <p>No data quality warnings.</p>
-  return (
-    <ul>
-      {warnings.map(warning => (
-        <li key={warning.code}>
-          <SeverityBadge severity={warning.severity} /> {warning.message} <span className="warning-code">({warning.code})</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function PromotionMetric({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) {
-  return (
-    <div className="promotion-metric">
-      <div>
-        <div className="promotion-metric-value">{value}</div>
-        <div className="promotion-metric-label">{label}</div>
-        {note && <div className="promotion-metric-note">{note}</div>}
-      </div>
-    </div>
-  )
 }
 
 interface PromotionFilters {
@@ -165,13 +137,13 @@ export default memo(function PromotionDashboard() {
         <button type="submit">Apply</button>
       </form>
 
-      <Warnings warnings={warnings} />
+        <HistoryWarnings warnings={warnings} />
 
       <section className="promotion-section">
         <h3>Summary</h3>
         <div className="promotion-summary-grid">
-          <PromotionMetric label="Total confirmed Ultimate Promotions" value={summary.totalPromotions.toLocaleString()} />
-          <PromotionMetric label="By level" value={
+          <HistoryMetric variant="promotion" label="Total confirmed Ultimate Promotions" value={summary.totalPromotions.toLocaleString()} />
+          <HistoryMetric variant="promotion" label="By level" value={
             <>
               <span className="promotion-level-badge route">{summary.routeLevel} route</span>
               <span className="promotion-level-badge station">{summary.stationLevel} station</span>
@@ -179,17 +151,17 @@ export default memo(function PromotionDashboard() {
               <span className="promotion-level-badge journey">{summary.journeyLevel} journey</span>
             </>
           } />
-          <PromotionMetric label="Chained promotions" value={summary.chainedPromotions} />
-          <PromotionMetric label="Retroactive Death Gates" value={summary.retroactiveDeathGates} />
-          <PromotionMetric label="Cascading transfer failures" value={summary.cascadingTransferFailures} />
-          <PromotionMetric label="Death Gate reversals" value={summary.deathGateReversals} />
-          <PromotionMetric label="Historical reconstructions" value={summary.historicalReconstructions} />
-          <PromotionMetric label="Observed in real time" value={summary.observedInRealTime} />
-          <PromotionMetric label="Average service window reduction" value={formatMs(summary.averageServiceWindowReductionMs)} />
-          <PromotionMetric label="Median service window reduction" value={formatMs(summary.medianServiceWindowReductionMs)} />
-          <PromotionMetric label="Largest confirmed service window reduction" value={formatMs(summary.maxServiceWindowReductionMs)} />
-          <PromotionMetric label="Scheduled departures in range" value={summary.scheduledDepartures.toLocaleString()} />
-          <PromotionMetric label="Observation coverage" value={
+          <HistoryMetric variant="promotion" label="Chained promotions" value={summary.chainedPromotions} />
+          <HistoryMetric variant="promotion" label="Retroactive Death Gates" value={summary.retroactiveDeathGates} />
+          <HistoryMetric variant="promotion" label="Cascading transfer failures" value={summary.cascadingTransferFailures} />
+          <HistoryMetric variant="promotion" label="Death Gate reversals" value={summary.deathGateReversals} />
+          <HistoryMetric variant="promotion" label="Historical reconstructions" value={summary.historicalReconstructions} />
+          <HistoryMetric variant="promotion" label="Observed in real time" value={summary.observedInRealTime} />
+          <HistoryMetric variant="promotion" label="Average service window reduction" value={formatMs(summary.averageServiceWindowReductionMs)} />
+          <HistoryMetric variant="promotion" label="Median service window reduction" value={formatMs(summary.medianServiceWindowReductionMs)} />
+          <HistoryMetric variant="promotion" label="Largest confirmed service window reduction" value={formatMs(summary.maxServiceWindowReductionMs)} />
+          <HistoryMetric variant="promotion" label="Scheduled departures in range" value={summary.scheduledDepartures.toLocaleString()} />
+          <HistoryMetric variant="promotion" label="Observation coverage" value={
             <>
               {observationCoverage.daysWithPromotions} / {observationCoverage.totalServiceDays} days
               ({Math.round(observationCoverage.completeness * 100)}% completeness, {observationCoverage.sampleSize} samples)

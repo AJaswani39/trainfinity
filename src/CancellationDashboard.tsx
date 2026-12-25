@@ -2,18 +2,16 @@ import { memo, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { stationKey } from '../shared/stationNames.ts'
-import type { CancellationReport, DataQualityWarning } from '../shared/history.ts'
+import type { CancellationReport } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { androidBuild, fetchJson } from './transitApi.ts'
-import { atlantaDate } from './format.ts'
+import { atlantaDate, number } from './format.ts'
+import { HistoryWarnings } from './components/HistoryWarnings.tsx'
+import { HistoryMetric } from './components/HistoryMetric.tsx'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
-}
-
-function number(value: number | null) {
-  return value === null ? '—' : value.toLocaleString()
 }
 
 function percent(value: number | null) {
@@ -31,36 +29,6 @@ interface CancellationFilters {
   station: string
   from: string
   to: string
-}
-
-function SeverityBadge({ severity }: { severity: DataQualityWarning['severity'] }) {
-  const label = { info: 'Info', warning: 'Warning', error: 'Error' }[severity]
-  return <span className={`severity severity-${severity}`}>{label}</span>
-}
-
-function Warnings({ warnings }: { warnings: DataQualityWarning[] }) {
-  if (warnings.length === 0) return <p>No data quality warnings.</p>
-  return (
-    <ul>
-      {warnings.map(warning => (
-        <li key={warning.code}>
-          <SeverityBadge severity={warning.severity} /> {warning.message} <span className="warning-code">({warning.code})</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function CancellationMetric({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) {
-  return (
-    <div className="coverage-metric">
-      <div>
-        <div className="coverage-metric-value">{value}</div>
-        <div className="coverage-metric-label">{label}</div>
-        {note && <div className="coverage-metric-note">{note}</div>}
-      </div>
-    </div>
-  )
 }
 
 function EvidenceLink({ url, text }: { url: string | null; text: string }) {
@@ -174,14 +142,14 @@ export default memo(function CancellationDashboard() {
       </form>
 
       <div className="cancellation-grid">
-        <CancellationMetric label="Confirmed cancellations" value={number(summary.confirmed)} note="Explicitly confirmed trip cancellations, deduplicated across repeated and renewed alerts." />
-        <CancellationMetric label="Full-trip cancellations" value={number(summary.fullTrip)} note="Whole trip cancelled (trip-level alert scope)." />
-        <CancellationMetric label="Partial-trip cancellations" value={number(summary.partialTrip)} note="Part of trip cancelled or skipped stops." />
-        <CancellationMetric label="Short-turn services" value={number(summary.shortTurn)} note="Partial cancellations where the same train run continued in service." />
-        <CancellationMetric label="Final-trip cancellations" value={number(summary.finalTrip)} note="Cancellations affecting the last scheduled departure of a service day." />
-        <CancellationMetric label="Consecutive cancellations" value={number(summary.consecutive)} note={`${summary.sequences} consecutive sequence(s) of two or more cancelled trips.`} />
-        <CancellationMetric label="Confirmed reinstatements" value={number(summary.reinstatements)} note="Cancelled trips with later Scheduled or Prediction received evidence for the same departure." />
-        <CancellationMetric label="Cancellation rate" value={percent(summary.rate)} note={summary.rateSupported ? `${summary.confirmed} of ${summary.scheduledDepartures} scheduled departure(s) in range.` : 'Unsupported — historical coverage or denominator is insufficient.'} />
+        <HistoryMetric variant="coverage" label="Confirmed cancellations" value={number(summary.confirmed)} note="Explicitly confirmed trip cancellations, deduplicated across repeated and renewed alerts." />
+        <HistoryMetric variant="coverage" label="Full-trip cancellations" value={number(summary.fullTrip)} note="Whole trip cancelled (trip-level alert scope)." />
+        <HistoryMetric variant="coverage" label="Partial-trip cancellations" value={number(summary.partialTrip)} note="Part of trip cancelled or skipped stops." />
+        <HistoryMetric variant="coverage" label="Short-turn services" value={number(summary.shortTurn)} note="Partial cancellations where the same train run continued in service." />
+        <HistoryMetric variant="coverage" label="Final-trip cancellations" value={number(summary.finalTrip)} note="Cancellations affecting the last scheduled departure of a service day." />
+        <HistoryMetric variant="coverage" label="Consecutive cancellations" value={number(summary.consecutive)} note={`${summary.sequences} consecutive sequence(s) of two or more cancelled trips.`} />
+        <HistoryMetric variant="coverage" label="Confirmed reinstatements" value={number(summary.reinstatements)} note="Cancelled trips with later Scheduled or Prediction received evidence for the same departure." />
+        <HistoryMetric variant="coverage" label="Cancellation rate" value={percent(summary.rate)} note={summary.rateSupported ? `${summary.confirmed} of ${summary.scheduledDepartures} scheduled departure(s) in range.` : 'Unsupported — historical coverage or denominator is insufficient.'} />
       </div>
 
       <section className="cancellation-section">
@@ -405,7 +373,7 @@ export default memo(function CancellationDashboard() {
 
       <section className="cancellation-section">
         <h3>Data quality warnings</h3>
-        <Warnings warnings={warnings} />
+        <HistoryWarnings warnings={warnings} />
       </section>
 
       <section className="cancellation-section">

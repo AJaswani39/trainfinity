@@ -2,18 +2,16 @@ import { memo, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { stationKey } from '../shared/stationNames.ts'
-import type { PredictionReport, DataQualityWarning, PredictionHorizon, PredictionAccuracyStats } from '../shared/history.ts'
+import type { PredictionReport, PredictionHorizon, PredictionAccuracyStats } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
-import { atlantaDate } from './format.ts'
+import { atlantaDate, number } from './format.ts'
+import { HistoryWarnings } from './components/HistoryWarnings.tsx'
+import { HistoryMetric } from './components/HistoryMetric.tsx'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
-}
-
-function number(value: number | null) {
-  return value === null ? '—' : value.toLocaleString()
 }
 
 function seconds(value: number | null) {
@@ -38,36 +36,6 @@ interface PredictionFilters {
   from: string
   to: string
   finalTripsOnly: boolean
-}
-
-function SeverityBadge({ severity }: { severity: DataQualityWarning['severity'] }) {
-  const label = { info: 'Info', warning: 'Warning', error: 'Error' }[severity]
-  return <span className={`severity severity-${severity}`}>{label}</span>
-}
-
-function Warnings({ warnings }: { warnings: DataQualityWarning[] }) {
-  if (warnings.length === 0) return <p>No data quality warnings.</p>
-  return (
-    <ul>
-      {warnings.map(warning => (
-        <li key={warning.code}>
-          <SeverityBadge severity={warning.severity} /> {warning.message} <span className="warning-code">({warning.code})</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function PredictionMetric({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) {
-  return (
-    <div className="prediction-metric">
-      <div>
-        <div className="prediction-metric-value">{value}</div>
-        <div className="prediction-metric-label">{label}</div>
-        {note && <div className="prediction-metric-note">{note}</div>}
-      </div>
-    </div>
-  )
 }
 
 function AccuracyHorizonTable({ group }: { group: { label: string; horizons: Record<PredictionHorizon, PredictionAccuracyStats> } }) {
@@ -309,12 +277,12 @@ export default memo(function PredictionDashboard() {
       </form>
 
       <div className="prediction-grid">
-        <PredictionMetric label="Total predictions analyzed" value={number(summary.totalPredictionsAnalyzed)} />
-        <PredictionMetric label="Unique trip-stop-events" value={number(summary.totalTripStopEvents)} />
-        <PredictionMetric label="Accuracy available" value={summary.accuracyAvailable ? 'Yes' : 'No'} note={summary.accuracyAvailable ? 'Verified observations exist' : 'No Arrival inferred events in range'} />
-        <PredictionMetric label="Stability available" value={summary.stabilityAvailable ? 'Yes' : 'No'} />
-        <PredictionMetric label="Cancellation integration" value={summary.cancellationIntegrationAvailable ? 'Yes' : 'No'} note={summary.cancellationIntegrationAvailable ? 'Confirmed cancellations recorded' : 'No confirmed cancellations in range'} />
-        <PredictionMetric label="Final-trip integration" value={summary.finalTripIntegrationAvailable ? 'Yes' : 'No'} note={summary.finalTripIntegrationAvailable ? 'Final trips identified' : 'No final trips in range'} />
+        <HistoryMetric variant="prediction" label="Total predictions analyzed" value={number(summary.totalPredictionsAnalyzed)} />
+        <HistoryMetric variant="prediction" label="Unique trip-stop-events" value={number(summary.totalTripStopEvents)} />
+        <HistoryMetric variant="prediction" label="Accuracy available" value={summary.accuracyAvailable ? 'Yes' : 'No'} note={summary.accuracyAvailable ? 'Verified observations exist' : 'No Arrival inferred events in range'} />
+        <HistoryMetric variant="prediction" label="Stability available" value={summary.stabilityAvailable ? 'Yes' : 'No'} />
+        <HistoryMetric variant="prediction" label="Cancellation integration" value={summary.cancellationIntegrationAvailable ? 'Yes' : 'No'} note={summary.cancellationIntegrationAvailable ? 'Confirmed cancellations recorded' : 'No confirmed cancellations in range'} />
+        <HistoryMetric variant="prediction" label="Final-trip integration" value={summary.finalTripIntegrationAvailable ? 'Yes' : 'No'} note={summary.finalTripIntegrationAvailable ? 'Final trips identified' : 'No final trips in range'} />
       </div>
 
       <section className="prediction-section">
@@ -339,13 +307,13 @@ export default memo(function PredictionDashboard() {
       <section className="prediction-section">
         <h3>Cancellation-Related Prediction Anomalies</h3>
         <div className="prediction-grid">
-          <PredictionMetric label="Confirmed cancellations with predictions" value={number(cancellationPredictions.confirmedCancellationsWithPredictions)} />
-          <PredictionMetric label="Predictions persisting after cancellation" value={number(cancellationPredictions.predictionsPersistingAfterCancellation)} />
-          <PredictionMetric label="Countdown resets after cancellation" value={number(cancellationPredictions.countdownResetsAfterCancellation)} />
-          <PredictionMetric label="Predictions reappearing for cancelled trips" value={number(cancellationPredictions.predictionsReappearingForCancelledTrips)} />
-          <PredictionMetric label="Reinstatement predictions" value={number(cancellationPredictions.reinstatementPredictions)} />
-          <PredictionMetric label="Mean persistence after cancellation" value={ms(cancellationPredictions.meanPersistenceMs)} />
-          <PredictionMetric label="Median persistence after cancellation" value={ms(cancellationPredictions.medianPersistenceMs)} />
+          <HistoryMetric variant="prediction" label="Confirmed cancellations with predictions" value={number(cancellationPredictions.confirmedCancellationsWithPredictions)} />
+          <HistoryMetric variant="prediction" label="Predictions persisting after cancellation" value={number(cancellationPredictions.predictionsPersistingAfterCancellation)} />
+          <HistoryMetric variant="prediction" label="Countdown resets after cancellation" value={number(cancellationPredictions.countdownResetsAfterCancellation)} />
+          <HistoryMetric variant="prediction" label="Predictions reappearing for cancelled trips" value={number(cancellationPredictions.predictionsReappearingForCancelledTrips)} />
+          <HistoryMetric variant="prediction" label="Reinstatement predictions" value={number(cancellationPredictions.reinstatementPredictions)} />
+          <HistoryMetric variant="prediction" label="Mean persistence after cancellation" value={ms(cancellationPredictions.meanPersistenceMs)} />
+          <HistoryMetric variant="prediction" label="Median persistence after cancellation" value={ms(cancellationPredictions.medianPersistenceMs)} />
         </div>
         <p className="prediction-note">Persistence measured from cancellation announcement to last prediction for the same trip-stop-event. Polling intervals and collection gaps mean exact disappearance times are not claimed; only observation intervals are available. Repeated/renewed cancellation alerts are deduplicated.</p>
       </section>
@@ -353,12 +321,12 @@ export default memo(function PredictionDashboard() {
       <section className="prediction-section">
         <h3>Final-Trip Prediction Statistics</h3>
         <div className="prediction-grid">
-          <PredictionMetric label="Original final scheduled departures" value={number(finalTripPredictions.originalFinalDepartures)} />
-          <PredictionMetric label="Promoted ultimate departures" value={number(finalTripPredictions.promotedUltimateDepartures)} />
-          <PredictionMetric label="Final viable journey predictions" value={number(finalTripPredictions.finalViableJourneyPredictions)} />
-          <PredictionMetric label="Instability near Death Gates" value={number(finalTripPredictions.instabilityNearDeathGates)} />
-          <PredictionMetric label="Predictions persisting for cancelled ultimate trips" value={number(finalTripPredictions.predictionsPersistingForCancelledUltimateTrips)} />
-          <PredictionMetric label="Prediction changes affecting final connections" value={number(finalTripPredictions.predictionChangesAffectingFinalConnections)} />
+          <HistoryMetric variant="prediction" label="Original final scheduled departures" value={number(finalTripPredictions.originalFinalDepartures)} />
+          <HistoryMetric variant="prediction" label="Promoted ultimate departures" value={number(finalTripPredictions.promotedUltimateDepartures)} />
+          <HistoryMetric variant="prediction" label="Final viable journey predictions" value={number(finalTripPredictions.finalViableJourneyPredictions)} />
+          <HistoryMetric variant="prediction" label="Instability near Death Gates" value={number(finalTripPredictions.instabilityNearDeathGates)} />
+          <HistoryMetric variant="prediction" label="Predictions persisting for cancelled ultimate trips" value={number(finalTripPredictions.predictionsPersistingForCancelledUltimateTrips)} />
+          <HistoryMetric variant="prediction" label="Prediction changes affecting final connections" value={number(finalTripPredictions.predictionChangesAffectingFinalConnections)} />
         </div>
         <p className="prediction-note">Integrates with LastTrainfinity (original final departures) and Promotionfinity (promoted ultimate departures). Death Gate = promotion of a final scheduled departure due to confirmed cancellation. Distinction preserved between scheduled, predicted, observed, and confirmed cancelled events.</p>
       </section>
@@ -396,7 +364,7 @@ export default memo(function PredictionDashboard() {
 
       <section className="prediction-section">
         <h3>Data Quality Warnings</h3>
-        <Warnings warnings={warnings} />
+        <HistoryWarnings warnings={warnings} />
       </section>
 
       <section className="prediction-section">

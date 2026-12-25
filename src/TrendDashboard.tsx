@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, Clock, Minus } from 'lucide-react'
 import { stationKey } from '../shared/stationNames.ts'
 import type {
-  DataQualityWarning, RecurringPattern, TrendMetric, TrendReport,
+  RecurringPattern, TrendMetric, TrendReport,
 } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
@@ -11,14 +11,11 @@ import {
   classificationHint, classificationLabel, formatChange, formatTrendValue,
   insufficientReasons, resolveTrendState,
 } from './trendState.ts'
-import { atlantaDate } from './format.ts'
+import { atlantaDate, number } from './format.ts'
+import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
-}
-
-function number(value: number | null) {
-  return value === null ? '—' : value.toLocaleString()
 }
 
 async function trendJson<T>(query: string, signal?: AbortSignal): Promise<T> {
@@ -47,24 +44,6 @@ const initialFilters: TrendFilters = {
   station: '',
   dayOfWeek: '',
   timeOfDay: '',
-}
-
-function SeverityBadge({ severity }: { severity: DataQualityWarning['severity'] }) {
-  const label = { info: 'Info', warning: 'Warning', error: 'Error' }[severity]
-  return <span className={`severity severity-${severity}`}>{label}</span>
-}
-
-function Warnings({ warnings }: { warnings: DataQualityWarning[] }) {
-  if (warnings.length === 0) return <p className="trend-note">No data quality warnings.</p>
-  return (
-    <ul className="trend-warnings">
-      {warnings.map(warning => (
-        <li key={`${warning.code}|${warning.message}`}>
-          <SeverityBadge severity={warning.severity} /> {warning.message} <span className="warning-code">({warning.code})</span>
-        </li>
-      ))}
-    </ul>
-  )
 }
 
 function ClassificationBadge({ classification }: { classification: TrendReport['metrics'][number]['classification'] }) {
@@ -470,7 +449,7 @@ function PromotionSection({ report }: { report: TrendReport }) {
           </tbody>
         </table>
       </div>
-      {promotions.warnings.length > 0 && <Warnings warnings={promotions.warnings} />}
+      {promotions.warnings.length > 0 && <HistoryWarnings warnings={promotions.warnings} className="trend-warnings" />}
     </section>
   )
 }
@@ -775,7 +754,7 @@ export default function TrendDashboard() {
             {state.data.anchor.date ? ` (${state.data.anchor.date})` : ''} · Current: {state.data.currentWindow.from} → {state.data.currentWindow.to}
             {' · Previous: '}{state.data.previousWindow.from} → {state.data.previousWindow.to}
           </p>
-          <Warnings warnings={state.data.warnings} />
+          <HistoryWarnings warnings={state.data.warnings} className="trend-warnings" />
           <Overview report={state.data} />
           <PeriodComparison report={state.data} />
           <CoverageSection report={state.data} />

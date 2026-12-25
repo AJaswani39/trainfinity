@@ -2,18 +2,16 @@ import { memo, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Clock } from 'lucide-react'
 import { stationKey } from '../shared/stationNames.ts'
-import type { DelayReport, DataQualityWarning } from '../shared/history.ts'
+import type { DelayReport } from '../shared/history.ts'
 import { railLines, railStations } from './railNetwork.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
-import { atlantaDate } from './format.ts'
+import { atlantaDate, number } from './format.ts'
+import { HistoryWarnings } from './components/HistoryWarnings.tsx'
+import { HistoryMetric } from './components/HistoryMetric.tsx'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
-}
-
-function number(value: number | null) {
-  return value === null ? '—' : value.toLocaleString()
 }
 
 function secondsToMinutes(seconds: number | null) {
@@ -31,36 +29,6 @@ interface DelayFilters {
   station: string
   from: string
   to: string
-}
-
-function SeverityBadge({ severity }: { severity: DataQualityWarning['severity'] }) {
-  const label = { info: 'Info', warning: 'Warning', error: 'Error' }[severity]
-  return <span className={`severity severity-${severity}`}>{label}</span>
-}
-
-function Warnings({ warnings }: { warnings: DataQualityWarning[] }) {
-  if (warnings.length === 0) return <p>No data quality warnings.</p>
-  return (
-    <ul>
-      {warnings.map(warning => (
-        <li key={warning.code}>
-          <SeverityBadge severity={warning.severity} /> {warning.message} <span className="warning-code">({warning.code})</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function DelayMetric({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) {
-  return (
-    <div className="coverage-metric">
-      <div>
-        <div className="coverage-metric-value">{value}</div>
-        <div className="coverage-metric-label">{label}</div>
-        {note && <div className="coverage-metric-note">{note}</div>}
-      </div>
-    </div>
-  )
 }
 
 function DistributionBars({ distribution }: { distribution: { bucket: string; observed: number; predicted: number }[] }) {
@@ -205,23 +173,23 @@ export default memo(function DelayDashboard() {
       </form>
 
       <div className="delay-grid">
-        <DelayMetric label="Median delay (observed)" value={secondsToMinutes(observed.median)} note={`${observed.sampleSize.toLocaleString()} observed departure(s)`} />
-        <DelayMetric label="90th percentile (observed)" value={secondsToMinutes(observed.p90)} note="Observed departures only." />
-        <DelayMetric label="Largest observed delay" value={secondsToMinutes(observed.max)} note="Maximum recorded observed delay." />
-        <DelayMetric label="Median delay (predicted)" value={secondsToMinutes(predicted.median)} note={`${predicted.sampleSize.toLocaleString()} predicted departure(s), deduplicated per trip.`} />
-        <DelayMetric label="90th percentile (predicted)" value={secondsToMinutes(predicted.p90)} note="Latest prediction per departure." />
-        <DelayMetric label="Early departures (observed)" value={number(observed.early)} note="Departures ahead of schedule." />
+        <HistoryMetric variant="coverage" label="Median delay (observed)" value={secondsToMinutes(observed.median)} note={`${observed.sampleSize.toLocaleString()} observed departure(s)`} />
+        <HistoryMetric variant="coverage" label="90th percentile (observed)" value={secondsToMinutes(observed.p90)} note="Observed departures only." />
+        <HistoryMetric variant="coverage" label="Largest observed delay" value={secondsToMinutes(observed.max)} note="Maximum recorded observed delay." />
+        <HistoryMetric variant="coverage" label="Median delay (predicted)" value={secondsToMinutes(predicted.median)} note={`${predicted.sampleSize.toLocaleString()} predicted departure(s), deduplicated per trip.`} />
+        <HistoryMetric variant="coverage" label="90th percentile (predicted)" value={secondsToMinutes(predicted.p90)} note="Latest prediction per departure." />
+        <HistoryMetric variant="coverage" label="Early departures (observed)" value={number(observed.early)} note="Departures ahead of schedule." />
       </div>
 
       <section className="delay-section">
         <h3>Final-trip delays</h3>
         <div className="delay-grid">
-          <DelayMetric label="Median final-trip delay (observed)" value={secondsToMinutes(summary.finalTripObserved.median)} note={`${summary.finalTripObserved.sampleSize.toLocaleString()} train run(s)`} />
-          <DelayMetric label="90th percentile (observed)" value={secondsToMinutes(summary.finalTripObserved.p90)} note="Final scheduled stop of each train run." />
-          <DelayMetric label="Largest final-trip delay (observed)" value={secondsToMinutes(summary.finalTripObserved.max)} note="" />
-          <DelayMetric label="Median final-trip delay (predicted)" value={secondsToMinutes(summary.finalTripPredicted.median)} note={`${summary.finalTripPredicted.sampleSize.toLocaleString()} train run(s)`} />
-          <DelayMetric label="90th percentile (predicted)" value={secondsToMinutes(summary.finalTripPredicted.p90)} note="" />
-          <DelayMetric label="Largest final-trip delay (predicted)" value={secondsToMinutes(summary.finalTripPredicted.max)} note="" />
+          <HistoryMetric variant="coverage" label="Median final-trip delay (observed)" value={secondsToMinutes(summary.finalTripObserved.median)} note={`${summary.finalTripObserved.sampleSize.toLocaleString()} train run(s)`} />
+          <HistoryMetric variant="coverage" label="90th percentile (observed)" value={secondsToMinutes(summary.finalTripObserved.p90)} note="Final scheduled stop of each train run." />
+          <HistoryMetric variant="coverage" label="Largest final-trip delay (observed)" value={secondsToMinutes(summary.finalTripObserved.max)} note="" />
+          <HistoryMetric variant="coverage" label="Median final-trip delay (predicted)" value={secondsToMinutes(summary.finalTripPredicted.median)} note={`${summary.finalTripPredicted.sampleSize.toLocaleString()} train run(s)`} />
+          <HistoryMetric variant="coverage" label="90th percentile (predicted)" value={secondsToMinutes(summary.finalTripPredicted.p90)} note="" />
+          <HistoryMetric variant="coverage" label="Largest final-trip delay (predicted)" value={secondsToMinutes(summary.finalTripPredicted.max)} note="" />
         </div>
         <p className="delay-note">A train run's final trip is its last scheduled stop. Runs are only included when matched to a recorded train position.</p>
       </section>
@@ -365,7 +333,7 @@ export default memo(function DelayDashboard() {
 
       <section className="delay-section">
         <h3>Data quality warnings</h3>
-        <Warnings warnings={warnings} />
+        <HistoryWarnings warnings={warnings} />
       </section>
 
       <p className="delay-note">Predicted delays come from MARTA predictions and are never treated as observed departures. Cancellations are not counted as delays; missing observations are not treated as on-time service.</p>

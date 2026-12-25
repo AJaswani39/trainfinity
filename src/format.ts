@@ -41,3 +41,7 @@ export function formatCountdown(milliseconds: number) {
   const secs = seconds % 60
   return [hours, mins, secs].map(v => String(v).padStart(2, '0')).join(':')
 }
+
+export function number(value: number | null) {
+  return value === null ? '—' : value.toLocaleString()
+}
