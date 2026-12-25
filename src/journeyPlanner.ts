@@ -127,7 +127,7 @@ function solves(timetable: JourneyTimetable, origin: string, destination: string
           const onward = profile?.find(entry => entry.path.leg.trip.id !== trip.id)?.path.leg
           if (onward) {
             const margin = onward.depart - arrival.arrival - buffer
-            if (!closest || margin > closest.margin!) closest = {
+            if (!closest || closest.margin === undefined || margin > closest.margin) closest = {
               trip, boarding: from, depart, station: to.station, kind: 'missed', connection: onward, margin,
             }
           }
@@ -189,7 +189,10 @@ export function planJourneys(timetable: JourneyTimetable, origin: string, destin
   for (const [id, journey] of scheduled.paths) {
     const failure = explain(journey, buffer, evidence)
     if (failure) failures.push(failure)
-    else if (!evaluated.paths.has(id) && evaluated.missed.has(id)) failures.push(evaluated.missed.get(id)!)
+    else if (!evaluated.paths.has(id) && evaluated.missed.has(id)) {
+      const missed = evaluated.missed.get(id)
+      if (missed) failures.push(missed)
+    }
   }
   for (const [id, failure] of evaluated.missed) {
     if (!scheduled.paths.has(id)) failures.push(failure)

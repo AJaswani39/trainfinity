@@ -85,8 +85,10 @@ export const AlertOverlay = memo(function AlertOverlay({ alerts, visible, showSt
   return (
     <>
       {paths.size > 0 && <AlertPaths paths={[...paths]} />}
-      {showStations && [...affectedStations].map(key => <CircleMarker key={key} center={stations.get(key)!.position}
-        interactive={false} radius={10} pathOptions={stationStyle} />)}
+      {showStations && [...affectedStations].map(key => {
+        const station = stations.get(key)
+        return station ? <CircleMarker key={key} center={station.position} interactive={false} radius={10} pathOptions={stationStyle} /> : null
+      })}
     </>
   )
 }, (a, b) => a.visible === b.visible && a.showStations === b.showStations && a.alerts.length === b.alerts.length

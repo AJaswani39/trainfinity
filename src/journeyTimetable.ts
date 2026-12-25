@@ -173,13 +173,16 @@ export function journeyEvidence(timetable: JourneyTimetable, stations: ReadonlyM
     const tripsByTrain = new Map<string, Set<string>>()
     const trainsByTrip = new Map<string, Set<string>>()
     for (const [station, rows] of scheduled) {
-      for (const departure of reconcileDepartures(rows, predictions.get(station)!)) {
+      const predictionRows = predictions.get(station)
+      if (!predictionRows) continue
+      for (const departure of reconcileDepartures(rows, predictionRows)) {
         const id = departure.scheduleMatchId
         const prediction = departure.prediction
         if (!id || !prediction || !calls.has(id)) continue
         matches.set(id, prediction)
         if (!prediction.trainId) continue
-        const trip = tripByCall.get(id)!
+        const trip = tripByCall.get(id)
+        if (!trip) continue
         const tripIds = tripsByTrain.get(prediction.trainId) ?? new Set()
         const trainIds = trainsByTrip.get(trip) ?? new Set()
         tripIds.add(trip)
@@ -189,9 +192,13 @@ export function journeyEvidence(timetable: JourneyTimetable, stations: ReadonlyM
       }
     }
     for (const [id, prediction] of matches) {
-      if ((trainsByTrip.get(tripByCall.get(id)!)?.size ?? 0) > 1
-        || prediction.trainId && tripsByTrain.get(prediction.trainId)!.size > 1) continue
-      const call = calls.get(id)!
+      const tripId = tripByCall.get(id)
+      const trainId = prediction.trainId
+      const tripCount = tripId !== undefined ? trainsByTrip.get(tripId)?.size : 0
+      const trainCount = trainId !== null ? tripsByTrain.get(trainId)?.size : 0
+      if ((tripCount ?? 0) > 1 || (trainCount ?? 0) > 1) continue
+      const call = calls.get(id)
+      if (!call) continue
       const arrival = prediction.arrivalAt
       const dwell = (call.departure ?? arrival) - (call.arrival ?? call.departure ?? arrival)
       evidence.timing.set(call.id, { basis: 'prediction', arrival, departure: call.departure === null ? null : arrival + dwell })

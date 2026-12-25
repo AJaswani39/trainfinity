@@ -30,12 +30,10 @@ interface RailState {
 
 const initialState: RailState = { snapshot: null, pending: false, failed: false, pollSeconds: 30, epoch: 0 }
 
-function shallowEqualRecord(first: object, second: object): boolean {
-  const firstRecord = first as Record<string, unknown>
-  const secondRecord = second as Record<string, unknown>
-  const keys = Object.keys(firstRecord)
-  return keys.length === Object.keys(secondRecord).length
-    && keys.every(key => firstRecord[key] === secondRecord[key])
+function shallowEqualRecord(first: Record<string, unknown>, second: Record<string, unknown>): boolean {
+  const keys = Object.keys(first)
+  return keys.length === Object.keys(second).length
+    && keys.every(key => first[key] === second[key])
 }
 
 function shareById<T extends { id: string }>(previous: T[] | undefined, next: T[]): T[] {

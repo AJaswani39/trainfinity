@@ -96,7 +96,7 @@ const JourneyCard = memo(function JourneyCard({ journey, buffer, final = false, 
   const limiting = margins.slice().sort((a, b) => a.margin - b.margin)[0]
   const transitMs = journey.legs.reduce((total, leg) => total + leg.arrive - leg.depart, 0)
   const promotion = ultimatePromotion(originalScheduledDepart, revisedFinalDepart, getSimulationNow(),
-    stationName(journey.legs.at(-1)!.to.station))
+    stationName(journey.legs[journey.legs.length - 1].to.station))
   const legs: WatchedLeg[] = journey.legs.map(leg => ({
     tripKey: leg.trip.id, mode: 'rail', route: leg.trip.line,
     from: stationName(leg.from.station), to: stationName(leg.to.station),
@@ -107,7 +107,7 @@ const JourneyCard = memo(function JourneyCard({ journey, buffer, final = false, 
   const signature = watchSignature('rail', legs)
   const watchedJourney = useMemo((): WatchedJourney => ({
     mode: 'rail', signature, origin: stationName(journey.legs[0].from.station),
-    destination: stationName(journey.legs.at(-1)!.to.station),
+    destination: stationName(journey.legs[journey.legs.length - 1].to.station),
     depart: journey.depart, arrive: journey.arrive, originWalkMs: walkMs,
     bufferMinutes: buffer, legs,
     transfers: margins.map(transfer => ({
@@ -119,7 +119,7 @@ const JourneyCard = memo(function JourneyCard({ journey, buffer, final = false, 
     revisedFinalDepart: promotion.revisedFinalDepart,
     departureDeadlineChangeMs: promotion.departureDeadlineChangeMs,
     promotionReason: promotionReason,
-    affectedDestination: stationName(journey.legs.at(-1)!.to.station),
+    affectedDestination: stationName(journey.legs[journey.legs.length - 1].to.station),
     threateningLeg,
     latestJourneyStart: promotion.revisedFinalDepart - Math.max(0, walkMs),
     previousLatestJourneyStart: watched?.latestJourneyStart ?? promotion.revisedFinalDepart - Math.max(0, walkMs),
@@ -176,7 +176,7 @@ function Failure({ failure }: { failure: JourneyFailure }) {
     <strong>CONNECTION LOST</strong> · {trip.line} toward {trip.destination} · <ClockTime at={depart} />
     <div>{kind === 'missed' && connection ? <>
       At {stationName(station)}, {connection.trip.line} toward {connection.trip.destination} leaves at <ClockTime at={connection.depart} />.
-      The transfer is {minutes(-failure.margin!)} min short of the required buffer.
+      The transfer is {minutes(-(failure.margin ?? 0))} min short of the required buffer.
     </> : kind === 'canceled' ? 'MARTA reports a cancellation at ' + stationName(station) + '.'
       : kind === 'skipped' ? 'MARTA reports a skipped stop at ' + stationName(station) + '.'
         : 'No complete onward rail path was found from this train. Its last eligible stop is ' + stationName(station) + '.'}</div>
@@ -350,7 +350,7 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
           const snapshot: WatchedJourney = {
             mode: 'rail', signature: watchSignature('rail', legs),
             origin: stationName(journey.legs[0].from.station),
-            destination: stationName(journey.legs.at(-1)!.to.station),
+            destination: stationName(journey.legs[journey.legs.length - 1].to.station),
             depart: journey.depart, arrive: journey.arrive,
             originWalkMs: boarding.choice?.walkMs ?? 0, bufferMinutes: buffer, legs,
             transfers: margins.map(transfer => ({
@@ -362,7 +362,7 @@ export default function JourneyPanel({ rail, alerts, location }: { rail?: RailSn
             calculatedAt: getSimulationNow(),
             originalScheduledDepart: journey.depart, revisedFinalDepart: journey.depart,
             departureDeadlineChangeMs: 0, promotionReason: 'No confirmed schedule change',
-            affectedDestination: stationName(journey.legs.at(-1)!.to.station),
+    affectedDestination: stationName(journey.legs[journey.legs.length - 1].to.station),
             threateningLeg: margins.slice().sort((a, b) => a.margin - b.margin)[0]
               ? stationName(margins.slice().sort((a, b) => a.margin - b.margin)[0].station) : undefined,
             latestJourneyStart: deadGateStart,

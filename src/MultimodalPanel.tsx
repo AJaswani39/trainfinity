@@ -84,7 +84,7 @@ const Journey = memo(function Journey({ journey, buffer, stopNames, final = fals
     .sort((a, b) => a.margin - b.margin)[0]
   const limitingIndex = margins.findIndex(item => item === limiting)
   const promotion = ultimatePromotion(originalScheduledDepart, revisedFinalDepart, getSimulationNow(),
-    name(legs.at(-1)!.to))
+    name(legs[legs.length - 1].to))
   const transitMs = legs.reduce((total, leg) => total + leg.arrive - leg.depart, 0)
   const watchedLegs: WatchedLeg[] = legs.map(leg => ({
     tripKey: leg.tripKey, mode: leg.mode, route: leg.route,
@@ -95,7 +95,7 @@ const Journey = memo(function Journey({ journey, buffer, stopNames, final = fals
   const signature = watchSignature('multimodal', watchedLegs)
   const watchedJourney = useMemo((): WatchedJourney => ({
     mode: 'multimodal', signature, origin: journey.origin ? name(journey.origin) : name(legs[0].from),
-    destination: name(legs.at(-1)!.to), depart: journey.depart, arrive: journey.arrive,
+    destination: name(legs[legs.length - 1].to), depart: journey.depart, arrive: journey.arrive,
     originWalkMs: journey.originWalkMs ?? 0, bufferMinutes: buffer, legs: watchedLegs,
     transfers: margins.filter((item): item is { margin: number; scheduledMargin: number; atRisk: boolean } => !!item)
       .map((item, index) => ({
@@ -107,7 +107,7 @@ const Journey = memo(function Journey({ journey, buffer, stopNames, final = fals
     revisedFinalDepart: promotion.revisedFinalDepart,
     departureDeadlineChangeMs: promotion.departureDeadlineChangeMs,
     promotionReason,
-    affectedDestination: name(legs.at(-1)!.to),
+    affectedDestination: name(legs[legs.length - 1].to),
     threateningLeg: limitingIndex > 0 ? name(legs[limitingIndex].from) : undefined,
     latestJourneyStart: promotion.revisedFinalDepart - Math.max(0, journey.originWalkMs ?? 0),
     previousLatestJourneyStart: watched?.latestJourneyStart ?? promotion.revisedFinalDepart - Math.max(0, journey.originWalkMs ?? 0),
@@ -127,25 +127,25 @@ const Journey = memo(function Journey({ journey, buffer, stopNames, final = fals
       {watched?.signature === signature ? 'Watching journey' : 'Watch Journey'}
     </button>
     <p>{realtime ? 'Prediction-adjusted' : 'Scheduled'} boarding <time>{time.format(journey.depart)}</time></p>
-    <p>Arrival at {name(legs.at(-1)!.to)} <time>{time.format(journey.arrive)}</time></p>
+    <p>Arrival at {name(legs[legs.length - 1].to)} <time>{time.format(journey.arrive)}</time></p>
     <ul className="journey-breakdown">
-      {journey.originWalkMs !== undefined && <li>Estimated walk to {name(journey.origin!)}: {minutes(journey.originWalkMs)} min.</li>}
+      {journey.originWalkMs !== undefined && journey.origin && <li>Estimated walk to {name(journey.origin)}: {minutes(journey.originWalkMs)} min.</li>}
       <li>Initial departure: <time>{time.format(journey.depart)}</time></li>
       <li>Estimated waiting time: <WaitingTime depart={legs[0].depart} walkMs={journey.originWalkMs ?? 0} /> min.</li>
       <li>Transit travel time: {minutes(transitMs)} min.</li>
       <li>Required transfers: {Math.max(0, legs.length - 1)}</li>
-      <li>Transfer safety margins: {margins.filter(Boolean).map(item => minutes(item!.margin)).join(', ') || 'None'}</li>
+      <li>Transfer safety margins: {margins.filter((item): item is { margin: number; scheduledMargin: number; atRisk: boolean } => !!item).map(item => minutes(item.margin)).join(', ') || 'None'}</li>
       <li>Estimated destination arrival: <time>{time.format(journey.arrive)}</time></li>
       <li>Final viable journey status: {final ? 'Viable, but no connection is guaranteed' : 'Alternative, but no connection is guaranteed'}</li>
       {limiting && limitingIndex > 0 && <li>Connection limiting feasibility: {name(legs[limitingIndex].from)} · {minutes(limiting.margin)} min margin.</li>}
     </ul>
     <details open={final || undefined}><summary>Journey legs and transfers ({legs.length - 1})</summary>
       <ol>{legs.map((leg, index) => <li key={leg.tripKey + '/' + index}>
-        {index > 0 && <p className="bus-transfer">
+        {index > 0 && margins[index] && <p className="bus-transfer">
           {leg.walkMs > 0 ? <>Walk from {name(legs[index - 1].to)} to {name(leg.from)} · estimated {minutes(leg.walkMs)} min. </> : 'Transfer at the same stop. '}
-          {minutes(margins[index]!.margin)} min above walking time and the {buffer} min buffer.
-          {margins[index]!.scheduledMargin !== margins[index]!.margin &&
-            ' Scheduled margin ' + minutes(margins[index]!.scheduledMargin) + ' min.'}
+          {minutes(margins[index].margin)} min above walking time and the {buffer} min buffer.
+          {margins[index].scheduledMargin !== margins[index].margin &&
+            ' Scheduled margin ' + minutes(margins[index].scheduledMargin) + ' min.'}
         </p>}
         <strong>{service(leg)}{leg.destination && ' toward ' + leg.destination}</strong>
         <div>Board at {name(leg.from)} · <time>{time.format(leg.depart)}</time> · {labels[leg.departureBasis]}</div>
@@ -251,7 +251,7 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
           const snapshot: WatchedJourney = {
             mode: 'multimodal', signature: watchSignature('multimodal', watchedLegs),
             origin: journey.origin ? name(journey.origin) : name(journey.legs[0].from),
-            destination: name(journey.legs.at(-1)!.to),
+            destination: name(journey.legs[journey.legs.length - 1].to),
             depart: journey.depart, arrive: journey.arrive, originWalkMs: walkMs,
             bufferMinutes: buffer, legs: watchedLegs,
             transfers: journey.legs.slice(1).map((leg, index) => ({
@@ -265,7 +265,7 @@ export default function MultimodalPanel({ location }: { location: PlannerLocatio
             alertsFresh: plan.data!.alertsFresh, calculatedAt: getSimulationNow(),
             originalScheduledDepart: journey.depart, revisedFinalDepart: journey.depart,
             departureDeadlineChangeMs: 0, promotionReason: 'No confirmed schedule change',
-            affectedDestination: name(journey.legs.at(-1)!.to),
+            affectedDestination: name(journey.legs[journey.legs.length - 1].to),
             threateningLeg: undefined, latestJourneyStart: deadGateStart,
             previousLatestJourneyStart: deadGateStart,
             limitingConnection: watchedLegs.length > 1 ? watchedLegs[1].from : 'No downstream transfer',

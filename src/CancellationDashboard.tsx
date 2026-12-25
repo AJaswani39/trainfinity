@@ -383,7 +383,7 @@ export default memo(function CancellationDashboard() {
                   <td>{record.type}</td>
                   <td>{number(record.duplicates)}</td>
                   <td>{record.finalTrip ? 'Yes' : '—'}</td>
-                  <td>{record.reinstated ? <Time at={record.reinstatedAt!} /> : '—'}</td>
+                  <td>{record.reinstatedAt !== null ? <Time at={record.reinstatedAt} /> : '—'}</td>
                   <td>{record.alertId ? <EvidenceLink url={record.evidenceUrl} text={'Alert ' + record.alertId} /> : 'General disruption'}</td>
                 </tr>
               ))}

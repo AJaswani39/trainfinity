@@ -25,6 +25,11 @@ export function classificationLabel(classification: TrendClassification): string
     case 'stable': return 'Stable'
     case 'insufficient-evidence': return 'Insufficient evidence'
     case 'not-comparable': return 'Not comparable'
+    default: {
+      const _exhaustiveCheck: never = classification
+      void _exhaustiveCheck
+      return `Unknown trend classification: ${classification}`
+    }
   }
 }
 
@@ -35,6 +40,11 @@ export function classificationHint(classification: TrendClassification): string 
     case 'stable': return 'The change is below the configured significance threshold.'
     case 'insufficient-evidence': return 'More observations or complete coverage are required.'
     case 'not-comparable': return 'The periods are not equivalent complete service periods.'
+    default: {
+      const _exhaustiveCheck: never = classification
+      void _exhaustiveCheck
+      return `Unknown trend classification: ${classification}`
+    }
   }
 }
 

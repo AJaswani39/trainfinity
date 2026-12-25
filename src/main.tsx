@@ -13,7 +13,9 @@ if (androidBuild) {
     .catch(() => console.warn('Android lifecycle could not be initialized'))
 }
 
-createRoot(document.getElementById('root')!).render(
+const rootElement = document.getElementById('root')
+if (!rootElement) throw new Error('Root element not found')
+createRoot(rootElement).render(
   <StrictMode>
     <Provider store={store}><App /></Provider>
   </StrictMode>,

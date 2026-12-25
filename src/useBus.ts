@@ -24,12 +24,10 @@ let catalogRequest: Promise<BusCatalog> | undefined
  * @param second second object to compare
  * @returns true if the two objects have the same keys and shallowly equal values, otherwise false
  */
-function shallowEqualRecord(first: object, second: object): boolean {
-  const firstRecord = first as Record<string, unknown>
-  const secondRecord = second as Record<string, unknown>
-  const keys = Object.keys(firstRecord)
-  return keys.length === Object.keys(secondRecord).length
-    && keys.every(key => firstRecord[key] === secondRecord[key])
+function shallowEqualRecord(first: Record<string, unknown>, second: Record<string, unknown>): boolean {
+  const keys = Object.keys(first)
+  return keys.length === Object.keys(second).length
+    && keys.every(key => first[key] === second[key])
 }
 
 /**
@@ -66,7 +64,7 @@ export function shareBusSnapshot<T>(previous: T | undefined, next: T): T {
     if ((key === 'vehicles' || key === 'alerts') && Array.isArray(previousValue) && Array.isArray(nextValue)) {
       shared[key] = shareById(previousValue as { id: string }[], nextValue as { id: string }[])
     } else if (previousValue && nextValue && typeof previousValue === 'object' && typeof nextValue === 'object'
-      && !Array.isArray(previousValue) && !Array.isArray(nextValue) && shallowEqualRecord(previousValue, nextValue)) {
+      && !Array.isArray(previousValue) && !Array.isArray(nextValue) && shallowEqualRecord(previousValue as Record<string, unknown>, nextValue as Record<string, unknown>)) {
       shared[key] = previousValue
     } else {
       shared[key] = nextValue

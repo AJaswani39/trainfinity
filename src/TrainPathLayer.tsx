@@ -105,7 +105,7 @@ export default memo(function TrainPathLayer({ request, onClose }: { request: Tra
           {failed ? <p>Path unavailable.</p> : path === undefined ? <p>Loading path…</p>
             : !path?.points.length ? <p>No reported coordinates for this run yet.</p>
               : <p>{path.points.length} recorded points · {path.run.serviceDate}<br />
-                {atlantaClock.format(path.points[0].at)} – {atlantaClock.format(path.points.at(-1)!.at)}</p>}
+                {atlantaClock.format(path.points[0].at)} – {atlantaClock.format(path.points[path.points.length - 1].at)}</p>}
           {path?.next && <button type="button" className="board-button" onClick={earlier} disabled={loadingMore}>Earlier positions</button>}
         </section>
       </div>

@@ -34,7 +34,7 @@ function NoticeTiming({ notice }: { notice: LifecycleNotice }) {
   const current = alert.periods.filter(period => (period.start === null || period.start <= now)
     && (period.end === null || period.end > now))
   const next = alert.periods.filter(period => period.start !== null && period.start > now)
-    .sort((a, b) => a.start! - b.start!)[0]
+    .sort((a, b) => (a.start ?? 0) - (b.start ?? 0))[0]
   const end = status === 'upcoming' ? next?.end ?? null
     : current.length && current.every(period => period.end !== null) ? Math.max(...current.map(period => period.end!)) : null
   const listingOnly = end === null && alert.listingExpiresAt !== null &&

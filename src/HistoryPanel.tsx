@@ -117,7 +117,7 @@ const HistoryEntry = memo(function HistoryEntry({ event, onPath }: { event: Hist
       <span>{name ? name + ' · ' : ''}{event.line} · {event.destination}{event.trainId ? ' · Train ' + event.trainId : ''}</span>
       <EventDescription event={event} />
       {event.alert && <AlertDetails alert={event.alert} />}
-      {event.runId !== null && <button type="button" className="board-button" onClick={() => onPath(event.runId!)}>Show train path</button>}
+      {event.runId !== null && <button type="button" className="board-button" onClick={() => { if (event.runId !== null) onPath(event.runId) }}>Show train path</button>}
       {event.departureId !== null && (
         <details onToggle={change => setExpanded(change.currentTarget.open)}>
           <summary>Departure record</summary>
