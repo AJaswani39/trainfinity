@@ -54,6 +54,14 @@ export interface BusCallUpdate {
   arrivalDelay: number | null
   departureDelay: number | null
 }
+export interface BusHistoryUpdate extends BusTripUpdate {
+  scheduledCalls: {
+    sequence: number
+    stopId: string
+    arrival: number | null
+    departure: number | null
+  }[]
+}
 export interface BusSnapshot {
   vehicles: BusVehicle[]
   alerts: BusAlert[]

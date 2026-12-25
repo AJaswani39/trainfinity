@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import type { Express } from 'express'
 import type { AlertSnapshot } from '../shared/alerts.ts'
-import type { BusAlert, BusSnapshot, BusTripUpdate, BusVehicle, MultimodalResult } from '../shared/bus.ts'
+import type { BusAlert, BusHistoryUpdate, BusSnapshot, BusTripUpdate, BusVehicle, MultimodalResult } from '../shared/bus.ts'
 import type { RailSnapshot } from '../shared/rail.ts'
 import { railStations } from '../src/railNetwork.ts'
 import type { BusCommand } from './busWorker.ts'
@@ -83,6 +83,40 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
   const cachedPlans = new Map<string, Promise<MultimodalResult>>()
   let planBucket = 0
   let enriched: { at: number | null; request: Promise<BusVehicle[]> } | undefined
+
+  if (history) {
+    let lastPositionsAt: number | null = null
+    let lastUpdatesAt: number | null = null
+    const collect = async () => {
+      try {
+        const [positions, predictions] = await Promise.all([vehicles(), updates()])
+        const newPositions = positions.fresh && positions.at !== null && positions.at !== lastPositionsAt
+        const newUpdates = predictions.fresh && predictions.at !== null && predictions.at !== lastUpdatesAt
+        const [observed, scheduled] = await Promise.allSettled([
+          newPositions && positions.data.length
+            ? jobs.request<BusVehicle[]>({ kind: 'enrich', vehicles: positions.data })
+            : Promise.resolve([]),
+          newUpdates && predictions.data.length
+            ? jobs.request<BusHistoryUpdate[]>({ kind: 'history-updates', updates: predictions.data })
+            : Promise.resolve([]),
+        ])
+        if (observed.status === 'rejected') console.warn('Bus history position enrichment failed', observed.reason)
+        if (scheduled.status === 'rejected') console.warn('Bus history timetable matching failed', scheduled.reason)
+        const savedPositions = observed.status === 'fulfilled' ? observed.value : []
+        const savedUpdates = scheduled.status === 'fulfilled' ? scheduled.value : []
+        if (savedPositions.length || savedUpdates.length) {
+          history.record({ kind: 'bus-sample', at: Date.now(), vehicles: savedPositions, updates: savedUpdates })
+        }
+        if (newPositions && observed.status === 'fulfilled') lastPositionsAt = positions.at
+        if (newUpdates && scheduled.status === 'fulfilled') lastUpdatesAt = predictions.at
+      } catch (error) {
+        console.warn('Bus history sampling failed', error)
+      } finally {
+        setTimeout(() => void collect(), Math.max(60_000, ttl)).unref()
+      }
+    }
+    void collect()
+  }
 
   async function evidence(simulated = false, simulatedNow = Date.now(), disruptionState?: DisruptionState) {
     const [predictions, gtfs, website] = await Promise.all([updates(), officialAlerts(), siteAlerts()])

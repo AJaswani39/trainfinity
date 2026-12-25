@@ -138,9 +138,9 @@ export class HistoryService {
     worker.unref()
   }
 
-  record(command: Extract<HistoryCommand, { kind: 'success' | 'failure' | 'alerts' | 'alert-conflicts' | 'bus-positions' }>) {
+  record(command: Extract<HistoryCommand, { kind: 'success' | 'failure' | 'alerts' | 'alert-conflicts' | 'bus-positions' | 'bus-sample' }>) {
     if (this.closed || this.unavailable) return
-    this.reportCache.clear()
+    if (command.kind !== 'bus-sample') this.reportCache.clear()
     this.worker?.postMessage({ command, enqueuedAt: Date.now() })
   }
 

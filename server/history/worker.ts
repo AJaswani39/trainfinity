@@ -4,7 +4,8 @@ import type { HistoryFilter } from './database.ts'
 import type { RailData } from '../../shared/rail.ts'
 import type { AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.ts'
 import type { LifecycleFilter } from '../../shared/lifecycle.ts'
-import type { BusVehicle } from '../../shared/bus.ts'
+import type { BusHistoryUpdate, BusVehicle } from '../../shared/bus.ts'
+import { BusHistory } from './busHistory.ts'
 import type { TrendQuery } from '../../shared/history.ts'
 
 export type HistoryCommand =
@@ -19,6 +20,7 @@ export type HistoryCommand =
   | { kind: 'alert-lifecycle'; filter: LifecycleFilter }
   | { kind: 'alert-timeline'; incident: number; before?: number }
   | { kind: 'bus-positions'; at: number; vehicles: BusVehicle[] }
+  | { kind: 'bus-sample'; at: number; vehicles: BusVehicle[]; updates: BusHistoryUpdate[] }
   | { kind: 'close' }
   | { kind: 'coverage' }
   | { kind: 'delay'; latestServiceDay?: boolean; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; mode?: 'rail' | 'bus' | null }
@@ -32,6 +34,7 @@ export type HistoryCommand =
 const readOnly = workerData.readOnly === true
 parentPort?.postMessage({ activeCommand: 'startup' })
 const database = new HistoryDatabase(workerData, readOnly)
+let busHistory: BusHistory | undefined
 let recentCoverage: { report: ReturnType<HistoryDatabase['coverageReport']>; expiresAt: number } | undefined
 
 function loadCoverage() {
@@ -84,6 +87,12 @@ function runCommand(command: HistoryCommand): unknown {
     case 'alert-lifecycle': result = database.alertLifecycle(command.filter); break
     case 'alert-timeline': result = database.alertTimeline(command.incident, command.before); break
     case 'bus-positions': database.recordBusPositions(command.at, command.vehicles); break
+    case 'bus-sample': {
+      if (readOnly) throw new Error('Bus samples require the history writer')
+      busHistory ??= new BusHistory(workerData.path === ':memory:' ? ':memory:' : workerData.path + '.bus.sqlite', workerData.retentionDays)
+      busHistory.record(command.at, command.vehicles, command.updates)
+      break
+    }
     case 'coverage': result = loadCoverage(); break
     case 'delay': result = database.delayReport(command); break
     case 'cancellations': result = database.cancellationReport(command); break
@@ -96,6 +105,7 @@ function runCommand(command: HistoryCommand): unknown {
       if (!readOnly) {
         try { database.checkpointNow() } catch (error) { console.error(error); void 0 }
       }
+      busHistory?.close()
       database.close()
       break
     }

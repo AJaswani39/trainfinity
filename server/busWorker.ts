@@ -26,6 +26,7 @@ interface DepartureEvidence {
 
 export type BusCommand =
   | { kind: 'enrich'; vehicles: BusVehicle[] }
+  | { kind: 'history-updates'; updates: BusTripUpdate[] }
   | { kind: 'geometry'; route: string }
   | { kind: 'board'; stop: string; evidence: DepartureEvidence }
   | { kind: 'journeys'; origin: string; destination: string; buffer: number; evidence: DepartureEvidence;
@@ -212,6 +213,7 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
 function handle(command: BusCommand) {
   switch (command.kind) {
     case 'enrich': return timetable.enrich(command.vehicles)
+    case 'history-updates': return timetable.historyUpdates(command.updates)
     case 'geometry': return timetable.geometry(command.route)
     case 'journeys': return route(command)
     case 'board': {

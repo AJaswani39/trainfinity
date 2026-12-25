@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import bindings from 'gtfs-realtime-bindings'
 import type { BusCatalog, BusTripUpdate, BusVehicle } from '../shared/bus.ts'
@@ -7,6 +11,7 @@ import { tripRecords, vehicleRecords, websiteBusAlerts, websiteReroutes } from '
 import { BusTimetable, timedCalls } from './busTimetable.ts'
 import type { TransitTrip } from './busTimetable.ts'
 import { HistoryDatabase } from './history/database.ts'
+import { BusHistory } from './history/busHistory.ts'
 import { multimodalPlan, stopWalks } from './multimodal.ts'
 
 const { transit_realtime: gtfs } = bindings
@@ -185,8 +190,35 @@ test('materializes published bus trips and respects GTFS service-day rollover', 
   assert.ok(rollover)
   const [,, tripId] = rollover.key.split('/')
   const update: BusTripUpdate = { tripId, serviceDate: '20261213', routeId: null, canceled: true, observedAt: at(0), calls: [] }
+  const [matched] = timetable.historyUpdates([{ ...update, serviceDate: '20261212' }])
+  assert.deepEqual(matched.scheduledCalls.map(call => call.departure), rollover.calls.map(call => call.scheduledDeparture))
   assert.equal([...timetable.trips(day, start + 24 * 3600_000, start + 27 * 3600_000, [update])]
     .find(trip => trip.key === rollover.key)?.canceled, undefined)
+})
+
+test('archives changed bus evidence and stores a matched timetable once per trip and service date', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-bus-history-'))
+  const path = join(directory, 'history.sqlite')
+  const history = new BusHistory(path, 1)
+  try {
+    const update = { tripId: 'trip', serviceDate: '20261212', routeId: '10', observedAt: at(0), canceled: false,
+      calls: [], scheduledCalls: [{ sequence: 1, stopId: 'stop', arrival: at(5), departure: at(6) }] }
+    history.record(at(0), [], [update])
+    history.record(at(1), [], [{ ...update, observedAt: at(1) }])
+    history.record(at(2), [], [{ ...update, observedAt: at(2), canceled: true }])
+    const read = new DatabaseSync(path, { readOnly: true })
+    try {
+      const rows = read.prepare('SELECT evidence FROM trip_updates ORDER BY observed_at').all()
+      assert.deepEqual(rows.map(row => JSON.parse(String(row.evidence)).canceled), [false, true])
+      assert.equal(read.prepare('SELECT count(*) AS n FROM trip_schedules').get()?.n, 1)
+      history.record(at(2_880), [], [])
+      assert.equal(read.prepare('SELECT count(*) AS n FROM trip_updates').get()?.n, 0)
+      assert.equal(read.prepare('SELECT count(*) AS n FROM trip_schedules').get()?.n, 0)
+    } finally { read.close() }
+  } finally {
+    history.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
 })
 
 test('keeps only observed bus positions and applies retention and the bus write budget', () => {

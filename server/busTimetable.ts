@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { dayMs, serviceDayStart } from '../shared/atlantaTime.ts'
-import type { BusBoard, BusCatalog, BusGeometry, BusShape, BusStatus, BusTripUpdate, BusVehicle, TransitBasis } from '../shared/bus.ts'
+import type { BusBoard, BusCatalog, BusGeometry, BusHistoryUpdate, BusShape, BusStatus, BusTripUpdate, BusVehicle, TransitBasis } from '../shared/bus.ts'
 import { serviceOnDay } from '../src/departures.ts'
 import type { RailSchedule } from '../src/departures.ts'
 
@@ -80,6 +80,26 @@ export class BusTimetable {
       const pattern = vehicle.tripId ? this.tripMeta.get(vehicle.tripId) : undefined
       const consistent = pattern && (!vehicle.routeId || vehicle.routeId === pattern[0])
       return consistent ? [{ ...vehicle, routeId: pattern[0], destination: pattern[1] || null }] : vehicle.routeId ? [vehicle] : []
+    })
+  }
+
+  historyUpdates(updates: BusTripUpdate[]): BusHistoryUpdate[] {
+    return updates.map(update => {
+      const pattern = this.tripMeta.get(update.tripId)
+      const run = pattern?.[4].find(([id]) => id === update.tripId)
+      const date = update.serviceDate.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
+      const day = Date.parse(date + 'T00:00:00Z')
+      const route = pattern?.[0]
+      const routeMatches = route && (!update.routeId || update.routeId === route || update.routeId === this.catalog.routes[route]?.[0])
+      if (!pattern || !run || !routeMatches || !Number.isFinite(day) || !serviceOnDay(this.schedule, run[1], day)) {
+        return { ...update, scheduledCalls: [] }
+      }
+      const base = serviceDayStart(day) + run[2] * 1000
+      const scheduledCalls = pattern[3].map(([sequence, stopId, arrival, departure]) => ({
+        sequence, stopId, arrival: arrival === null ? null : base + arrival * 1000,
+        departure: departure === null ? null : base + departure * 1000,
+      }))
+      return { ...update, scheduledCalls }
     })
   }
 
