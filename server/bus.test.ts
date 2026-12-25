@@ -13,6 +13,7 @@ import type { TransitTrip } from './busTimetable.ts'
 import { HistoryDatabase } from './history/database.ts'
 import { BusHistory } from './history/busHistory.ts'
 import { BusTrendArchive } from './history/busTrend.ts'
+import { inferBusStopPassages } from './history/busStopPassage.ts'
 import { parseTrendQuery } from './history/trends.ts'
 import { multimodalPlan, stopWalks } from './multimodal.ts'
 
@@ -21,6 +22,31 @@ const base = Date.parse('2026-12-13T04:55:00Z')
 const at = (minutes: number) => base + minutes * 60_000
 const catalog: BusCatalog = { routes: { '10': ['1', 'Route One'], '20': ['2', 'Route Two'] }, stops: {} }
 const clock = (ms: number) => ms / 1000
+
+test('brackets route stop passages only when one vehicle crosses the stop corridor in order', () => {
+  const schedule = ['before', 'middle', 'after'].map((stopId, sequence) => ({
+    stopId, sequence, arrival: at(sequence), departure: at(sequence),
+  }))
+  const stops: BusCatalog['stops'] = {
+    before: ['Before', 33.748, -84.39, [], null],
+    middle: ['Middle', 33.75, -84.39, [], null],
+    after: ['After', 33.752, -84.39, [], null],
+  }
+  const approach = { vehicleId: 'v', at: at(0.5), latitude: 33.749, longitude: -84.39 }
+  const depart = { vehicleId: 'v', at: at(1.5), latitude: 33.751, longitude: -84.39 }
+  assert.deepEqual(inferBusStopPassages(schedule, [depart, approach], stops), [{
+    stopId: 'middle', scheduledAt: at(1), earliestAt: at(0.5), latestAt: at(1.5),
+  }])
+  assert.deepEqual(inferBusStopPassages(schedule, [approach, { ...depart, at: at(3) }], stops), [])
+  assert.deepEqual(inferBusStopPassages(schedule, [approach, { ...depart, vehicleId: 'other' }], stops), [])
+  assert.deepEqual(inferBusStopPassages(schedule, [approach, { ...depart, longitude: -84.389 }], stops), [])
+  assert.deepEqual(inferBusStopPassages(schedule, [
+    { ...approach, latitude: depart.latitude }, { ...depart, latitude: approach.latitude },
+  ], stops), [])
+  assert.deepEqual(inferBusStopPassages(schedule, [
+    approach, depart, { ...approach, at: at(2.5) }, { ...depart, at: at(3.5) },
+  ], stops), [])
+})
 
 test('validates and deduplicates reported vehicle positions and preserves separate public and feed IDs', () => {
   const vehicle = { vehicle: { id: 'internal', label: '1201' }, trip: { routeId: '10', tripId: 'trip', startDate: '20261212' },

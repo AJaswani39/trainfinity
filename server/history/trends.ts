@@ -7,6 +7,7 @@ import type {
 } from '../../shared/history.ts'
 import { normalizeServiceDate } from './coverage.ts'
 import { atlantaHour } from '../../shared/atlantaTime.ts'
+import { busPassagePilotRoute, type BusStopPassage } from './busStopPassage.ts'
 import {
   buildCancellationReport,
   type CancellationInput,
@@ -112,6 +113,9 @@ const SUPPORTED_METRIC_IDS = new Set<string>([
   'bus-cancellation-count',
   'bus-cancellation-rate',
   'bus-skipped-stop-count',
+  'bus-pilot-passage-delay',
+  'bus-pilot-bracket-width',
+  'bus-pilot-passage-count',
   'service-reliability-observed-feasible-rate',
   'transfer-reliability-median-margin',
   'journey-reliability-final-vulnerabilities',
@@ -1621,6 +1625,7 @@ export interface ArchivedBusTrip {
   scheduledCalls: { stopId: string; departure: number | null }[]
   predictions: { stopId: string; at: number; delaySeconds: number }[]
   skipped: { stopId: string | null; at: number }[]
+  passages: BusStopPassage[]
 }
 
 export function buildArchivedBusTrend(
@@ -1639,6 +1644,8 @@ export function buildArchivedBusTrend(
     const days = new Set<string>()
     const scheduledDays = new Set<string>()
     const delays: number[] = []
+    const passageDelays: number[] = []
+    const passageWidths: number[] = []
     let scheduledDepartures = 0
     let confirmedCancellations = 0
     let skippedStops = 0
@@ -1648,11 +1655,12 @@ export function buildArchivedBusTrend(
       const scheduled = trip.scheduledCalls.filter(call => call.departure !== null && matchesStopAndTime(call.stopId, call.departure))
       const predictions = trip.predictions.filter(call => matchesStopAndTime(call.stopId, call.at))
       const skipped = trip.skipped.filter(call => matchesStopAndTime(call.stopId, call.at))
+      const passages = trip.passages.filter(passage => matchesStopAndTime(passage.stopId, passage.scheduledAt))
       const timeOfTrip = trip.scheduledCalls.find(call => call.departure !== null)?.departure ?? trip.canceledAt
       const canceled = trip.canceledAt !== null && (query.station
         ? scheduled.length > 0
         : !query.timeOfDay || (timeOfTrip !== null && hourCategory(timeOfTrip) === query.timeOfDay))
-      if ((query.station || query.timeOfDay) && !scheduled.length && !predictions.length && !skipped.length && !canceled) continue
+      if ((query.station || query.timeOfDay) && !scheduled.length && !predictions.length && !skipped.length && !passages.length && !canceled) continue
       days.add(trip.serviceDate)
       if (scheduled.length) scheduledDays.add(trip.serviceDate)
       observationCount++
@@ -1660,6 +1668,10 @@ export function buildArchivedBusTrend(
       if (canceled) confirmedCancellations++
       skippedStops += skipped.length
       for (const prediction of predictions) delays.push(prediction.delaySeconds / 60)
+      for (const passage of passages) {
+        passageDelays.push(((passage.earliestAt + passage.latestAt) / 2 - passage.scheduledAt) / 60_000)
+        passageWidths.push((passage.latestAt - passage.earliestAt) / 60_000)
+      }
     }
     const data: TrendPeriodData = {
       window, calendarDays: window.days, observationServiceDays: days.size, scheduledServiceDays: scheduledDays.size,
@@ -1669,11 +1681,13 @@ export function buildArchivedBusTrend(
       observationCount, scheduledDepartures, inferredArrivals: 0, predictions: delays.length,
       confirmedCancellations, promotions: 0, coverage: days.size / window.days, completeness: scheduledDays.size / window.days,
     }
-    return { data, medianDelay: median(delays), skippedStops }
+    return { data, medianDelay: median(delays), skippedStops, passageCount: passageDelays.length,
+      medianPassageDelay: median(passageDelays), medianBracketWidth: median(passageWidths) }
   }
 
   const current = summarize(currentWindow)
   const previous = summarize(previousWindow)
+  const pilot = query.line === busPassagePilotRoute
   const metrics: TrendMetric[] = []
   const values = [
     { id: 'bus-delay-predicted-median', label: 'Median predicted bus departure delay', family: 'delay', unit: 'minutes',
@@ -1682,6 +1696,14 @@ export function buildArchivedBusTrend(
       value: (period: typeof current) => period.data.confirmedCancellations, samples: (period: typeof current) => period.data.observationCount },
     { id: 'bus-skipped-stop-count', label: 'Bus stops reported skipped by GTFS', family: 'cancellation', unit: 'count',
       value: (period: typeof current) => period.skippedStops, samples: (period: typeof current) => period.data.observationCount },
+    ...(pilot ? [
+      { id: 'bus-pilot-passage-delay', label: 'Route 84 median inferred stop-passage delay', family: 'delay', unit: 'minutes',
+        value: (period: typeof current) => period.medianPassageDelay, samples: (period: typeof current) => period.passageCount },
+      { id: 'bus-pilot-bracket-width', label: 'Route 84 median GPS time bracket width', family: 'delay', unit: 'minutes',
+        value: (period: typeof current) => period.medianBracketWidth, samples: (period: typeof current) => period.passageCount },
+      { id: 'bus-pilot-passage-count', label: 'Route 84 stop passages bracketed by GPS', family: 'coverage', unit: 'count',
+        value: (period: typeof current) => period.passageCount, samples: (period: typeof current) => period.data.scheduledDepartures },
+    ] as const : []),
   ] as const
   for (const metric of values) {
     const periodValue = (period: typeof current) => {
@@ -1690,7 +1712,8 @@ export function buildArchivedBusTrend(
         period.data.completeness, !samples, !samples ? 'No matching bus evidence in the archive for this window.' : null, metric.label)
     }
     metrics.push(buildMetric({
-      id: metric.id, label: metric.label, family: metric.family, mode: 'bus', unit: metric.unit, direction: 'higher-is-worse',
+      id: metric.id, label: metric.label, family: metric.family, mode: 'bus', unit: metric.unit,
+      direction: metric.id === 'bus-pilot-passage-count' ? 'neutral' : 'higher-is-worse',
       current: periodValue(current), previous: periodValue(previous),
       currentData: current.data, previousData: previous.data, thresholds,
     }))
@@ -1713,11 +1736,15 @@ export function buildArchivedBusTrend(
     thresholds, currentCoverage: current.data, previousCoverage: previous.data,
     metrics: query.metric ? metrics.filter(metric => metric.id === query.metric) : metrics,
     patterns: [], promotions,
-    dataProvenance: ['Archived MARTA GTFS bus trip updates', 'Published bus stop times matched by trip, service date, and stop sequence'],
+    dataProvenance: ['Archived MARTA GTFS bus trip updates', 'Published bus stop times matched by trip, service date, and stop sequence',
+      ...(pilot ? ['Route 84 GPS samples bracketing stop passages in the scheduled direction'] : [])],
     warnings: [{
       code: 'bus-sampled-coverage', severity: 'info',
       message: 'Bus counts cover archived GTFS reports. Predicted delays are estimates; the archive does not verify arrivals or cover every scheduled trip.',
-    }, ...(query.direction ? [{
+    }, ...(pilot ? [{
+      code: 'bus-passage-pilot', severity: 'info' as const,
+      message: 'Route 84 pilot delay uses the midpoint of each GPS time bracket against the scheduled arrival. The bracket width shows timing uncertainty. A passage does not verify a stop or door opening, and results have not been independently timed.',
+    }] : []), ...(query.direction ? [{
       code: 'bus-direction-unsupported', severity: 'warning' as const,
       message: 'Compass-direction filtering is unavailable for archived bus trips.',
     }] : [])],
