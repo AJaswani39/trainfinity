@@ -29,10 +29,12 @@ let enabled = import.meta.env?.DEV === true
 
 export function setRenderDiagnosticsEnabled(value: boolean) { enabled = value }
 
-function publish() {
+function publish(notify = true) {
   snapshot = buildSnapshot()
-  for (const listener of listeners) listener()
+  if (notify) for (const listener of listeners) listener()
 }
+
+export function refreshRenderDiagnostics() { publish(true) }
 
 export const getRenderDiagnostics = () => snapshot
 
@@ -41,8 +43,6 @@ export function subscribeRenderDiagnostics(listener: () => void) {
   return () => { listeners.delete(listener) }
 }
 
-export function refreshRenderDiagnostics() { publish() }
-
 export function recordProfilerRender(id: string, durationMs: number) {
   if (!enabled) return
   const section = sections.get(id) ?? { id, renders: 0, totalMs: 0, maxMs: 0 }
@@ -50,13 +50,13 @@ export function recordProfilerRender(id: string, durationMs: number) {
   section.totalMs += durationMs
   section.maxMs = Math.max(section.maxMs, durationMs)
   sections.set(id, section)
-  publish()
+  snapshot = buildSnapshot()
 }
 
 export function recordCalculation(name: string) {
   if (!enabled) return
   calculations.set(name, (calculations.get(name) ?? 0) + 1)
-  publish()
+  snapshot = buildSnapshot()
 }
 
 export function registerSelector(name: string, selector: { recomputations: () => number }) {
