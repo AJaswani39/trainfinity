@@ -38,11 +38,6 @@ const isLineSelection = (value: unknown): value is RailLine[] =>
   Array.isArray(value) && value.length <= defaultLines.length && value.every(line => defaultLines.includes(line))
 const DepartureBoard = lazy(() => import('./DepartureBoard.tsx'))
 const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
-const CoverageDashboard = lazy(() => import('./CoverageDashboard.tsx'))
-const DelayDashboard = lazy(() => import('./DelayDashboard.tsx'))
-const CancellationDashboard = lazy(() => import('./CancellationDashboard.tsx'))
-const PromotionDashboard = lazy(() => import('./PromotionDashboard.tsx').then(m => ({ default: m.default })))
-const PredictionDashboard = lazy(() => import('./PredictionDashboard.tsx'))
 const IntelligenceDashboard = lazy(() => import('./IntelligenceDashboard.tsx'))
 const TTLPanel = lazy(() => import('./TTLPanel.tsx'))
 
@@ -385,30 +380,6 @@ export default function App() {
                 : <Suspense fallback={<p>Loading history…</p>}><HistoryPanel onPath={showRun} /></Suspense>)}
             </details>
             <details className="panel history-section" data-panel="more">
-              <summary>Coveragefinity</summary>
-              <Suspense fallback={<p>Loading coverage report…</p>}><CoverageDashboard /></Suspense>
-            </details>
-            <details className="panel history-section" data-panel="more">
-              <summary>Delayfinity</summary>
-              <Suspense fallback={<p>Loading delay report…</p>}><DelayDashboard /></Suspense>
-            </details>
-            <details className="panel history-section" data-panel="more">
-              <summary>Cancellationfinity</summary>
-              <Suspense fallback={<p>Loading cancellation report…</p>}><CancellationDashboard /></Suspense>
-            </details>
-            <details className="panel history-section" data-panel="more">
-              <summary>Promotionfinity</summary>
-              {simulation.enabled
-                ? <p role="status"><strong>Promotionfinity unavailable in simulation mode.</strong> Simulated events are never recorded.</p>
-                : <Suspense fallback={<p>Loading promotion report…</p>}><PromotionDashboard /></Suspense>}
-            </details>
-            <details className="panel history-section" data-panel="more">
-              <summary>Predictionfinity</summary>
-              {simulation.enabled
-                ? <p role="status"><strong>Predictionfinity unavailable in simulation mode.</strong> Simulated events are never recorded.</p>
-                : <Suspense fallback={<p>Loading prediction report…</p>}><PredictionDashboard /></Suspense>}
-            </details>
-<details className="panel history-section" data-panel="more">
               <summary>Intelligence Dashboard</summary>
               <Suspense fallback={<p>Loading intelligence dashboard…</p>}><IntelligenceDashboard /></Suspense>
             </details>

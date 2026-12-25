@@ -8,6 +8,21 @@ const latitudeMargin = matchRadius / metresPerLatitude
 const longitudeMargin = matchRadius / metresPerLongitude
 const equivalentPathTolerance = 18
 
+// Cache matchRailPath results keyed by quantized line + from + to coordinates.
+// Trains often traverse the same line segment repeatedly; quantizing to ~11 m
+// (4 decimal places) is well within GPS accuracy and avoids recomputing rail
+// geometry projections for identical segment traversals.
+const pathCache = new Map<string, ReturnType<typeof matchRailPathUncached> | undefined>()
+const pathCacheMax = 256
+
+function quantize(coord: Coordinate): string {
+  return coord[0].toFixed(4) + ',' + coord[1].toFixed(4)
+}
+
+function cacheKey(line: string, from: Coordinate, to: Coordinate): string {
+  return line + '|' + quantize(from) + '|' + quantize(to)
+}
+
 function distance(a: Coordinate, b: Coordinate) {
   return Math.hypot((a[1] - b[1]) * metresPerLongitude, (a[0] - b[0]) * metresPerLatitude)
 }
@@ -68,6 +83,16 @@ function sample(path: ReturnType<typeof measure>, progress: number): Coordinate 
 }
 
 export function matchRailPath(line: string, from: Coordinate, to: Coordinate) {
+  const key = cacheKey(line, from, to)
+  const cached = pathCache.get(key)
+  if (cached !== undefined) return cached
+  const result = matchRailPathUncached(line, from, to)
+  if (pathCache.size >= pathCacheMax) pathCache.clear()
+  pathCache.set(key, result)
+  return result
+}
+
+function matchRailPathUncached(line: string, from: Coordinate, to: Coordinate) {
   const shapes = shapesByLine.get(line)
   const direct = distance(from, to)
   if (!shapes || direct < 25) return undefined

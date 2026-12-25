@@ -115,7 +115,7 @@ export function useBusResource<T>(path: string | null, interval?: number, failur
     return subscribePoll(path, {
       intervalMs: interval ?? 0,
       failureBaseMs,
-      run: signal => read<T>(path, AbortSignal.any([signal, AbortSignal.timeout(45_000)]), 'no-store'),
+      run: signal => read<T>(path, AbortSignal.any([signal, AbortSignal.timeout(45_000)]), 'default'),
       onResult: (data, error) => {
         if (error) {
           setResult(previous => ({

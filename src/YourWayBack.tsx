@@ -85,7 +85,7 @@ const YourWayBack = memo(function YourWayBack() {
   const railPending = useRailPending()
   const { snapshot: alerts } = useServiceAlerts()
   const catalog = useBusCatalog(true)
-  const now = useNowTick(1_000)
+  const now = useNowTick(60_000)
   const [data, setData] = useState<StaticData>()
   const [loadFailed, setLoadFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -244,34 +244,36 @@ const YourWayBack = memo(function YourWayBack() {
             {RETURN_JOURNEY_TYPES.map(type => <option key={type} value={type}>{typeLabels[type]}</option>)}
           </select>
         </div>
-        <div className="your-way-back-field your-way-back-field-bus" style={{ display: busNeeded ? '' : 'none' }}>
-          <label>Connecting bus route</label>
-          <select value={form.busRoute} onChange={event => handleBusRouteChange(event.target.value)}>
-            <option value="">Choose a route</option>
-            {busRouteOptions.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}
-          </select>
-        </div>
-        <div className="your-way-back-field your-way-back-field-bus" style={{ display: busNeeded ? '' : 'none' }}>
-          <label>Direction</label>
-          <select value={form.busDirection} onChange={event => handleBusDirectionChange(event.target.value)}>
-            <option value="">Any</option>
-            {busDirectionOptions.map(direction => <option key={direction} value={direction}>{direction}</option>)}
-          </select>
-        </div>
-        <div className="your-way-back-field your-way-back-field-bus" style={{ display: busNeeded ? '' : 'none' }}>
-          <label>Boarding stop</label>
-          <select value={form.busBoardingStopId} onChange={event => handleBusBoardingStopChange(event.target.value)}>
-            <option value="">Choose a stop</option>
-            {busStopOptions.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}
-          </select>
-        </div>
-        <div className="your-way-back-field your-way-back-field-bus" style={{ display: busNeeded ? '' : 'none' }}>
-          <label>Destination stop</label>
-          <select value={form.busDestinationStopId} onChange={event => handleBusDestinationStopChange(event.target.value)}>
-            <option value="">Choose a stop</option>
-            {busStopOptions.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}
-          </select>
-        </div>
+        {busNeeded && <>
+          <div className="your-way-back-field your-way-back-field-bus">
+            <label>Connecting bus route</label>
+            <select value={form.busRoute} onChange={event => handleBusRouteChange(event.target.value)}>
+              <option value="">Choose a route</option>
+              {busRouteOptions.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}
+            </select>
+          </div>
+          <div className="your-way-back-field your-way-back-field-bus">
+            <label>Direction</label>
+            <select value={form.busDirection} onChange={event => handleBusDirectionChange(event.target.value)}>
+              <option value="">Any</option>
+              {busDirectionOptions.map(direction => <option key={direction} value={direction}>{direction}</option>)}
+            </select>
+          </div>
+          <div className="your-way-back-field your-way-back-field-bus">
+            <label>Boarding stop</label>
+            <select value={form.busBoardingStopId} onChange={event => handleBusBoardingStopChange(event.target.value)}>
+              <option value="">Choose a stop</option>
+              {busStopOptions.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}
+            </select>
+          </div>
+          <div className="your-way-back-field your-way-back-field-bus">
+            <label>Destination stop</label>
+            <select value={form.busDestinationStopId} onChange={event => handleBusDestinationStopChange(event.target.value)}>
+              <option value="">Choose a stop</option>
+              {busStopOptions.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}
+            </select>
+          </div>
+        </>}
         <div className="your-way-back-field" style={{ display: journeyType === 'WALKING' ? '' : 'none' }}>
           <label>Estimated walking time (minutes)</label>
           <input type="number" min="0" value={form.walkingMinutes} onChange={event => handleWalkingChange(event.target.value)} />

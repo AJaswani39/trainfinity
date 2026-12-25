@@ -49,16 +49,20 @@ const globalMetrics: LocationMetrics = {
   lastFixAgeMs: null,
 }
 
+// Stable production metrics object so the useMemo dependency key in
+// useDeviceLocation does not churn on every render and break LocationPanel's memo.
+const emptyMetrics: LocationMetrics = {
+  activeSubscriptions: 0,
+  updatesReceived: 0,
+  updatesFiltered: 0,
+  lastAccuracy: null,
+  nearbyRecalculations: 0,
+  walkRecalculations: 0,
+  lastFixAgeMs: null,
+}
+
 function getMetrics(): LocationMetrics {
-  return import.meta.env.DEV ? globalMetrics : {
-    activeSubscriptions: 0,
-    updatesReceived: 0,
-    updatesFiltered: 0,
-    lastAccuracy: null,
-    nearbyRecalculations: 0,
-    walkRecalculations: 0,
-    lastFixAgeMs: null,
-  }
+  return import.meta.env.DEV ? globalMetrics : emptyMetrics
 }
 
 function incrementActiveSubscriptions() {
