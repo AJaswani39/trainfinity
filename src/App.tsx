@@ -45,7 +45,8 @@ const PromotionDashboard = lazy(() => import('./PromotionDashboard.tsx').then(m 
 const PredictionDashboard = lazy(() => import('./PredictionDashboard.tsx'))
 const IntelligenceDashboard = lazy(() => import('./IntelligenceDashboard.tsx'))
 const TTLPanel = lazy(() => import('./TTLPanel.tsx'))
-const JourneyPanel = lazy(() => import('./JourneyPanel.tsx'))
+
+const YourWayBack = lazy(() => import('./YourWayBack.tsx'))
 const BusPanel = lazy(() => import('./BusPanel.tsx'))
 const BusStopBoard = lazy(() => import('./BusPanel.tsx').then(module => ({ default: module.StopBoard })))
 const LocationPanel = lazy(() => import('./LocationPanel.tsx').then(module => ({ default: module.LocationPanel })))
@@ -95,7 +96,8 @@ export default function App() {
   const [stopFocus, setStopFocus] = useState<{ point: Point }>()
   const [historyOpen, setHistoryOpen] = useState(false)
   const [ttlOpen, setTTLOpen] = useState(false)
-  const [journeyOpen, setJourneyOpen] = useState(false)
+
+  const [yourWayBackOpen, setYourWayBackOpen] = useState(false)
   const [busEnabled, setBusEnabled] = useDisplayPreference('bus-enabled', false, isBoolean)
   const [busRoute, setBusRoute] = useDisplayPreference('bus-route', '', isSmallString)
   const [showBusStops, setShowBusStops] = useDisplayPreference('bus-stops', () => busEnabled, isBoolean)
@@ -138,7 +140,7 @@ export default function App() {
     const action = await dispatch(refreshRail())
     if (refreshRail.fulfilled.match(action) && action.payload.snapshot) notePollSuccess('rail')
   }, [dispatch])
-  const locateForPlanner = useCallback(() => void locate(), [locate])
+
   const closeBusStop = useCallback(() => setBusStop(''), [])
   const bus = useBusResource<BusSnapshot>(busEnabled && !simulation.enabled && !disconnected ? '/api/bus' : null, 30_000)
   const busGeometry = useBusResource<BusGeometry>(busEnabled && busRoute && !simulation.enabled && !disconnected ? '/api/bus/routes/' + encodeURIComponent(busRoute) : null, 3_600_000, 60_000)
@@ -154,7 +156,7 @@ export default function App() {
   const selectView = useCallback((view: MobileView) => {
     setMobileView(view)
     setSheetExpanded(false)
-    if (view === 'plan') setJourneyOpen(true)
+    if (view === 'plan') setYourWayBackOpen(true)
   }, [])
   const selectStation = useCallback((id: string) => {
     setStationId(id)
@@ -199,9 +201,7 @@ export default function App() {
     setLocateRequest({ id })
     if (compact) closeSheet()
   }, [compact, closeSheet])
-  const plannerLocation = useMemo(() => ({
-    nearby, locate: locateForPlanner, locating: location.busy, hasFix: !!location.fix || !!location.lastKnownFix, message: location.message, permissionStatus: location.permissionStatus,
-  }), [nearby, locateForPlanner, location.busy, location.fix, location.lastKnownFix, location.message, location.permissionStatus])
+
 
   function toggleLine(line: RailLine) {
     setLines(current => current.includes(line) ? current.filter(item => item !== line) : [...current, line])
@@ -361,12 +361,12 @@ export default function App() {
                 {busGeometry?.failed && <p role="status">Bus route geometry could not be refreshed.</p>}
               </Suspense>}
             </section>
-            <details className="panel history-section" data-panel="plan" open={journeyOpen}
-              onToggle={event => setJourneyOpen(event.currentTarget.open)}>
-              <summary>LastTrainfinity</summary>
-              {journeyOpen && <Suspense fallback={<p>Loading journey planner…</p>}>
-                <RenderProfiler id="journeys"><JourneyPanel rail={simulation.enabled || failed ? undefined : snapshot ?? undefined} alerts={simulation.enabled ? undefined : alerts}
-                  location={plannerLocation} /></RenderProfiler>
+
+            <details className="panel history-section" data-panel="plan" open={yourWayBackOpen}
+              onToggle={event => setYourWayBackOpen(event.currentTarget.open)}>
+              <summary>Your Way Back</summary>
+              {yourWayBackOpen && <Suspense fallback={<p>Loading return journey…</p>}>
+                <RenderProfiler id="your-way-back"><YourWayBack /></RenderProfiler>
               </Suspense>}
             </details>
             <div className="sheet-group" data-panel="more"><RenderProfiler id="alerts"><AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} /></RenderProfiler></div>
@@ -409,7 +409,7 @@ export default function App() {
                 : <Suspense fallback={<p>Loading prediction report…</p>}><PredictionDashboard /></Suspense>}
             <details className="panel history-section" data-panel="more">
               <summary>Intelligence Dashboard</summary>
-              <Suspense fallback={<p>Loading intelligence dashboard�</p>}><IntelligenceDashboard /></Suspense>
+              <Suspense fallback={<p>Loading intelligence dashboard�</p>}><IntelligenceDashboard /></Suspense>
             </details>
             </details>
             {PollfinityDiagnosticsPanel && <Suspense fallback={null}><PollfinityDiagnosticsPanel /></Suspense>}

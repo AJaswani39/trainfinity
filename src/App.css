@@ -161,6 +161,8 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .journey-controls label { display: grid; gap: 3px; min-width: 0; }
 .journey-controls select { width: 100%; padding: 6px; color: inherit; background: #172332; border: 1px solid #334252; border-radius: 5px; font: inherit; }
 .journey-controls select option { background: #172332; }
+.your-way-back-field select { width: 100%; padding: 6px; color: inherit; background: #172332; border: 1px solid #334252; border-radius: 5px; font: inherit; }
+.your-way-back-field select option { background: #172332; }
 .journey-controls button { display: inline-flex; align-items: center; gap: 5px; justify-self: start; }
 .journey-controls button:disabled { opacity: .5; cursor: default; }
 .journey-context, .journey-panel time { color: #b8cada; }
