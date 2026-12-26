@@ -1,3 +1,4 @@
+import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
 import { memo, useState } from 'react'
 import { Clock } from 'lucide-react'
 import type { DelayReport } from '../shared/history.ts'
@@ -19,7 +20,7 @@ function secondsToMinutes(seconds: number | null) {
 function DistributionBars({ distribution }: { distribution: { bucket: string; observed: number; predicted: number }[] }) {
   const total = Math.max(1, ...distribution.flatMap(item => [item.observed, item.predicted]))
   return (
-    <table>
+    <HistoryTable>
       <thead>
         <tr><th>Delay bucket</th><th>Observed</th><th>Predicted</th></tr>
       </thead>
@@ -46,7 +47,7 @@ function DistributionBars({ distribution }: { distribution: { bucket: string; ob
           )
         })}
       </tbody>
-    </table>
+    </HistoryTable>
   )
 }
 
@@ -99,8 +100,7 @@ export default memo(function DelayDashboard() {
         <HistoryMetric variant="coverage" label="Early departures (observed)" value={number(observed.early)} note="Departures ahead of schedule." />
       </div>
 
-      <section className="delay-section">
-        <h3>Final-trip delays</h3>
+      <HistorySection className="delay-section" title={<>Final-trip delays</>}>
         <div className="delay-grid">
           <HistoryMetric variant="coverage" label="Median final-trip delay (observed)" value={secondsToMinutes(summary.finalTripObserved.median)} note={`${summary.finalTripObserved.sampleSize.toLocaleString()} train run(s)`} />
           <HistoryMetric variant="coverage" label="90th percentile (observed)" value={secondsToMinutes(summary.finalTripObserved.p90)} note="Final scheduled stop of each train run." />
@@ -110,17 +110,15 @@ export default memo(function DelayDashboard() {
           <HistoryMetric variant="coverage" label="Largest final-trip delay (predicted)" value={secondsToMinutes(summary.finalTripPredicted.max)} note="" />
         </div>
         <p className="delay-note">A train run's final trip is its last scheduled stop. Runs are only included when matched to a recorded train position.</p>
-      </section>
+      </HistorySection>
 
-      <section className="delay-section">
-        <h3>Delay distribution</h3>
+      <HistorySection className="delay-section" title={<>Delay distribution</>}>
         <p>Buckets show observed vs. predicted departures for the selected scope.</p>
         <DistributionBars distribution={delayDistribution} />
-      </section>
+      </HistorySection>
 
-      <section className="delay-section">
-        <h3>Delay by time of day</h3>
-        <table>
+      <HistorySection className="delay-section" title={<>Delay by time of day</>}>
+        <HistoryTable>
           <thead>
             <tr><th>Hour (Atlanta)</th><th>Observed median</th><th>Observed p90</th><th>Observed max</th><th>Samples</th><th>Predicted median</th><th>Predicted p90</th><th>Predicted max</th><th>Samples</th></tr>
           </thead>
@@ -139,13 +137,12 @@ export default memo(function DelayDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </HistoryTable>
         <p className="delay-note">Bucketed by the scheduled departure's Atlanta hour. Hours without departures are omitted.</p>
-      </section>
+      </HistorySection>
 
-      <section className="delay-section">
-        <h3>Delay by route / rail line</h3>
-        <table>
+      <HistorySection className="delay-section" title={<>Delay by route / rail line</>}>
+        <HistoryTable>
           <thead>
             <tr><th>Route / line</th><th>Observed median</th><th>Observed p90</th><th>Observed max</th><th>Samples</th><th>Predicted median</th><th>Predicted p90</th><th>Predicted max</th><th>Samples</th></tr>
           </thead>
@@ -164,12 +161,11 @@ export default memo(function DelayDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
-      </section>
+        </HistoryTable>
+      </HistorySection>
 
-      <section className="delay-section">
-        <h3>Delay by direction</h3>
-        <table>
+      <HistorySection className="delay-section" title={<>Delay by direction</>}>
+        <HistoryTable>
           <thead>
             <tr><th>Direction</th><th>Observed median</th><th>Observed p90</th><th>Samples</th><th>Predicted median</th><th>Predicted p90</th><th>Samples</th></tr>
           </thead>
@@ -186,12 +182,11 @@ export default memo(function DelayDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
-      </section>
+        </HistoryTable>
+      </HistorySection>
 
-      <section className="delay-section">
-        <h3>Delay by day of week</h3>
-        <table>
+      <HistorySection className="delay-section" title={<>Delay by day of week</>}>
+        <HistoryTable>
           <thead>
             <tr><th>Day</th><th>Observed median</th><th>Observed p90</th><th>Samples</th><th>Predicted median</th><th>Predicted p90</th><th>Samples</th></tr>
           </thead>
@@ -208,12 +203,11 @@ export default memo(function DelayDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
-      </section>
+        </HistoryTable>
+      </HistorySection>
 
-      <section className="delay-section">
-        <h3>Delay by station / stop</h3>
-        <table>
+      <HistorySection className="delay-section" title={<>Delay by station / stop</>}>
+        <HistoryTable>
           <thead>
             <tr><th>Station / stop</th><th>Observed median</th><th>Observed p90</th><th>Samples</th><th>Predicted median</th><th>Predicted p90</th><th>Samples</th></tr>
           </thead>
@@ -230,12 +224,11 @@ export default memo(function DelayDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
-      </section>
+        </HistoryTable>
+      </HistorySection>
 
-      <section className="delay-section">
-        <h3>Sample sizes and coverage</h3>
-        <table>
+      <HistorySection className="delay-section" title={<>Sample sizes and coverage</>}>
+        <HistoryTable>
           <thead><tr><th>Measure</th><th>Value</th></tr></thead>
           <tbody>
             <tr><td>Scheduled departures in range</td><td>{number(coverage.departures)}</td></tr>
@@ -246,13 +239,12 @@ export default memo(function DelayDashboard() {
             <tr><td>Service days</td><td>{number(serviceRange.days)}</td></tr>
             <tr><td>Range</td><td>{serviceRange.from && serviceRange.to ? `${serviceRange.from} → ${serviceRange.to}` : '—'}</td></tr>
           </tbody>
-        </table>
-      </section>
+        </HistoryTable>
+      </HistorySection>
 
-      <section className="delay-section">
-        <h3>Data quality warnings</h3>
+      <HistorySection className="delay-section" title={<>Data quality warnings</>}>
         <HistoryWarnings warnings={warnings} />
-      </section>
+      </HistorySection>
 
       <p className="delay-note">Predicted delays come from MARTA predictions and are never treated as observed departures. Cancellations are not counted as delays; missing observations are not treated as on-time service.</p>
     </section>

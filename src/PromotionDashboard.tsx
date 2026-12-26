@@ -1,3 +1,4 @@
+import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
 import { memo, useState } from 'react'
 import type { PromotionReport } from '../shared/history.ts'
 import { formatMs, time } from './format.ts'
@@ -64,8 +65,7 @@ export default memo(function PromotionDashboard() {
 
       <HistoryWarnings warnings={warnings} />
 
-      <section className="promotion-section">
-        <h3>Summary</h3>
+      <HistorySection className="promotion-section" title={<>Summary</>}>
         <div className="promotion-summary-grid">
           <HistoryMetric variant="promotion" label="Total confirmed Ultimate Promotions" value={summary.totalPromotions.toLocaleString()} />
           <HistoryMetric variant="promotion" label="By level" value={
@@ -93,12 +93,11 @@ export default memo(function PromotionDashboard() {
             </>
           } />
         </div>
-      </section>
+      </HistorySection>
 
-      <section className="promotion-section">
-        <h3>By Route ({byRoute.length})</h3>
+      <HistorySection className="promotion-section" title={<>By Route ({byRoute.length})</>}>
         {byRoute.length === 0 ? <p>No data.</p> : (
-          <table className="promotion-table">
+          <HistoryTable className="promotion-table">
             <thead>
               <tr>
                 <th>Route</th>
@@ -133,14 +132,13 @@ export default memo(function PromotionDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="promotion-section">
-        <h3>By Station ({byStation.length})</h3>
+      <HistorySection className="promotion-section" title={<>By Station ({byStation.length})</>}>
         {byStation.length === 0 ? <p>No data.</p> : (
-          <table className="promotion-table">
+          <HistoryTable className="promotion-table">
             <thead>
               <tr>
                 <th>Station</th>
@@ -175,14 +173,13 @@ export default memo(function PromotionDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="promotion-section">
-        <h3>By Direction ({byDirection.length})</h3>
+      <HistorySection className="promotion-section" title={<>By Direction ({byDirection.length})</>}>
         {byDirection.length === 0 ? <p>No data.</p> : (
-          <table className="promotion-table">
+          <HistoryTable className="promotion-table">
             <thead>
               <tr>
                 <th>Direction</th>
@@ -217,14 +214,13 @@ export default memo(function PromotionDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="promotion-section">
-        <h3>By Destination ({byDestination.length})</h3>
+      <HistorySection className="promotion-section" title={<>By Destination ({byDestination.length})</>}>
         {byDestination.length === 0 ? <p>No data.</p> : (
-          <table className="promotion-table">
+          <HistoryTable className="promotion-table">
             <thead>
               <tr>
                 <th>Destination</th>
@@ -259,14 +255,13 @@ export default memo(function PromotionDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="promotion-section">
-        <h3>By Hour ({byHour.length})</h3>
+      <HistorySection className="promotion-section" title={<>By Hour ({byHour.length})</>}>
         {byHour.length === 0 ? <p>No data.</p> : (
-          <table className="promotion-table">
+          <HistoryTable className="promotion-table">
             <thead>
               <tr>
                 <th>Hour</th>
@@ -301,14 +296,13 @@ export default memo(function PromotionDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="promotion-section">
-        <h3>By Day of Week ({byDayOfWeek.length})</h3>
+      <HistorySection className="promotion-section" title={<>By Day of Week ({byDayOfWeek.length})</>}>
         {byDayOfWeek.length === 0 ? <p>No data.</p> : (
-          <table className="promotion-table">
+          <HistoryTable className="promotion-table">
             <thead>
               <tr>
                 <th>Day</th>
@@ -343,14 +337,13 @@ export default memo(function PromotionDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
       {chainedSequences.length > 0 && (
-        <section className="promotion-section">
-          <h3>Chained Promotion Sequences ({chainedSequences.length})</h3>
-          <table className="promotion-table">
+        <HistorySection className="promotion-section" title={<>Chained Promotion Sequences ({chainedSequences.length})</>}>
+          <HistoryTable className="promotion-table">
             <thead>
               <tr>
                 <th>Line</th>
@@ -379,14 +372,13 @@ export default memo(function PromotionDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </section>
+          </HistoryTable>
+        </HistorySection>
       )}
 
       {retroactiveDeathGates.length > 0 && (
-        <section className="promotion-section">
-          <h3>Retroactive Death Gates ({retroactiveDeathGates.length})</h3>
-          <table className="promotion-table">
+        <HistorySection className="promotion-section" title={<>Retroactive Death Gates ({retroactiveDeathGates.length})</>}>
+          <HistoryTable className="promotion-table">
             <thead>
               <tr>
                 <th>Line</th>
@@ -415,14 +407,13 @@ export default memo(function PromotionDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </section>
+          </HistoryTable>
+        </HistorySection>
       )}
 
       {cascadingTransferFailures.length > 0 && (
-        <section className="promotion-section">
-          <h3>Cascading Transfer Failures ({cascadingTransferFailures.length})</h3>
-          <table className="promotion-table">
+        <HistorySection className="promotion-section" title={<>Cascading Transfer Failures ({cascadingTransferFailures.length})</>}>
+          <HistoryTable className="promotion-table">
             <thead>
               <tr>
                 <th>Origin Line</th>
@@ -453,14 +444,13 @@ export default memo(function PromotionDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </section>
+          </HistoryTable>
+        </HistorySection>
       )}
 
       {deathGateReversals.length > 0 && (
-        <section className="promotion-section">
-          <h3>Death Gate Reversals ({deathGateReversals.length})</h3>
-          <table className="promotion-table">
+        <HistorySection className="promotion-section" title={<>Death Gate Reversals ({deathGateReversals.length})</>}>
+          <HistoryTable className="promotion-table">
             <thead>
               <tr>
                 <th>Line</th>
@@ -489,14 +479,13 @@ export default memo(function PromotionDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </section>
+          </HistoryTable>
+        </HistorySection>
       )}
 
-      <section className="promotion-section">
-        <h3>Individual Promotions ({records.length})</h3>
+      <HistorySection className="promotion-section" title={<>Individual Promotions ({records.length})</>}>
         {records.length === 0 ? <p>No data.</p> : (
-          <table className="promotion-table">
+          <HistoryTable className="promotion-table">
             <thead>
               <tr>
                 <th>Line</th>
@@ -541,12 +530,11 @@ export default memo(function PromotionDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="promotion-section">
-        <h3>Metric Support</h3>
+      <HistorySection className="promotion-section" title={<>Metric Support</>}>
         <ul className="promotion-metric-list">
           {metricSupport.map(m => (
             <li key={m.metric} className={m.supported ? 'supported' : 'unsupported'}>
@@ -559,7 +547,7 @@ export default memo(function PromotionDashboard() {
             </li>
           ))}
         </ul>
-      </section>
+      </HistorySection>
     </section>
   )
 })

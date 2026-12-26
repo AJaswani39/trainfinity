@@ -1,3 +1,4 @@
+import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
 import { memo } from 'react'
 import { Database, Route, Train, Bus, Clock } from 'lucide-react'
 import type { CoverageReport, DataQualityWarning } from '../shared/history.ts'
@@ -82,11 +83,10 @@ export default memo(function CoverageDashboard() {
         } note="A day is incomplete when a monitoring gap overlaps it or it lacks full-day observations." />
       </div>
 
-      <section className="coverage-section">
-        <h3>Confirmed cancellation records</h3>
+      <HistorySection className="coverage-section" title={<>Confirmed cancellation records</>}>
         <p>{number(report.cancellations.confirmed)} explicitly confirmed cancellation(s) recorded.</p>
         {report.cancellations.records.length > 0 && (
-          <table>
+          <HistoryTable>
             <thead><tr><th>At</th><th>Station</th><th>Line</th><th>Direction</th><th>Destination</th><th>Service date</th></tr></thead>
             <tbody>
               {report.cancellations.records.map(record => (
@@ -100,13 +100,12 @@ export default memo(function CoverageDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
         <p className="coverage-note">Absence of observations is not interpreted as a cancellation.</p>
-      </section>
+      </HistorySection>
 
-      <section className="coverage-section">
-        <h3>Available prediction records</h3>
+      <HistorySection className="coverage-section" title={<>Available prediction records</>}>
         <p>
           {number(report.predictions.received)} received · {number(report.predictions.updated)} updated ·
           {number(report.predictions.expired)} expired · {number(report.predictions.withdrawn)} withdrawn
@@ -115,16 +114,15 @@ export default memo(function CoverageDashboard() {
           {number(report.predictions.delayIncreased)} delay increased · {number(report.predictions.delayDecreased)} delay decreased
         </p>
         <p className="coverage-note">Predictions are not treated as confirmed departures; MARTA provides no confirmed arrival or departure times.</p>
-      </section>
+      </HistorySection>
 
-      <section className="coverage-section">
-        <h3>Known collection gaps</h3>
+      <HistorySection className="coverage-section" title={<>Known collection gaps</>}>
         <p>
           {report.gaps.length} gap(s) recorded · {openGaps} open · {report.backendDowntime.incidents} backend downtime incident(s)
           {report.backendDowntime.totalMinutes !== null && ` · about ${report.backendDowntime.totalMinutes.toLocaleString()} minute(s) of backend downtime`}
         </p>
         {report.gaps.length > 0 && (
-          <table>
+          <HistoryTable>
             <thead><tr><th>Reason</th><th>Scope</th><th>Start</th><th>End</th><th>Backend downtime</th><th>Minutes</th></tr></thead>
             <tbody>
               {report.gaps.slice(0, 50).map(gap => (
@@ -138,14 +136,13 @@ export default memo(function CoverageDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
         <p className="coverage-note">Service downtime is not inferred from missing observations or backend downtime.</p>
-      </section>
+      </HistorySection>
 
-      <section className="coverage-section">
-        <h3>Complete and incomplete observation days</h3>
-        <table>
+      <HistorySection className="coverage-section" title={<>Complete and incomplete observation days</>}>
+        <HistoryTable>
           <thead><tr><th>Service date</th><th>Observations</th><th>First</th><th>Last</th><th>Predictions</th><th>Confirmed cancellations</th><th>Status</th><th>Reason</th></tr></thead>
           <tbody>
             {report.coverageByDate.map(day => (
@@ -161,12 +158,11 @@ export default memo(function CoverageDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
-      </section>
+        </HistoryTable>
+      </HistorySection>
 
-      <section className="coverage-section">
-        <h3>Rail coverage by line</h3>
-        <table>
+      <HistorySection className="coverage-section" title={<>Rail coverage by line</>}>
+        <HistoryTable>
           <thead><tr><th>Line</th><th>Events</th><th>Runs</th><th>Positions</th><th>Departures</th><th>First observed</th><th>Last observed</th></tr></thead>
           <tbody>
             {report.rail.lines.map(line => (
@@ -181,13 +177,12 @@ export default memo(function CoverageDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
-      </section>
+        </HistoryTable>
+      </HistorySection>
 
-      <section className="coverage-section">
-        <h3>Bus coverage by route</h3>
+      <HistorySection className="coverage-section" title={<>Bus coverage by route</>}>
         {report.bus.routes.length === 0 ? <p>No bus route observations collected.</p> : (
-          <table>
+          <HistoryTable>
             <thead><tr><th>Route</th><th>Positions</th><th>Vehicles</th><th>First observed</th><th>Last observed</th></tr></thead>
             <tbody>
               {report.bus.routes.map(route => (
@@ -200,24 +195,22 @@ export default memo(function CoverageDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="coverage-section">
-        <h3>Data quality warnings</h3>
+      <HistorySection className="coverage-section" title={<>Data quality warnings</>}>
         <Warnings warnings={report.warnings} />
-      </section>
+      </HistorySection>
 
-      <section className="coverage-section">
-        <h3>Event classification</h3>
+      <HistorySection className="coverage-section" title={<>Event classification</>}>
         <p>
           {number(report.classification.scheduled)} scheduled · {number(report.classification.predicted)} predicted ·
           {number(report.classification.observed)} observed · {number(report.classification.inferred)} inferred ·
           {number(report.classification.alerts)} alert events
         </p>
         <p className="coverage-note">Scheduled, predicted, and observed events are distinguished; predictions are never treated as confirmed departures.</p>
-      </section>
+      </HistorySection>
     </section>
   )
 })

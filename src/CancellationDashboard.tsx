@@ -1,3 +1,4 @@
+import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
 import { memo, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import type { CancellationReport } from '../shared/history.ts'
@@ -71,9 +72,8 @@ export default memo(function CancellationDashboard() {
         <HistoryMetric variant="coverage" label="Cancellation rate" value={percent(summary.rate)} note={summary.rateSupported ? `${summary.confirmed} of ${summary.scheduledDepartures} scheduled departure(s) in range.` : 'Unsupported — historical coverage or denominator is insufficient.'} />
       </div>
 
-      <section className="cancellation-section">
-        <h3>Cancellations by route</h3>
-        <table>
+      <HistorySection className="cancellation-section" title="Cancellations by route">
+        <HistoryTable>
           <thead>
             <tr><th>Route / line</th><th>Cancellations</th><th>Full trip</th><th>Partial trip</th><th>Final trip</th></tr>
           </thead>
@@ -88,12 +88,12 @@ export default memo(function CancellationDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
-      </section>
+        </HistoryTable>
+      </HistorySection>
 
       <section className="cancellation-section">
         <h3>Cancellations by time of day</h3>
-        <table>
+        <HistoryTable>
           <thead>
             <tr><th>Hour (Atlanta)</th><th>Cancellations</th><th>Full trip</th><th>Partial trip</th><th>Final trip</th></tr>
           </thead>
@@ -108,13 +108,13 @@ export default memo(function CancellationDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </HistoryTable>
         <p className="cancellation-note">Bucketed by the cancelled departure's scheduled Atlanta hour. Hours without cancellations are omitted.</p>
       </section>
 
       <section className="cancellation-section">
         <h3>Cancellations by day of week</h3>
-        <table>
+        <HistoryTable>
           <thead>
             <tr><th>Day</th><th>Cancellations</th><th>Full trip</th><th>Partial trip</th><th>Final trip</th></tr>
           </thead>
@@ -129,12 +129,12 @@ export default memo(function CancellationDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </HistoryTable>
       </section>
 
       <section className="cancellation-section">
         <h3>Cancellations by direction</h3>
-        <table>
+        <HistoryTable>
           <thead>
             <tr><th>Direction</th><th>Cancellations</th><th>Full trip</th><th>Partial trip</th><th>Final trip</th></tr>
           </thead>
@@ -149,12 +149,12 @@ export default memo(function CancellationDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </HistoryTable>
       </section>
 
       <section className="cancellation-section">
         <h3>Cancellations by station</h3>
-        <table>
+        <HistoryTable>
           <thead>
             <tr><th>Station</th><th>Cancellations</th><th>Full trip</th><th>Partial trip</th><th>Final trip</th></tr>
           </thead>
@@ -169,13 +169,13 @@ export default memo(function CancellationDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </HistoryTable>
       </section>
 
       <section className="cancellation-section">
         <h3>Final-trip cancellations</h3>
         {finalTrips.length === 0 ? <p>No confirmed cancellations affected final scheduled trips.</p> : (
-          <table>
+          <HistoryTable>
             <thead>
               <tr><th>At</th><th>Station</th><th>Line</th><th>Direction</th><th>Destination</th><th>Service date</th><th>Evidence</th></tr>
             </thead>
@@ -192,14 +192,14 @@ export default memo(function CancellationDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
       </section>
 
       <section className="cancellation-section">
         <h3>Consecutive cancellation events</h3>
         {consecutiveSequences.length === 0 ? <p>No consecutive cancelled trips detected.</p> : (
-          <table>
+          <HistoryTable>
             <thead>
               <tr><th>Line</th><th>Direction</th><th>Station</th><th>From</th><th>To</th><th>Cancelled trips</th></tr>
             </thead>
@@ -215,7 +215,7 @@ export default memo(function CancellationDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
         <p className="cancellation-note">A sequence is two or more consecutive cancelled scheduled departures at the same station, line and direction.</p>
       </section>
@@ -223,7 +223,7 @@ export default memo(function CancellationDashboard() {
       <section className="cancellation-section">
         <h3>Confirmed reinstatements</h3>
         {reinstatements.length === 0 ? <p>No confirmed cancellations were followed by reinstatement evidence.</p> : (
-          <table>
+          <HistoryTable>
             <thead>
               <tr><th>Cancelled at</th><th>Reinstated at</th><th>Station</th><th>Line</th><th>Direction</th><th>Evidence</th></tr>
             </thead>
@@ -241,7 +241,7 @@ export default memo(function CancellationDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
         <p className="cancellation-note">An expired alert alone is not a reinstatement; reinstatements require later Scheduled or Prediction received evidence for the same departure.</p>
       </section>
@@ -250,7 +250,7 @@ export default memo(function CancellationDashboard() {
         <h3>Cancellation records and evidence</h3>
         <p>{number(report.summary.confirmed)} confirmed cancellation record(s) after deduplication.</p>
         {records.length === 0 ? <p>No confirmed cancellations match these filters.</p> : (
-          <table>
+          <HistoryTable>
             <thead>
               <tr><th>At</th><th>Station</th><th>Line</th><th>Direction</th><th>Destination</th><th>Service date</th><th>Type</th><th>Duplicates</th><th>Final trip</th><th>Reinstated</th><th>Evidence</th></tr>
             </thead>
@@ -271,13 +271,13 @@ export default memo(function CancellationDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
       </section>
 
       <section className="cancellation-section">
         <h3>Scope and coverage</h3>
-        <table>
+        <HistoryTable>
           <tbody>
             <tr><td>Mode</td><td>{report.scope.mode}</td></tr>
             <tr><td>Line / route</td><td>{report.scope.line ?? 'All'}</td></tr>
@@ -287,7 +287,7 @@ export default memo(function CancellationDashboard() {
             <tr><td>Service days</td><td>{number(serviceRange.days)}</td></tr>
             <tr><td>Scheduled departures</td><td>{number(summary.scheduledDepartures)}</td></tr>
           </tbody>
-        </table>
+        </HistoryTable>
       </section>
 
       <section className="cancellation-section">
@@ -297,7 +297,7 @@ export default memo(function CancellationDashboard() {
 
       <section className="cancellation-section">
         <h3>Metric support</h3>
-        <table>
+        <HistoryTable>
           <thead><tr><th>Metric</th><th>Supported</th><th>Basis</th><th>Limitation</th></tr></thead>
           <tbody>
             {report.metricSupport.map(item => (
@@ -309,7 +309,7 @@ export default memo(function CancellationDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </HistoryTable>
         <p className="cancellation-note">Missing predictions are not cancellations; expired alerts are not reinstatements; backend downtime is not service downtime; simulated records are excluded.</p>
       </section>
     </section>

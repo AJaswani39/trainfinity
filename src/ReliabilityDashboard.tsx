@@ -1,3 +1,4 @@
+import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
 import { memo, useState } from 'react'
 import { Clock, AlertTriangle, TrendingDown, TrendingUp, AlertCircle, CheckCircle, XCircle, MinusCircle, HelpCircle } from 'lucide-react'
 import { stationKey } from '../shared/stationNames.ts'
@@ -204,8 +205,7 @@ export default memo(function ReliabilityDashboard() {
 
       <HistoryWarnings warnings={warnings} />
 
-      <section className="reliability-section">
-        <h3>Summary</h3>
+      <HistorySection className="reliability-section" title={<>Summary</>}>
         <div className="reliability-summary-grid">
           <HistoryMetric variant="reliability" label="Total connections analyzed" value={summary.totalConnectionsAnalyzed.toLocaleString()} icon={<TrendingUp size={20} aria-hidden="true" />} />
           <HistoryMetric variant="reliability" label="Scheduled feasible" value={summary.scheduledFeasible.toLocaleString()} note={`${summary.negativeScheduledMargins} negative margins`} icon={<CheckCircle size={20} aria-hidden="true" />} />
@@ -245,10 +245,9 @@ export default memo(function ReliabilityDashboard() {
             </>
           } icon={<CheckCircle size={20} aria-hidden="true" />} />
         </div>
-      </section>
+      </HistorySection>
 
-      <section className="reliability-section">
-        <h3>Risk Classification</h3>
+      <HistorySection className="reliability-section" title={<>Risk Classification</>}>
         <div className="risk-classification-grid">
           {Object.entries(riskClassificationCounts).map(([classification, count]) => (
             <div key={classification} className={`risk-classification-card ${classification}`}>
@@ -257,11 +256,10 @@ export default memo(function ReliabilityDashboard() {
             </div>
           ))}
         </div>
-      </section>
+      </HistorySection>
 
-      <section className="reliability-section">
-        <h3>Transfer Margin Distribution</h3>
-        <table className="reliability-table">
+      <HistorySection className="reliability-section" title={<>Transfer Margin Distribution</>}>
+        <HistoryTable className="reliability-table">
           <thead>
             <tr>
               <th>Margin bucket</th>
@@ -280,13 +278,12 @@ export default memo(function ReliabilityDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
-      </section>
+        </HistoryTable>
+      </HistorySection>
 
-      <section className="reliability-section">
-        <h3>By Transfer Station ({connectionsByTransferStation.length})</h3>
+      <HistorySection className="reliability-section" title={<>By Transfer Station ({connectionsByTransferStation.length})</>}>
         {connectionsByTransferStation.length === 0 ? <p>No data.</p> : (
-          <table className="reliability-table">
+          <HistoryTable className="reliability-table">
             <thead>
               <tr>
                 <th>Station</th>
@@ -323,14 +320,13 @@ export default memo(function ReliabilityDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="reliability-section">
-        <h3>By Incoming Route ({connectionsByIncomingRoute.length})</h3>
+      <HistorySection className="reliability-section" title={<>By Incoming Route ({connectionsByIncomingRoute.length})</>}>
         {connectionsByIncomingRoute.length === 0 ? <p>No data.</p> : (
-          <table className="reliability-table">
+          <HistoryTable className="reliability-table">
             <thead>
               <tr>
                 <th>Route</th>
@@ -367,14 +363,13 @@ export default memo(function ReliabilityDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="reliability-section">
-        <h3>By Connecting Route ({connectionsByConnectingRoute.length})</h3>
+      <HistorySection className="reliability-section" title={<>By Connecting Route ({connectionsByConnectingRoute.length})</>}>
         {connectionsByConnectingRoute.length === 0 ? <p>No data.</p> : (
-          <table className="reliability-table">
+          <HistoryTable className="reliability-table">
             <thead>
               <tr>
                 <th>Route</th>
@@ -411,14 +406,13 @@ export default memo(function ReliabilityDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="reliability-section">
-        <h3>By Transfer Mode ({connectionsByTransferMode.length})</h3>
+      <HistorySection className="reliability-section" title={<>By Transfer Mode ({connectionsByTransferMode.length})</>}>
         {connectionsByTransferMode.length === 0 ? <p>No data.</p> : (
-          <table className="reliability-table">
+          <HistoryTable className="reliability-table">
             <thead>
               <tr>
                 <th>Mode</th>
@@ -455,14 +449,13 @@ export default memo(function ReliabilityDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="reliability-section">
-        <h3>By Hour ({connectionsByHour.length})</h3>
+      <HistorySection className="reliability-section" title={<>By Hour ({connectionsByHour.length})</>}>
         {connectionsByHour.length === 0 ? <p>No data.</p> : (
-          <table className="reliability-table">
+          <HistoryTable className="reliability-table">
             <thead>
               <tr>
                 <th>Hour (Atlanta)</th>
@@ -495,14 +488,13 @@ export default memo(function ReliabilityDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
-      <section className="reliability-section">
-        <h3>By Day of Week ({connectionsByDayOfWeek.length})</h3>
+      <HistorySection className="reliability-section" title={<>By Day of Week ({connectionsByDayOfWeek.length})</>}>
         {connectionsByDayOfWeek.length === 0 ? <p>No data.</p> : (
-          <table className="reliability-table">
+          <HistoryTable className="reliability-table">
             <thead>
               <tr>
                 <th>Day</th>
@@ -535,14 +527,13 @@ export default memo(function ReliabilityDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         )}
-      </section>
+      </HistorySection>
 
       {cascadingStrandEvents.length > 0 && (
-        <section className="reliability-section">
-          <h3>Cascading Strand Events ({cascadingStrandEvents.length})</h3>
-          <table className="reliability-table">
+        <HistorySection className="reliability-section" title={<>Cascading Strand Events ({cascadingStrandEvents.length})</>}>
+          <HistoryTable className="reliability-table">
             <thead>
               <tr>
                 <th>Service Date</th>
@@ -589,14 +580,13 @@ export default memo(function ReliabilityDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </section>
+          </HistoryTable>
+        </HistorySection>
       )}
 
       {historicalRescues.length > 0 && (
-        <section className="reliability-section">
-          <h3>Historical Rescues ({historicalRescues.length})</h3>
-          <table className="reliability-table">
+        <HistorySection className="reliability-section" title={<>Historical Rescues ({historicalRescues.length})</>}>
+          <HistoryTable className="reliability-table">
             <thead>
               <tr>
                 <th>Service Date</th>
@@ -629,14 +619,13 @@ export default memo(function ReliabilityDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </section>
+          </HistoryTable>
+        </HistorySection>
       )}
 
       {serviceWindowReductions.length > 0 && (
-        <section className="reliability-section">
-          <h3>Service Window Reductions ({serviceWindowReductions.length})</h3>
-          <table className="reliability-table">
+        <HistorySection className="reliability-section" title={<>Service Window Reductions ({serviceWindowReductions.length})</>}>
+          <HistoryTable className="reliability-table">
             <thead>
               <tr>
                 <th>Service Date</th>
@@ -671,12 +660,11 @@ export default memo(function ReliabilityDashboard() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </section>
+          </HistoryTable>
+        </HistorySection>
       )}
 
-      <section className="reliability-section">
-        <h3>Metric Support</h3>
+      <HistorySection className="reliability-section" title={<>Metric Support</>}>
         <ul className="reliability-metric-list">
           {metricSupport.map(m => (
             <li key={m.metric} className={m.supported ? 'supported' : 'unsupported'}>
@@ -689,7 +677,7 @@ export default memo(function ReliabilityDashboard() {
             </li>
           ))}
         </ul>
-      </section>
+      </HistorySection>
 
       <p className="reliability-note">
         Scheduled feasibility is derived from GTFS timetables. Predicted feasibility uses MARTA real-time predictions where available.

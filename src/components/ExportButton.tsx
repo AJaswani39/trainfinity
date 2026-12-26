@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { downloadReport } from './transitApi.ts'
+import { downloadReport } from '../transitApi.ts'
 
 export function ExportButton({ kind, params }: { kind: string; params?: Record<string, string> }) {
   const [busy, setBusy] = useState<'json' | 'csv' | null>(null)

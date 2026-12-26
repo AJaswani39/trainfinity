@@ -77,7 +77,7 @@ export function useHistoryReport<T>(
     return () => window.clearTimeout(timer)
   }, [fetchReport, enabled, disconnected, intervalMs])
 
-  useSSE((event) => {
+  useSSE(() => {
     if (!enabled || disconnected) return
     void fetchReport()
   })

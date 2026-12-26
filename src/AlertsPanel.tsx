@@ -2,10 +2,14 @@ import { memo, useMemo } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { alertSources, alertStatus } from '../shared/alerts.ts'
 import type { AlertCategory, AlertSnapshot, RailAlert } from '../shared/alerts.ts'
+import type { CancellationReport } from '../shared/history.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import { railStations } from './railNetwork.ts'
 import { useDisplayPreference } from './useDisplayPreferences.ts'
 import { atlantaDate } from './format.ts'
+import { useHistoryReport } from './useHistory.ts'
+
+const cancellationParams = { mode: 'rail' }
 
 const stationNames = new Map(railStations.map(station => [stationKey(station.name), station.name]))
 const categories: Record<AlertCategory, string> = {
@@ -54,7 +58,9 @@ export const AlertsPanel = memo(function AlertsPanel({ snapshot, unavailable, no
     typeof value === 'string' && (value === '' || Object.hasOwn(categories, value)))
   const [status, setStatus] = useDisplayPreference('alert-status', 'active',
     (value): value is 'active' | 'upcoming' | 'expired' => value === 'active' || value === 'upcoming' || value === 'expired')
-  const { groups, failed, upcoming, conflicts } = useMemo(() => {
+  const { data: cancellationReport, error: cancellationError, isLoading: cancellationsLoading } =
+    useHistoryReport<CancellationReport>('/api/history/cancellations', cancellationParams)
+  const { groups, failed, upcoming, conflicts, activeCancellations } = useMemo(() => {
     const alerts = snapshot?.alerts ?? []
     const visible = alerts.filter(alert => (!category || alert.category === category)
       && alertStatus(alert, now) === status)
@@ -67,14 +73,29 @@ export const AlertsPanel = memo(function AlertsPanel({ snapshot, unavailable, no
     }
     const failedSources = snapshot ? alertSources.filter(source => !snapshot.sources[source].fresh) : []
     const upcomingCount = alerts.filter(alert => alertStatus(alert, now) === 'upcoming').length
+    const activeCancellations = alerts.filter(alert => alert.category === 'cancellation' && alertStatus(alert, now) === 'active').length
     const visibleIds = new Set(visible.map(alert => alert.id))
     const visibleConflicts = (snapshot?.conflicts ?? []).filter(conflict => visibleIds.has(conflict.alertId))
-    return { groups, failed: failedSources, upcoming: upcomingCount, conflicts: visibleConflicts }
+    return { groups, failed: failedSources, upcoming: upcomingCount, conflicts: visibleConflicts, activeCancellations }
   }, [snapshot, category, status, now])
+  const mostCancelledLine = cancellationReport && [...cancellationReport.byRoute].sort((a, b) =>
+    b.cancellations - a.cancellations || a.label.localeCompare(b.label))[0]
 
   return (
     <section className="panel alerts-panel" aria-label="Keenchhfinity">
-      <h2><AlertTriangle size={17} /> Keenchhfinity</h2>
+      <h2><AlertTriangle size={17} /> Keenchhfinity
+        <span className="alert-cancellation-count" aria-label={`${snapshot ? activeCancellations : 0} active cancellation notices`}>
+          {snapshot ? activeCancellations : '—'} active cancellations
+        </span>
+      </h2>
+      <section className="alert-cancellation-analysis" aria-label="Historical rail cancellation analysis">
+        <h3>Most cancelled rail line</h3>
+        {!cancellationReport && <p role="status">{cancellationError ? 'Cancellation history unavailable.'
+          : cancellationsLoading ? 'Loading cancellation history…' : 'Cancellation history unavailable.'}</p>}
+        {cancellationReport && mostCancelledLine
+          ? <p>{mostCancelledLine.label} · {mostCancelledLine.cancellations} confirmed cancellations in retained history.</p>
+          : cancellationReport && <p>No confirmed rail cancellations in retained history.</p>}
+      </section>
       <div className="alert-filters">
         <label>When<select aria-label="Alert status" value={status} onChange={e => setStatus(e.target.value as typeof status)}>
           <option value="active">Active</option><option value="upcoming">Upcoming ({upcoming})</option><option value="expired">Expired</option>

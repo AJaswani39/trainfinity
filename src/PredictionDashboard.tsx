@@ -1,3 +1,4 @@
+import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
 import { memo, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import type { PredictionReport, PredictionHorizon, PredictionAccuracyStats } from '../shared/history.ts'
@@ -48,7 +49,7 @@ const filterFields: HistoryFilterField[] = [
 
 function AccuracyHorizonTable({ group }: { group: { label: string; horizons: Record<PredictionHorizon, PredictionAccuracyStats> } }) {
   return (
-    <table className="prediction-table">
+    <HistoryTable className="prediction-table">
       <thead>
         <tr>
           <th>Horizon</th>
@@ -76,17 +77,16 @@ function AccuracyHorizonTable({ group }: { group: { label: string; horizons: Rec
           )
         })}
       </tbody>
-    </table>
+    </HistoryTable>
   )
 }
 
 function AccuracyGroupTable({ groups, title }: { groups: { label: string; horizons: Record<PredictionHorizon, PredictionAccuracyStats> }[]; title: string }) {
   return (
-    <section className="prediction-section">
-      <h3>{title} ({groups.length})</h3>
+    <HistorySection className="prediction-section" title={<>{title} ({groups.length})</>}>
       {groups.length === 0 ? <p>No data.</p> : (
         <div className="prediction-table-wrapper">
-          <table className="prediction-table">
+          <HistoryTable className="prediction-table">
             <thead>
               <tr>
                 <th>{title}</th>
@@ -125,20 +125,19 @@ function AccuracyGroupTable({ groups, title }: { groups: { label: string; horizo
                 </tr>
               ))}
             </tbody>
-          </table>
+          </HistoryTable>
         </div>
       )}
       <p className="prediction-note">Signed error = predicted − observed. MAE = Mean Absolute Error. Med = Median Absolute Error. RMSE = Root Mean Squared Error. P90 = 90th percentile absolute error. Bias = mean signed error (positive = late predictions).</p>
-    </section>
+    </HistorySection>
   )
 }
 
 function StabilityTable({ groups, title }: { groups: { label: string; stats: { totalPredictions: number; suddenChanges: number; countdownResets: number; frozenPredictions: number; disappearingPredictions: number; reappearingPredictions: number; oscillationEvents: number; persistingBeyondTarget: number } }[]; title: string }) {
   return (
-    <section className="prediction-section">
-      <h3>{title} ({groups.length})</h3>
+    <HistorySection className="prediction-section" title={<>{title} ({groups.length})</>}>
       {groups.length === 0 ? <p>No data.</p> : (
-        <table className="prediction-table">
+        <HistoryTable className="prediction-table">
           <thead>
             <tr>
               <th>{title}</th>
@@ -167,10 +166,10 @@ function StabilityTable({ groups, title }: { groups: { label: string; stats: { t
               </tr>
             ))}
           </tbody>
-        </table>
+        </HistoryTable>
       )}
       <p className="prediction-note">Sudden change: target timestamp shift &gt;60s exceeding 2× elapsed time. Countdown reset: target shift &gt;120s forward. Frozen: target unchanged for &gt;5 min while polling continues. Disappearing: gap &gt;3 min after last prediction before target. Reappearing: prediction returns within 30 min after disappearing. Oscillation: 3+ direction reversals of target timestamp. Persisting beyond: prediction continues &gt;60s past target time.</p>
-    </section>
+    </HistorySection>
   )
 }
 
@@ -210,15 +209,14 @@ export default memo(function PredictionDashboard() {
         <HistoryMetric variant="prediction" label="Final-trip integration" value={summary.finalTripIntegrationAvailable ? 'Yes' : 'No'} note={summary.finalTripIntegrationAvailable ? 'Final trips identified' : 'No final trips in range'} />
       </div>
 
-      <section className="prediction-section">
-        <h3>Prediction Accuracy by Forecast Horizon</h3>
+      <HistorySection className="prediction-section" title={<>Prediction Accuracy by Forecast Horizon</>}>
         {accuracyByHorizon.length === 0 || accuracyByHorizon[0].horizons[1].sampleSize === 0 ? (
           <p>No verified observations available for accuracy calculation. Accuracy requires Arrival inferred events matched to predictions.</p>
         ) : (
           <AccuracyHorizonTable group={accuracyByHorizon[0]} />
         )}
         <p className="prediction-note">One representative prediction per trip-stop-event per horizon. Forecast horizon windows: prediction timestamp must be within the horizon window before the predicted target time. Duplicate polling snapshots deduplicated by keeping the latest prediction per trip-stop-event per horizon.</p>
-      </section>
+      </HistorySection>
 
       <AccuracyGroupTable groups={accuracyByRoute} title="Route" />
       <AccuracyGroupTable groups={accuracyByStation} title="Station" />
@@ -229,8 +227,7 @@ export default memo(function PredictionDashboard() {
       <StabilityTable groups={stabilityByRoute} title="Route" />
       <StabilityTable groups={stabilityByStation} title="Station" />
 
-      <section className="prediction-section">
-        <h3>Cancellation-Related Prediction Anomalies</h3>
+      <HistorySection className="prediction-section" title={<>Cancellation-Related Prediction Anomalies</>}>
         <div className="prediction-grid">
           <HistoryMetric variant="prediction" label="Confirmed cancellations with predictions" value={number(cancellationPredictions.confirmedCancellationsWithPredictions)} />
           <HistoryMetric variant="prediction" label="Predictions persisting after cancellation" value={number(cancellationPredictions.predictionsPersistingAfterCancellation)} />
@@ -241,10 +238,9 @@ export default memo(function PredictionDashboard() {
           <HistoryMetric variant="prediction" label="Median persistence after cancellation" value={ms(cancellationPredictions.medianPersistenceMs)} />
         </div>
         <p className="prediction-note">Persistence measured from cancellation announcement to last prediction for the same trip-stop-event. Polling intervals and collection gaps mean exact disappearance times are not claimed; only observation intervals are available. Repeated/renewed cancellation alerts are deduplicated.</p>
-      </section>
+      </HistorySection>
 
-      <section className="prediction-section">
-        <h3>Final-Trip Prediction Statistics</h3>
+      <HistorySection className="prediction-section" title={<>Final-Trip Prediction Statistics</>}>
         <div className="prediction-grid">
           <HistoryMetric variant="prediction" label="Original final scheduled departures" value={number(finalTripPredictions.originalFinalDepartures)} />
           <HistoryMetric variant="prediction" label="Promoted ultimate departures" value={number(finalTripPredictions.promotedUltimateDepartures)} />
@@ -254,11 +250,10 @@ export default memo(function PredictionDashboard() {
           <HistoryMetric variant="prediction" label="Prediction changes affecting final connections" value={number(finalTripPredictions.predictionChangesAffectingFinalConnections)} />
         </div>
         <p className="prediction-note">Integrates with LastTrainfinity (original final departures) and Promotionfinity (promoted ultimate departures). Death Gate = promotion of a final scheduled departure due to confirmed cancellation. Distinction preserved between scheduled, predicted, observed, and confirmed cancelled events.</p>
-      </section>
+      </HistorySection>
 
-      <section className="prediction-section">
-        <h3>Observation Coverage</h3>
-        <table>
+      <HistorySection className="prediction-section" title={<>Observation Coverage</>}>
+        <HistoryTable>
           <thead><tr><th>Measure</th><th>Value</th></tr></thead>
           <tbody>
             <tr><td>Total service days in range</td><td>{number(observationCoverage.totalServiceDays)}</td></tr>
@@ -269,12 +264,11 @@ export default memo(function PredictionDashboard() {
             <tr><td>Verified observation completeness</td><td>{(observationCoverage.completeness * 100).toFixed(1)}%</td></tr>
             <tr><td>Service date range</td><td>{serviceRange.from && serviceRange.to ? `${serviceRange.from} → ${serviceRange.to}` : 'All retained history'}</td></tr>
           </tbody>
-        </table>
-      </section>
+        </HistoryTable>
+      </HistorySection>
 
-      <section className="prediction-section">
-        <h3>Scope</h3>
-        <table>
+      <HistorySection className="prediction-section" title={<>Scope</>}>
+        <HistoryTable>
           <tbody>
             <tr><td>Mode</td><td>{report.scope.mode}</td></tr>
             <tr><td>Line / route</td><td>{report.scope.line ?? 'All'}</td></tr>
@@ -284,17 +278,15 @@ export default memo(function PredictionDashboard() {
             <tr><td>Range</td><td>{serviceRange.from && serviceRange.to ? `${serviceRange.from} → ${serviceRange.to}` : 'All retained history'}</td></tr>
             <tr><td>Service days</td><td>{number(serviceRange.days)}</td></tr>
           </tbody>
-        </table>
-      </section>
+        </HistoryTable>
+      </HistorySection>
 
-      <section className="prediction-section">
-        <h3>Data Quality Warnings</h3>
+      <HistorySection className="prediction-section" title={<>Data Quality Warnings</>}>
         <HistoryWarnings warnings={warnings} />
-      </section>
+      </HistorySection>
 
-      <section className="prediction-section">
-        <h3>Metric Support</h3>
-        <table>
+      <HistorySection className="prediction-section" title={<>Metric Support</>}>
+        <HistoryTable>
           <thead><tr><th>Metric</th><th>Supported</th><th>Basis</th><th>Limitation</th></tr></thead>
           <tbody>
             {metricSupport.map(item => (
@@ -306,9 +298,9 @@ export default memo(function PredictionDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </HistoryTable>
         <p className="prediction-note">Missing predictions are not cancellations; expired alerts are not reinstatements; backend downtime is not service downtime; simulated records are excluded. Verified accuracy requires Arrival inferred observations; stability analyzes all predictions. No missing observations are fabricated.</p>
-      </section>
+      </HistorySection>
     </section>
   )
 })
