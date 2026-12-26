@@ -655,6 +655,7 @@ export default function TrendDashboard() {
       <HistoryFilters
         fields={filterFields}
         initialFilters={initialFilters}
+        appliedFilters={applied}
         onApply={next => setApplied(next)}
         className="trend-filters"
       />

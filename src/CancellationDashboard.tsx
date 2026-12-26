@@ -39,6 +39,7 @@ export default memo(function CancellationDashboard() {
   const filters = <HistoryFilters
     fields={filterFields}
     initialFilters={initialFilters}
+    appliedFilters={applied}
     onApply={(next) => {
       setApplied(next)
     }}

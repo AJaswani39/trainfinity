@@ -313,3 +313,43 @@ test('bus positions are attributed to the 3am Atlanta service date, not the GTFS
     } finally { raw.close() }
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })
+
+test('bus positions are recorded independently of a rail monitor lease', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-bus-lease-'))
+  const path = join(directory, 'history.sqlite')
+  const vehicle: BusVehicle = { id: 'v', label: 'v', routeId: '10', tripId: 'trip', destination: null,
+    latitude: 33.75, longitude: -84.39, observedAt: at(0), serviceDate: '20261212', bearing: null }
+  let db = new HistoryDatabase({ path, retentionDays: 1, gapAfter: 90_000 })
+  db.close()
+  const raw = new DatabaseSync(path)
+  try {
+    raw.prepare(`INSERT INTO monitor_state(id,last_attempt,last_success,healthy,owner_pid,lease_until)
+      VALUES(1, ?, ?, 1, ?, ?) ON CONFLICT(id) DO UPDATE SET owner_pid=excluded.owner_pid,lease_until=excluded.lease_until`)
+      .run(at(-1), at(-1), 999999, at(100))
+  } finally { raw.close() }
+  db = new HistoryDatabase({ path, retentionDays: 1, gapAfter: 90_000 })
+  try {
+    db.recordBusPositions(at(0), [vehicle])
+    assert.equal(db.stats().busPositions, 1)
+  } finally {
+    db.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('history stats and coverage read the authoritative bus position archive', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-bus-stats-'))
+  const path = join(directory, 'history.sqlite')
+  const vehicle: BusVehicle = { id: 'v', label: 'v', routeId: '10', tripId: 'trip', destination: null,
+    latitude: 33.75, longitude: -84.39, observedAt: at(0), serviceDate: '20261212', bearing: null }
+  const history = new HistoryDatabase({ path, retentionDays: 1, gapAfter: 90_000 })
+  const archive = new BusHistory(path + '.bus.sqlite', 1)
+  try {
+    archive.record(at(0), [vehicle], [])
+    assert.equal(history.stats().busPositions, 1)
+  } finally {
+    archive.close()
+    history.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})

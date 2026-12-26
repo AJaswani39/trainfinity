@@ -49,7 +49,7 @@ Four rail lines are covered. Rail positions and departures are retained per run.
 
 ### Coverage by bus route
 
-No bus position history has been collected (`bus_positions` is empty). Bus route coverage is therefore empty, and any bus-related analytics (headway, frequency, on-time) are unsupported until bus position collection is retained.
+Bus vehicle positions, trip updates, and matched trip schedules are retained in the dedicated bus history database (`history.sqlite.bus.sqlite`). Coverage reports aggregate the retained bus position and trip evidence. MARTA provides predictions rather than confirmed arrival/departure times, so bus observations and on-time status remain explicitly classified.
 
 ### Collection gaps
 
@@ -113,7 +113,7 @@ Supported by available data:
 - Gap and duplicate tracking.
 
 Not supported (or only partially):
-- **Bus coverage by route** — no bus position history collected.
+- **Confirmed bus arrival/departure outcomes** — MARTA trip updates are predictions or explicit status updates, not confirmed passenger outcomes.
 - **On-time performance by line** — scheduled times and predictions exist, but MARTA provides no confirmed arrival/departure times; computing reliability would conflate predictions with confirmed departures.
 - **Service reliability / cancellations** — no confirmed cancellations recorded; missing observations are not interpreted as cancellations.
 - **Service downtime** — cannot be determined from absence of observations; only backend/collection unavailability is reported.

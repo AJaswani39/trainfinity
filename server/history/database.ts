@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { SQLInputValue } from 'node:sqlite'
@@ -724,7 +724,6 @@ export class HistoryDatabase {
 
   recordBusPositions(at: number, vehicles: BusVehicle[]) {
     this.batch(() => {
-      if (this.anotherMonitorOwnsLease(this.monitor(), at)) return
       this.prune(at)
       const budget = this.settings.storageBudgetBytes ?? 128 * 1024 * 1024
       const pageSize = this.one<{ page_size: number }>('PRAGMA page_size')!.page_size
@@ -754,12 +753,34 @@ export class HistoryDatabase {
     })
   }
 
+  private busArchivePositionStats() {
+    if (this.settings.path === ':memory:' || !existsSync(this.settings.path + '.bus.sqlite')) {
+      return { count: Number(this.one<{ n: number }>('SELECT count(*) AS n FROM bus_positions')?.n ?? 0),
+        routes: [] as { routeId: string | null; positions: number; vehicles: number; firstObserved: number; lastObserved: number }[],
+        duplicates: 0 }
+    }
+    const archive = new DatabaseSync(this.settings.path + '.bus.sqlite', { readOnly: true })
+    try {
+      archive.exec('PRAGMA busy_timeout=2000')
+      const count = Number(archive.prepare('SELECT count(*) AS n FROM positions').get()?.n ?? 0)
+      const routes = archive.prepare(`SELECT route_id AS routeId, count(*) AS positions,
+        count(DISTINCT vehicle_id) AS vehicles, MIN(observed_at) AS firstObserved, MAX(observed_at) AS lastObserved
+        FROM positions GROUP BY route_id`).all() as { routeId: string | null; positions: number; vehicles: number; firstObserved: number; lastObserved: number }[]
+      const duplicates = Number(archive.prepare(`SELECT count(*) AS n FROM
+        (SELECT 1 FROM positions GROUP BY vehicle_id,observed_at HAVING count(*)>1)`).get()?.n ?? 0)
+      return { count, routes, duplicates }
+    } finally {
+      archive.close()
+    }
+  }
+
   stats(): HistoryStats {
     const counts = this.one<Pick<HistoryStats, 'departures' | 'positions' | 'busPositions' | 'runs' | 'events' | 'since'>>(`SELECT
       (SELECT count(*) FROM departures) departures, (SELECT count(*) FROM positions) positions,
-      (SELECT count(*) FROM bus_positions) busPositions,
+      0 busPositions,
       (SELECT count(*) FROM train_runs) runs, (SELECT count(*) FROM events) events,
       (SELECT min(at) FROM events) since`)!
+    counts.busPositions = this.busArchivePositionStats().count
     let bytes = 0
     if (this.settings.path !== ':memory:') {
       for (const suffix of ['', '-wal', '-shm']) bytes += statSync(this.settings.path + suffix, { throwIfNoEntry: false })?.size ?? 0
@@ -1364,9 +1385,11 @@ export class HistoryDatabase {
       (SELECT count(*) FROM events) AS events,
       (SELECT count(*) FROM departures) AS departures,
       (SELECT count(*) FROM positions) AS positions,
-      (SELECT count(*) FROM bus_positions) AS busPositions,
+      0 AS busPositions,
       (SELECT count(*) FROM train_runs) AS runs,
       (SELECT count(*) FROM service_alerts) AS alerts`)!
+    const busArchive = this.busArchivePositionStats()
+    totals.busPositions = busArchive.count
 
     // Atlanta's modern daylight saving transitions fall on UTC hour boundaries.
     // Group by the UTC instant so the two occurrences of a repeated local hour are both counted.
@@ -1427,8 +1450,9 @@ export class HistoryDatabase {
       }
     }
 
-    const routeStats = this.all<{ routeId: string | null; positions: number; vehicles: number; firstObserved: number; lastObserved: number }>(
-      'SELECT route_id AS routeId, count(*) AS positions, count(DISTINCT vehicle_id) AS vehicles, MIN(observed_at) AS firstObserved, MAX(observed_at) AS lastObserved FROM bus_positions GROUP BY route_id')
+    const routeStats = busArchive.routes.length ? busArchive.routes
+      : this.all<{ routeId: string | null; positions: number; vehicles: number; firstObserved: number; lastObserved: number }>(
+        'SELECT route_id AS routeId, count(*) AS positions, count(DISTINCT vehicle_id) AS vehicles, MIN(observed_at) AS firstObserved, MAX(observed_at) AS lastObserved FROM bus_positions GROUP BY route_id')
 
     const byKind = this.all<{ kind: string; certainty: string; source: string; records: number }>(
       'SELECT kind, certainty, source, count(*) AS records FROM events GROUP BY kind, certainty, source')
@@ -1437,7 +1461,7 @@ export class HistoryDatabase {
     const duplicateCount = (sql: string) => Number(this.one<{ n: number }>(sql)?.n ?? 0)
     const duplicates = {
       positions: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM positions GROUP BY run_id,at,latitude,longitude HAVING count(*)>1)'),
-      busPositions: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM bus_positions GROUP BY vehicle_id,observed_at HAVING count(*)>1)'),
+      busPositions: busArchive.duplicates,
       alertEvents: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM events WHERE alert_key IS NOT NULL GROUP BY alert_key HAVING count(*)>1)'),
     }
 

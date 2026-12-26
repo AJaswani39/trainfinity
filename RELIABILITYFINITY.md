@@ -376,7 +376,7 @@ Rescues are reconstructed by:
 
 ### Known Limitations
 
-1. **Bus data unavailable** — no bus position/prediction history collected; bus mode returns empty with `no-bus-connection-data` warning
+1. **Bus observations remain inferred** — bus positions and trip updates are collected, but no confirmed bus arrival/departure times are available
 2. **Observed margins sparse** — `Arrival inferred` events only available when train position is within 80m of station at prediction time
 3. **No confirmed arrival/departure times** — MARTA provides only predictions; observed margins are inferred, not confirmed
 4. **Transfer times estimated** — 3 min required transfer + 2 min buffer are configurable defaults, not measured per station

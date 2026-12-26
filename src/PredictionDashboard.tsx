@@ -180,6 +180,7 @@ export default memo(function PredictionDashboard() {
   const filters = <HistoryFilters
     fields={filterFields}
     initialFilters={initialFilters}
+    appliedFilters={applied}
     onApply={next => {
       setApplied(next)
     }}

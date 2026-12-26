@@ -177,6 +177,7 @@ export default memo(function ReliabilityDashboard() {
   const filters = <HistoryFilters
     fields={filterFields}
     initialFilters={initialFilters}
+    appliedFilters={applied}
     onApply={next => setApplied(next)}
     className="reliability-filters"
   />

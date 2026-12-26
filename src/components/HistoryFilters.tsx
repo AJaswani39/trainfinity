@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { stationKey } from '../../shared/stationNames.ts'
 import { railLines, railStations } from '../railNetwork.ts'
 
@@ -15,14 +15,22 @@ export type HistoryFilterField =
 interface HistoryFiltersProps {
   fields: HistoryFilterField[]
   initialFilters: Record<string, string>
+  appliedFilters?: Record<string, string>
   onApply: (filters: Record<string, string>) => void
   showReset?: boolean
   className?: string
 }
 
-export function HistoryFilters({ fields, initialFilters, onApply, showReset = true, className }: HistoryFiltersProps) {
-  const [filters, setFilters] = useState<Record<string, string>>({ ...initialFilters })
-  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
+export function HistoryFilters({ fields, initialFilters, appliedFilters, onApply, showReset = true, className }: HistoryFiltersProps) {
+  const startingFilters = appliedFilters ?? initialFilters
+  const [filters, setFilters] = useState<Record<string, string>>({ ...startingFilters })
+  const [applied, setApplied] = useState<Record<string, string>>({ ...startingFilters })
+
+  useEffect(() => {
+    if (!appliedFilters) return
+    setFilters({ ...appliedFilters })
+    setApplied({ ...appliedFilters })
+  }, [appliedFilters])
 
   const isDirty = JSON.stringify(applied) !== JSON.stringify(filters)
 
