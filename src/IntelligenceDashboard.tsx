@@ -15,7 +15,7 @@ function loadOpenSections(): Record<string, boolean> {
 
 const CoverageDashboard = lazy(() => import('./CoverageDashboard.tsx'))
 const DelayDashboard = lazy(() => import('./DelayDashboard.tsx'))
-const CancellationDashboard = lazy(() => import('./CancellationDashboard.tsx'))
+const KeenchhfinityDashboard = lazy(() => import('./KeenchhfinityDashboard.tsx'))
 const PromotionDashboard = lazy(() => import('./PromotionDashboard.tsx').then(m => ({ default: m.default })))
 const PredictionDashboard = lazy(() => import('./PredictionDashboard.tsx'))
 const ReliabilityDashboard = lazy(() => import('./ReliabilityDashboard.tsx'))
@@ -54,8 +54,8 @@ export default function IntelligenceDashboard() {
       <Section title="Delayfinity" open={!!openSections.delay} onToggle={toggle('delay')}>
         <Suspense fallback={<p>Loading delays…</p>}><DelayDashboard /></Suspense>
       </Section>
-      <Section title="Cancellationfinity" open={!!openSections.cancellation} onToggle={toggle('cancellation')}>
-        <Suspense fallback={<p>Loading cancellations…</p>}><CancellationDashboard /></Suspense>
+      <Section title="Keenchhfinity" open={!!openSections.cancellation} onToggle={toggle('cancellation')}>
+        <Suspense fallback={<p>Loading Keenchhfinity…</p>}><KeenchhfinityDashboard /></Suspense>
       </Section>
       <Section title="Promotionfinity" open={!!openSections.promotion} onToggle={toggle('promotion')}>
         <Suspense fallback={<p>Loading promotions…</p>}><PromotionDashboard /></Suspense>

@@ -1,8 +1,9 @@
+import { finalBusChanges } from './busPromotions.ts'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { atlantaHour } from '../../shared/atlantaTime.ts'
 import { normalizeServiceDate } from './coverage.ts'
-import { readBusCatalog } from '../busTimetable.ts'
+import { BusTimetable, readBusCatalog } from '../busTimetable.ts'
 import type {
   CancellationPredictionStats,
   CancellationRecord,
@@ -98,7 +99,6 @@ const DISTRIBUTION_BUCKETS: { bucket: string; lo: number; hi: number }[] = [
   { bucket: '> 60 min', lo: 60 * 60, hi: Infinity },
 ]
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const MAX_REPLACEMENT_WINDOW_MS = 2 * 60 * 60 * 1000
 const MAX_TRANSFER_WINDOW_MS = 120 * 60 * 1000
 
 function latestBusCollectionAt(trips: BusTrip[]) {
@@ -202,14 +202,6 @@ function lastScheduledCall(trip: BusTrip): ScheduledBusCall | null {
   return null
 }
 
-function lastDeparture(trip: BusTrip): number | null {
-  for (let index = trip.scheduledCalls.length - 1; index >= 0; index--) {
-    const call = trip.scheduledCalls[index]
-    if (call.departure !== null) return call.departure
-  }
-  return null
-}
-
 function isLastTrip(trip: BusTrip, trips: BusTrip[]): boolean {
   const departure = firstDeparture(trip)
   if (departure === null) return false
@@ -264,6 +256,7 @@ interface PredictionObservation {
 export class BusReportArchive {
   private readonly path: string
   private readonly catalog = readBusCatalog()
+  private timetable?: BusTimetable
 
   constructor(path: string) {
     this.path = path
@@ -638,52 +631,50 @@ export class BusReportArchive {
     const generatedAt = Date.now()
     const { from, to } = this.resolveRange(params)
     const warnings: DataQualityWarning[] = []
-    if (params.direction) warnings.push({ code: 'bus-direction-unavailable', severity: 'info',
-      message: 'Direction is not recorded for bus trips; the direction filter was ignored.' })
-    if (params.destination) warnings.push({ code: 'bus-destination-unavailable', severity: 'info',
-      message: 'Destination is not recorded for bus trips; the destination filter was ignored.' })
-    const { trips } = this.loadTrips({ from, to, line: params.line, station: params.station })
+    const loaded = this.loadTrips({ from, to, line: params.line, station: params.station })
+    warnings.push(...loaded.warnings)
+    const trips = loaded.trips
     const records: PromotionRecord[] = []
-    for (const trip of trips) {
-      if (!trip.latest.canceled) continue
-      const replacement = trips.find(other => other.tripId !== trip.tripId
-        && other.serviceDate === trip.serviceDate
-        && other.routeId === trip.routeId
-        && !other.latest.canceled
-        && (firstDeparture(other) ?? Infinity) > (lastDeparture(trip) ?? Infinity)
-&& (firstDeparture(other) ?? Infinity) - (lastDeparture(trip) ?? Infinity) <= MAX_REPLACEMENT_WINDOW_MS)
-      if (!replacement) continue
-      const original = lastDeparture(trip) ?? firstDeparture(trip)
-      const revised = lastDeparture(replacement) ?? firstDeparture(replacement)
-      if (original === null || revised === null) continue
-      const skipped = trip.latest.calls.filter(call => call.skipped && !call.noData)
-      records.push({
-        id: trip.latest.id,
-        at: trip.latest.observedAt,
-        alertId: null,
-        alertUrl: null,
-        alertTitle: null,
-        serviceDate: trip.serviceDate,
-        line: trip.route,
-        direction: 'Unknown',
-        destination: 'Unknown',
-        station: skipped[0]?.stopId ?? null,
-        level: 'journey',
-        originalScheduledDeparture: original,
-        revisedFinalDeparture: revised,
-        departureDeadlineChangeMs: revised - original,
-        cancellationCount: 1,
-        shortTurn: skipped.length > 0,
-        retroactiveDeathGate: false,
-        cascadingTransferFailure: false,
-        deathGateReversal: false,
-        reversedAt: null,
-        duplicates: 0,
-        evidenceUrl: null,
-        historicalReconstruction: true,
-        observedInRealTime: false,
-        promotionReason: 'Inferred replacement trip after bus cancellation',
-      })
+    this.timetable ??= new BusTimetable()
+    for (const serviceDate of new Set(trips.map(trip => trip.serviceDate))) {
+      const schedule = this.timetable.promotionSchedule(serviceDate)
+      const byTrip = new Map<string, typeof schedule>()
+      for (const call of schedule) {
+        const calls = byTrip.get(call.tripId) ?? []
+        calls.push(call)
+        byTrip.set(call.tripId, calls)
+      }
+      const canceled = new Map<string, BusTrip>()
+      for (const trip of trips.filter(item => item.serviceDate === serviceDate && item.latest.canceled)) {
+        const calls = (byTrip.get(trip.tripId) ?? []).filter(call => call.routeId === trip.routeId)
+        // Refuse to reinterpret old evidence using a changed or unmatched timetable.
+        const valid = calls.length > 0 && calls.every(call => trip.scheduledCalls.some(saved =>
+          saved.stopId === call.stopId && saved.departure === call.departure))
+        if (valid) canceled.set(trip.tripId, trip)
+        else warnings.push({ code: 'unverified-bus-cancellation', severity: 'warning',
+          message: `Canceled trip ${trip.tripId} on ${serviceDate} could not be verified against the published timetable; excluded from promotions.` })
+      }
+      for (const change of finalBusChanges(schedule, new Set(canceled.keys()))) {
+        const { original, revised, canceledTrips } = change
+        if (params.line && ![original.routeId, routeName(this.catalog, original.routeId)].some(value => value.toUpperCase() === params.line!.toUpperCase())) continue
+        if (params.station && ![original.stopId, stopName(this.catalog, original.stopId)].some(value => value.toUpperCase() === params.station!.toUpperCase())) continue
+        if (params.destination && original.destination !== params.destination) continue
+        if (params.direction && original.direction !== params.direction) continue
+        const evidence = canceledTrips.map(id => canceled.get(id)!)
+        records.push({
+          id: records.length + 1, at: Math.max(...evidence.map(trip => trip.latest.observedAt)),
+          alertId: null, alertUrl: null, alertTitle: null, serviceDate,
+          line: routeName(this.catalog, original.routeId), direction: original.direction,
+          destination: original.destination, station: stopName(this.catalog, original.stopId), level: 'station',
+          originalScheduledDeparture: original.departure, revisedFinalDeparture: revised.departure,
+          departureDeadlineChangeMs: revised.departure - original.departure,
+          cancellationCount: canceledTrips.length, shortTurn: false,
+          retroactiveDeathGate: false, cascadingTransferFailure: false, deathGateReversal: false,
+          reversedAt: null, duplicates: 0, evidenceUrl: null,
+          historicalReconstruction: true, observedInRealTime: false,
+          promotionReason: 'Explicit final-trip cancellation moved the last scheduled boarding opportunity earlier; remaining bus operation is not verified',
+        })
+      }
     }
     const groups = (keyOf: (record: PromotionRecord) => string): PromotionGroup[] => {
       const map = new Map<string, PromotionRecord[]>()
@@ -695,55 +686,52 @@ export class BusReportArchive {
         label,
         promotions: items.length,
         routeLevel: 0,
-        stationLevel: 0,
+        stationLevel: items.length,
         destinationLevel: 0,
-        journeyLevel: items.filter(record => record.level === 'journey').length,
-        chained: 0,
+        journeyLevel: 0,
+        chained: items.filter(record => record.cancellationCount > 1).length,
         retroactiveDeathGates: 0,
         cascadingTransferFailures: 0,
         deathGateReversals: 0,
-        medianServiceWindowReductionMs: median(items.map(record => record.departureDeadlineChangeMs)),
-        maxServiceWindowReductionMs: Math.max(...items.map(record => record.departureDeadlineChangeMs), -Infinity),
+        medianServiceWindowReductionMs: median(items.map(record => -record.departureDeadlineChangeMs)),
+        maxServiceWindowReductionMs: Math.max(...items.map(record => -record.departureDeadlineChangeMs), -Infinity),
       }))
     }
     const sequences: PromotionSequence[] = []
-    const reductions = records.map(record => record.departureDeadlineChangeMs)
+    const reductions = records.map(record => -record.departureDeadlineChangeMs)
     const serviceRange = this.rangeReport(from, to, trips)
     if (records.length === 0) warnings.push(...emptyWarnings('no-bus-promotion-data',
-      'No bus cancellations with a later replacement trip were found for the selected filters.'))
-    else warnings.push({ code: 'inferred-bus-promotions', severity: 'info',
-      message: 'Bus promotions are inferred from canceled trips followed by a replacement trip; they are not confirmed promotion events.' })
+      'No verified final-service cancellations moved the last scheduled boarding opportunity earlier for the selected filters.'))
+    else warnings.push({ code: 'scheduled-bus-promotions', severity: 'info',
+      message: 'Bus promotions compare the full published service-day timetable with explicit trip cancellations. Remaining departures are scheduled service, not verified operation. Direction labels describe the scheduled terminal. Skipped stops alone do not establish a promotion or short turn.' })
     return {
       generatedAt,
       lastCollectedAt: latestBusCollectionAt(trips),
       schemaVersion: 1,
-      scope: { mode: 'bus', line: params.line ?? null, direction: null, station: params.station ?? null,
+      scope: { mode: 'bus', line: params.line ?? null, direction: params.direction ?? null, station: params.station ?? null,
         destination: params.destination ?? null, from, to },
       serviceRange,
       summary: {
         totalPromotions: records.length,
         routeLevel: 0,
-        stationLevel: 0,
+        stationLevel: records.length,
         destinationLevel: 0,
-        journeyLevel: records.length,
-        chainedPromotions: 0,
+        journeyLevel: 0,
+        chainedPromotions: records.filter(record => record.cancellationCount > 1).length,
         retroactiveDeathGates: 0,
         cascadingTransferFailures: 0,
         deathGateReversals: 0,
         historicalReconstructions: records.length,
         observedInRealTime: 0,
-        averageServiceWindowReductionMs: round(median(reductions)),
+        averageServiceWindowReductionMs: round(reductions.length ? reductions.reduce((sum, value) => sum + value, 0) / reductions.length : null),
         medianServiceWindowReductionMs: round(median(reductions)),
         maxServiceWindowReductionMs: reductions.length > 0 ? Math.max(...reductions) : null,
         scheduledDepartures: trips.reduce((sum, trip) => sum + trip.scheduledCalls.filter(call => call.departure !== null).length, 0),
       },
       byRoute: groups(record => record.line),
-      byStation: groups(record => stopName(this.catalog, record.station)),
-      byDirection: [{ label: 'Unknown', promotions: records.length, routeLevel: 0, stationLevel: 0, destinationLevel: 0,
-        journeyLevel: records.length, chained: 0, retroactiveDeathGates: 0, cascadingTransferFailures: 0,
-        deathGateReversals: 0, medianServiceWindowReductionMs: round(median(reductions)),
-        maxServiceWindowReductionMs: reductions.length > 0 ? Math.max(...reductions) : null }],
-      byDestination: [],
+      byStation: groups(record => record.station ?? 'Unspecified'),
+      byDirection: groups(record => record.direction),
+      byDestination: groups(record => record.destination),
       byHour: groups(record => hourLabel(atlantaHour(record.at))),
       byDayOfWeek: groups(record => dayName(record.serviceDate)),
       chainedSequences: sequences,
@@ -753,8 +741,8 @@ export class BusReportArchive {
       records,
       warnings,
       metricSupport: [
-        metricSupport('Inferred bus promotions', 'Canceled trips followed by a later replacement trip on the same route and service date.',
-          'This is an inference, not a confirmed GTFS promotion event.'),
+        metricSupport('Final-service cancellation promotions', 'Full published service-day schedule and explicitly canceled final trips at each boarding stop and destination.',
+          'Remaining service is scheduled, not observed. Historical evidence must match the bundled timetable. Skipped-stop promotions and actual short turns are not established.'),
       ],
       observationCoverage: {
         totalServiceDays: serviceRange.days,

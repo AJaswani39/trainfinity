@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite'
+import { rollupCoverageEvents, type CoverageEventBucket } from './coverageRollup.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { HistoryDatabase } from './database.ts'
@@ -278,5 +280,37 @@ test('HistoryDatabase.coverageReport reflects seeded rail data, bus positions an
     // Explicitly confirmed cancellation present; absence-of-observation is not one.
     assert.equal(report.coverageByDate[0].confirmedCancellations, 1)
     assert.ok(report.supportedMetrics.some(item => item.metric === 'Bus coverage by route' && item.supported === true))
+  } finally { db.close() }
+})
+
+
+test('single-pass coverage buckets preserve original SQL totals, dates, hours, lines and evidence classifications', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec('CREATE TABLE events(service_date TEXT, at INTEGER, line TEXT, kind TEXT, certainty TEXT, source TEXT)')
+    const put = db.prepare('INSERT INTO events VALUES(?,?,?,?,?,?)')
+    const entries = [
+      ['2026-11-01', Date.parse('2026-11-01T05:30:00Z'), 'RED', 'Prediction received', 'observed', 'MARTA'],
+      ['20261101', Date.parse('2026-11-01T06:30:00Z'), 'GOLD', 'Prediction updated', 'observed', 'MARTA'],
+      ['20261101', Date.parse('2026-11-01T06:30:00Z'), 'RED', 'Confirmed cancellation', 'confirmed', 'GTFS'],
+      ['20261102', Date.parse('2026-11-02T06:30:00Z'), 'RED', 'Scheduled', 'observed', 'GTFS'],
+      ['1969-12-31', -1, 'BLUE', 'Prediction withdrawn', 'inferred', 'Simulation'],
+    ] as const
+    for (const row of [...entries, ...entries]) put.run(...row)
+    const buckets = db.prepare(`SELECT service_date AS serviceDate,line,kind,certainty,source,
+      at - ((at % 3600000 + 3600000) % 3600000) AS hour, count(*) AS records,
+      min(at) AS firstObserved,max(at) AS lastObserved
+      FROM events NOT INDEXED GROUP BY service_date,line,kind,certainty,source,hour`).all() as unknown as CoverageEventBucket[]
+    const result = rollupCoverageEvents(buckets)
+    assert.equal(result.events, 10)
+    assert.deepEqual(result.period, { first: -1, last: entries[3][1] })
+    assert.deepEqual(result.eventDays, db.prepare(`SELECT service_date AS serviceDate,count(*) AS events,
+      min(at) AS firstObserved,max(at) AS lastObserved,
+      count(*) FILTER (WHERE kind IN ('Prediction received','Prediction updated','Prediction expired','Prediction withdrawn','Delay increased','Delay decreased')) AS predictions,
+      count(*) FILTER (WHERE kind='Confirmed cancellation') AS cancellations FROM events GROUP BY service_date`).all().map(row => ({ ...row })))
+    assert.deepEqual([...result.eventsByLine].sort(), db.prepare('SELECT line,count(*) AS n FROM events GROUP BY line').all().map(row => [row.line,row.n]))
+    assert.deepEqual(result.byKind.sort((a,b) => a.kind.localeCompare(b.kind)), db.prepare('SELECT kind,certainty,source,count(*) AS records FROM events GROUP BY kind,certainty,source').all().map(row => ({ ...row })).sort((a,b) => String(a.kind).localeCompare(String(b.kind))))
+    assert.deepEqual(bucketByHour(result.eventHourBuckets), bucketByHour(db.prepare(`SELECT at - ((at % 3600000 + 3600000) % 3600000) AS at,count(*) AS events FROM events GROUP BY 1`).all() as unknown as { at: number; events: number }[]))
+    assert.deepEqual(rollupCoverageEvents([]).period, { first: null, last: null })
   } finally { db.close() }
 })

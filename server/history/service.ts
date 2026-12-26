@@ -15,6 +15,7 @@ const trendTimeoutMs = 90_000
 export class HistoryService {
   private worker: Worker | undefined
   private dashboardWorker: Worker | undefined
+  private overviewWorker: Worker | undefined
   private writerReady = false
   private activeCommands = new Map<Worker, HistoryCommand['kind'] | 'startup' | null>()
   private readonly path: string
@@ -45,18 +46,20 @@ export class HistoryService {
     this.startWorker()
   }
 
-  private startWorker(readOnly = false) {
+  private startWorker(readOnly = false, overview = false) {
     if (this.closed || this.unavailable) return
     const worker = new Worker(new URL('./worker.mjs', import.meta.url), {
       workerData: { path: this.path, retentionDays: this.retentionDays, gapAfter: this.gapAfter,
         alertGapAfter: this.alertGapAfter, alertRenewalWindow: this.alertRenewalWindow,
         storageBudgetBytes: this.storageBudgetBytes, readOnly, reportCacheTtl: this.reportCacheTtl }, execArgv: [],
     })
-    if (readOnly) this.dashboardWorker = worker
+    if (overview) this.overviewWorker = worker
+    else if (readOnly) this.dashboardWorker = worker
     else this.worker = worker
+    const currentWorker = () => overview ? this.overviewWorker : readOnly ? this.dashboardWorker : this.worker
     let reportWatchdog: ReturnType<typeof setTimeout> | undefined
-    const trendWarmTimer = readOnly ? setInterval(() => {
-      if (this.closed || this.dashboardWorker !== worker || this.dashboardInFlight.size > 0 ||
+    const trendWarmTimer = overview ? setInterval(() => {
+      if (this.closed || currentWorker() !== worker || this.dashboardInFlight.size > 0 ||
         this.activeCommands.get(worker) !== null) return
       worker.postMessage({ command: { kind: 'warm-trend-day' } satisfies HistoryCommand, enqueuedAt: Date.now() })
     }, 5_000) : undefined
@@ -67,12 +70,15 @@ export class HistoryService {
       if (ready) {
         if (!this.closed && !readOnly && this.worker === worker) {
           this.writerReady = true
-          if (this.path !== ':memory:' && !this.dashboardWorker) this.startWorker(true)
+          if (this.path !== ':memory:') {
+            if (!this.dashboardWorker) this.startWorker(true)
+            if (!this.overviewWorker) this.startWorker(true, true)
+          }
         }
         return
       }
       if (activeCommand !== undefined) {
-        if (this.closed || (readOnly ? this.dashboardWorker : this.worker) !== worker) return
+        if (this.closed || currentWorker() !== worker) return
         this.activeCommands.set(worker, activeCommand)
         if (reportWatchdog) clearTimeout(reportWatchdog)
         reportWatchdog = undefined
@@ -98,8 +104,9 @@ export class HistoryService {
     const disconnect = () => {
       if (reportWatchdog) clearTimeout(reportWatchdog)
       if (trendWarmTimer) clearInterval(trendWarmTimer)
-      if ((readOnly ? this.dashboardWorker : this.worker) !== worker) return
-      if (readOnly) this.dashboardWorker = undefined
+      if (currentWorker() !== worker) return
+      if (overview) this.overviewWorker = undefined
+      else if (readOnly) this.dashboardWorker = undefined
       else {
         this.worker = undefined
         this.writerReady = false
@@ -214,8 +221,14 @@ export class HistoryService {
   request<T>(command: HistoryCommand): Promise<T> {
     const dashboard = dashboardCommands.has(command.kind)
     if (this.closed || this.unavailable || !this.worker) return Promise.reject(new Error('History worker unavailable'))
-    if (dashboard && this.path !== ':memory:' && !this.dashboardWorker && this.writerReady) this.startWorker(true)
-    const worker = dashboard && this.path !== ':memory:' ? this.dashboardWorker : this.worker
+    const overview = command.kind === 'coverage' || command.kind === 'trends'
+    if (dashboard && this.path !== ':memory:' && this.writerReady) {
+      if (overview && !this.overviewWorker) this.startWorker(true, true)
+      else if (!overview && !this.dashboardWorker) this.startWorker(true)
+    }
+    // Coverage and Trends share their overview cache without blocking the other reports.
+    const worker = dashboard && this.path !== ':memory:'
+      ? overview ? this.overviewWorker : this.dashboardWorker : this.worker
     if (!worker) return Promise.reject(new Error('History dashboard worker is starting'))
     const cache = dashboard ? this.dashboardCache : this.reportCache
     const key = JSON.stringify(command)
@@ -282,9 +295,10 @@ export class HistoryService {
     if (this.closed) return
     this.closed = true
     if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = undefined }
-    const workers = [this.worker, this.dashboardWorker].filter(worker => worker !== undefined)
+    const workers = [this.worker, this.dashboardWorker, this.overviewWorker].filter(worker => worker !== undefined)
     this.worker = undefined
     this.dashboardWorker = undefined
+    this.overviewWorker = undefined
     this.unavailable = true
     const acknowledgements = workers.map(worker => new Promise<void>(resolve => {
       const id = ++this.nextId

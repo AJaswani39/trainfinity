@@ -54,7 +54,7 @@ export default memo(function CancellationDashboard() {
   return (
     <section className="cancellation-dashboard" aria-label="Historical cancellation analysis">
       <h2>
-        <AlertTriangle size={20} aria-hidden="true" /> Cancellationfinity — Historical Cancellation Analysis
+        <AlertTriangle size={20} aria-hidden="true" /> Cancellation history
       </h2>
       <p className="cancellation-generated">Report generated <Time at={report.generatedAt} /></p>
       <ExportButton kind="cancellations" params={applied} />

@@ -2,7 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import ErrorBoundary from './ErrorBoundary.tsx'
 import { AlertTriangle, MapPin, Monitor, Moon, Radio, RefreshCw, Sun, TrainFront } from 'lucide-react'
 import { alertStatus } from '../shared/alerts.ts'
-import { AlertsPanel } from './AlertsPanel.tsx'
 import { useServiceAlerts } from './useServiceAlerts.ts'
 import { refreshRail, useAppDispatch, useDisruptions, useRailEpoch, useRailFailed, useRailPending, useRailPollSeconds, useRailSnapshot } from './store.ts'
 import { TrainMotion } from './trainMotion.ts'
@@ -140,7 +139,7 @@ export default function App() {
   const bus = useBusResource<BusSnapshot>(busEnabled && !simulation.enabled && !disconnected ? '/api/bus' : null, 30_000)
   const busGeometry = useBusResource<BusGeometry>(busEnabled && busRoute && !simulation.enabled && !disconnected ? '/api/bus/routes/' + encodeURIComponent(busRoute) : null, 3_600_000, 60_000)
   const [showAlertOverlay, setShowAlertOverlay] = useDisplayPreference('alert-overlay', false, isBoolean)
-  const { snapshot: alerts, unavailable: alertsUnavailable, now: alertTime } = useServiceAlerts()
+  const { snapshot: alerts, now: alertTime } = useServiceAlerts()
   const activeAlerts = useMemo(() => alerts?.alerts.filter(alert => alertStatus(alert, alertTime) === 'active') ?? [], [alerts, alertTime])
   const [trainPath, setTrainPath] = useState<TrainPathRequest>()
   const closeSheet = useCallback(() => {
@@ -375,7 +374,6 @@ export default function App() {
                 <RenderProfiler id="your-way-back"><YourWayBack /></RenderProfiler>
               </Suspense>}
             </details>
-            <div className="sheet-group" data-panel="more"><RenderProfiler id="alerts"><AlertsPanel snapshot={alerts} unavailable={alertsUnavailable} now={alertTime} /></RenderProfiler></div>
             {DevelopmentSimulationClock && <details className="panel history-section simulation-section" data-panel="more">
               <summary>Development simulator</summary>
               <Suspense fallback={<p>Loading simulator settings…</p>}><DevelopmentSimulationClock /></Suspense>

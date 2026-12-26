@@ -103,6 +103,28 @@ export class BusTimetable {
     })
   }
 
+  /** Full published boarding opportunities for one service day, including after midnight. */
+  promotionSchedule(serviceDate: string) {
+    const day = Date.parse(serviceDate + 'T00:00:00Z')
+    const opportunities: { tripId: string; routeId: string; destination: string; direction: string; stopId: string; departure: number }[] = []
+    for (const [routeId, destination, , calls, runs] of this.index.patterns) {
+      if (!destination.trim()) continue
+      const terminal = calls.at(-1)?.[1]
+      if (!terminal) continue
+      // The bundled index has no GTFS direction_id. Use an explicit terminal-bound label.
+      const direction = `Toward ${this.catalog.stops[terminal]?.[0] ?? terminal}`
+      for (const [tripId, service, start] of runs) {
+        if (!serviceOnDay(this.schedule, service, day)) continue
+        const base = serviceDayStart(day) + start * 1000
+        for (const call of calls) {
+          if (!(call[4] & 1) || call[3] === null || call === calls.at(-1)) continue
+          opportunities.push({ tripId, routeId, destination, direction, stopId: call[1], departure: base + call[3] * 1000 })
+        }
+      }
+    }
+    return opportunities
+  }
+
   geometry(route: string): BusGeometry | undefined {
     const patterns = this.patternsByRoute.get(route)
     if (!patterns) return undefined

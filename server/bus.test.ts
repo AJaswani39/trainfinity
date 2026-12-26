@@ -1,3 +1,5 @@
+import { finalBusChanges } from './history/busPromotions.ts'
+import { BusReportArchive } from './history/busReports.ts'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -349,6 +351,60 @@ test('history stats and coverage read the authoritative bus position archive', (
     assert.equal(history.stats().busPositions, 1)
   } finally {
     archive.close()
+    history.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+
+test('final bus comparison excludes midday cancellations, isolates destinations and handles cascading and tied departures', () => {
+  const call = (tripId: string, departure: number, destination = 'A', stopId = 'stop') =>
+    ({ tripId, departure, routeId: 'route', destination, direction: `Toward ${destination}`, stopId })
+  const schedule = [call('morning', 9), call('early', 22), call('final', 23), call('other-way', 24, 'B')]
+  assert.deepEqual(finalBusChanges(schedule, new Set(['morning'])), [])
+  const [change] = finalBusChanges(schedule, new Set(['final']))
+  assert.equal(change.original.tripId, 'final')
+  assert.equal(change.revised.tripId, 'early')
+  assert.deepEqual(finalBusChanges(schedule, new Set(['morning', 'early', 'final'])), [])
+  assert.equal(finalBusChanges(schedule, new Set(['early', 'final']))[0].revised.tripId, 'morning')
+  assert.deepEqual(finalBusChanges([...schedule, call('tie', 23)], new Set(['final'])), [])
+  assert.equal(finalBusChanges([...schedule, call('branch', 25, 'A', 'different-stop')], new Set(['final']))[0].revised.tripId, 'early')
+})
+
+test('bus promotions use full active timetable, retain after-midnight times and exclude unmatched evidence and skipped-only trips', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-final-bus-'))
+  const path = join(directory, 'history.sqlite')
+  const history = new BusHistory(path, 30)
+  try {
+    const timetable = new BusTimetable()
+    const serviceDate = '2026-12-12'
+    const schedule = timetable.promotionSchedule(serviceDate)
+    const start = serviceDayStart(Date.parse(serviceDate + 'T00:00:00Z'))
+    assert.ok(schedule.some(call => call.departure >= start + 24 * 3600_000))
+    const finals = new Map<string, typeof schedule[number]>()
+    for (const call of schedule) {
+      const key = JSON.stringify([call.routeId, call.direction, call.destination, call.stopId])
+      if (!finals.has(key) || finals.get(key)!.departure < call.departure) finals.set(key, call)
+    }
+    const candidate = [...finals.values()].find(call => finalBusChanges(schedule, new Set([call.tripId])).length > 0)!
+    assert.ok(candidate)
+    const update: BusTripUpdate = { tripId: candidate.tripId, routeId: candidate.routeId, serviceDate: '20261212',
+      observedAt: start + 3600_000, canceled: true, calls: [] }
+    const [matched] = timetable.historyUpdates([update])
+    history.record(update.observedAt, [], [matched])
+    const archive = new BusReportArchive(path)
+    const report = archive.promotions({ from: serviceDate, to: serviceDate })
+    assert.ok(report.records.length > 0)
+    assert.ok(report.records.every(record => record.departureDeadlineChangeMs < 0 && record.destination !== 'Unknown' && record.direction.startsWith('Toward ') && !record.shortTurn))
+    assert.ok(report.records.some(record => record.originalScheduledDeparture === candidate.departure))
+    history.record(update.observedAt + 1, [], [{ ...matched, observedAt: update.observedAt + 1, canceled: false,
+      calls: [{ sequence: 1, stopId: candidate.stopId, skipped: true, noData: false, arrival: null, departure: null, arrivalDelay: null, departureDelay: null }] }])
+    assert.equal(archive.promotions({ from: serviceDate, to: serviceDate }).records.length, 0)
+    history.record(update.observedAt + 2, [], [{ ...matched, tripId: 'unmatched', observedAt: update.observedAt + 2 }])
+    const unverified = archive.promotions({ from: serviceDate, to: serviceDate })
+    assert.equal(unverified.records.length, 0)
+    assert.ok(unverified.warnings.some(warning => warning.code === 'unverified-bus-cancellation'))
+  } finally {
     history.close()
     rmSync(directory, { recursive: true, force: true })
   }

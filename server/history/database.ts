@@ -1,3 +1,4 @@
+import { rollupCoverageEvents, type CoverageEventBucket } from './coverageRollup.ts'
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -1501,37 +1502,25 @@ export class HistoryDatabase {
     const generatedAt = Date.now()
     const schemaVersion = Number(this.one<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
 
-    const period = this.one<{ first: number | null; last: number | null }>(
-      'SELECT (SELECT MIN(at) FROM events) AS first, (SELECT MAX(at) FROM events) AS last')!
-
+    // One sequential pass replaces separate date/hour/line/kind/count scans. In particular,
+    // events_date is not covering here and turns a full-history report into random table reads.
+    const eventStats = rollupCoverageEvents(this.all<CoverageEventBucket>(`
+      SELECT service_date AS serviceDate, line, kind, certainty, source,
+        at - ((at % 3600000 + 3600000) % 3600000) AS hour,
+        count(*) AS records, min(at) AS firstObserved, max(at) AS lastObserved
+      FROM events NOT INDEXED GROUP BY service_date, line, kind, certainty, source, hour
+    `))
+    const { period, eventDays, eventHourBuckets, eventsByLine, byKind } = eventStats
     const totals = this.one<CoverageTotals>(`SELECT
-      (SELECT count(*) FROM events) AS events,
+      ? AS events,
       (SELECT count(*) FROM departures) AS departures,
       (SELECT count(*) FROM positions) AS positions,
       0 AS busPositions,
       (SELECT count(*) FROM train_runs) AS runs,
-      (SELECT count(*) FROM service_alerts) AS alerts`)!
+      (SELECT count(*) FROM service_alerts) AS alerts`, eventStats.events)!
     const busArchive = this.busArchivePositionStats()
     totals.busPositions = busArchive.count
 
-    // Atlanta's modern daylight saving transitions fall on UTC hour boundaries.
-    // Group by the UTC instant so the two occurrences of a repeated local hour are both counted.
-    const eventHourBuckets = this.all<{ at: number; events: number }>(`
-      SELECT hour_start AS at, count(*) AS events
-      FROM (SELECT at - ((at % 3600000 + 3600000) % 3600000) AS hour_start FROM events)
-      GROUP BY hour_start
-    `)
-
-    const eventDays = this.all<{
-      serviceDate: string; events: number; firstObserved: number; lastObserved: number
-      predictions: number; cancellations: number
-    }>(`
-      SELECT service_date AS serviceDate, count(*) AS events, MIN(at) AS firstObserved, MAX(at) AS lastObserved,
-        count(*) FILTER (WHERE kind IN ('Prediction received','Prediction updated','Prediction expired',
-          'Prediction withdrawn','Delay increased','Delay decreased')) AS predictions,
-        count(*) FILTER (WHERE kind = 'Confirmed cancellation') AS cancellations
-      FROM events GROUP BY service_date
-    `)
     const dateCount = eventDays.length
     const dateStats = mergeDateStats(eventDays)
     const predictionsByDate = mergeDateCount(eventDays.filter(row => row.predictions > 0)
@@ -1544,10 +1533,6 @@ export class HistoryDatabase {
     const gaps = this.all<{ id: number; start: number; end: number | null; reason: string; scope: string }>(
       'SELECT id, start, end, reason, scope FROM gaps ORDER BY start DESC')
 
-    const eventsByLine = new Map<string, number>()
-    for (const row of this.all<{ line: string; events: number }>('SELECT line, count(*) AS events FROM events GROUP BY line')) {
-      eventsByLine.set(row.line, row.events)
-    }
     const runsByLine = this.all<{ line: string; runs: number; firstObserved: number; lastObserved: number }>(
       'SELECT line, count(*) AS runs, MIN(first_seen) AS firstObserved, MAX(last_seen) AS lastObserved FROM train_runs GROUP BY line')
     const positionsByLine = new Map<string, number>()
@@ -1577,8 +1562,6 @@ export class HistoryDatabase {
       : this.all<{ routeId: string | null; positions: number; vehicles: number; firstObserved: number; lastObserved: number }>(
         'SELECT route_id AS routeId, count(*) AS positions, count(DISTINCT vehicle_id) AS vehicles, MIN(observed_at) AS firstObserved, MAX(observed_at) AS lastObserved FROM bus_positions GROUP BY route_id')
 
-    const byKind = this.all<{ kind: string; certainty: string; source: string; records: number }>(
-      'SELECT kind, certainty, source, count(*) AS records FROM events GROUP BY kind, certainty, source')
     const departureStates = this.all<{ state: string; n: number }>('SELECT state, count(*) AS n FROM departures GROUP BY state')
 
     const duplicateCount = (sql: string) => Number(this.one<{ n: number }>(sql)?.n ?? 0)

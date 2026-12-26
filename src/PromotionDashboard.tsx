@@ -19,17 +19,21 @@ const destinationOptions = ['DORAVILLE', 'NORTH SPRINGS', 'AIRPORT', 'HAMILTON E
 const filterFields: HistoryFilterField[] = [
   { type: 'mode' },
   { type: 'line' },
-  { type: 'direction' },
+  { type: 'custom', render: ({ filters, setFilters }) => filters.mode === 'bus'
+    ? <label>Direction (terminal-bound)<input value={filters.direction ?? ''} placeholder="All directions" onChange={event => setFilters({ ...filters, direction: event.target.value })} /></label>
+    : <label>Direction<select value={filters.direction ?? ''} onChange={event => setFilters({ ...filters, direction: event.target.value })}>
+      <option value="">All</option>{[['N', 'Northbound'], ['S', 'Southbound'], ['E', 'Eastbound'], ['W', 'Westbound']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </select></label> },
   { type: 'station' },
   {
     type: 'custom',
     render: ({ filters, setFilters }) => (
       <label>
         Destination
-        <select value={filters.destination ?? ''} onChange={event => setFilters({ ...filters, destination: event.target.value })}>
+        {filters.mode === 'bus' ? <input value={filters.destination ?? ''} placeholder="All destinations" onChange={event => setFilters({ ...filters, destination: event.target.value })} /> : <select value={filters.destination ?? ''} onChange={event => setFilters({ ...filters, destination: event.target.value })}>
           <option value="">All destinations</option>
           {destinationOptions.map(dest => <option key={dest} value={dest}>{dest}</option>)}
-        </select>
+        </select>}
       </label>
     ),
   },
@@ -67,7 +71,7 @@ export default memo(function PromotionDashboard() {
 
       <HistorySection className="promotion-section" title={<>Summary</>}>
         <div className="promotion-summary-grid">
-          <HistoryMetric variant="promotion" label="Total confirmed Ultimate Promotions" value={summary.totalPromotions.toLocaleString()} />
+          <HistoryMetric variant="promotion" label={applied.mode === 'bus' ? 'Final-service cancellation changes (by boarding stop)' : 'Total confirmed Ultimate Promotions'} value={summary.totalPromotions.toLocaleString()} />
           <HistoryMetric variant="promotion" label="By level" value={
             <>
               <span className="promotion-level-badge route">{summary.routeLevel} route</span>
@@ -386,7 +390,7 @@ export default memo(function PromotionDashboard() {
                 <th>Station</th>
                 <th>Destination</th>
                 <th>Service Date</th>
-                <th>Original Final Departure</th>
+                <th>{applied.mode === 'bus' ? 'Original last scheduled boarding' : 'Original Final Departure'}</th>
                 <th>Promoted Final Departure</th>
                 <th>Reduction</th>
                 <th>Detected At</th>
@@ -494,8 +498,8 @@ export default memo(function PromotionDashboard() {
                 <th>Destination</th>
                 <th>Service Date</th>
                 <th>Level</th>
-                <th>Original Final Departure</th>
-                <th>Revised Final Departure</th>
+                <th>{applied.mode === 'bus' ? 'Original last scheduled boarding' : 'Original Final Departure'}</th>
+                <th>{applied.mode === 'bus' ? 'Remaining last scheduled boarding' : 'Revised Final Departure'}</th>
                 <th>Reduction</th>
                 <th>Cancellations</th>
                 <th>Short-Turn</th>

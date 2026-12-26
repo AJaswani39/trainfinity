@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
-import { useSSE } from './useSSE.ts'
+import { subscribePoll } from './pollfinity.ts'
 
 export interface HistoryReportState<T> {
   data: T | undefined
@@ -15,15 +15,7 @@ function buildQuery(params: Record<string, string>): string {
   ).toString()
 }
 
-/**
- * Polls a single /api/history/* endpoint, deduplicating the connectivity check,
- * AbortController lifecycle, query building, and loading/error/report state that
- * every history dashboard re-implements today.
- *
- * @param path API path, e.g. '/api/history/delay'
- * @param params query string parameters (stable object, e.g. React state)
- * @param options intervalMs enables periodic polling; enabled gates fetching
- */
+/** History reports use bounded, single-flight polling instead of refreshing on every feed event. */
 export function useHistoryReport<T>(
   path: string,
   params: Record<string, string>,
@@ -35,52 +27,31 @@ export function useHistoryReport<T>(
   const [data, setData] = useState<T | undefined>()
   const [error, setError] = useState<Error | undefined>()
   const [isLoading, setIsLoading] = useState(false)
-  const abortRef = useRef<AbortController | undefined>(undefined)
-
-  const fetchReport = useCallback(async () => {
-    if (!enabled || disconnected) return
-    abortRef.current?.abort()
-    const controller = new AbortController()
-    abortRef.current = controller
-    setIsLoading(true)
-    setError(undefined)
-    const query = buildQuery(params)
-    try {
-      const result = await fetchJson<T>(path + (query ? '?' + query : ''), { signal: controller.signal })
-      if (controller.signal.aborted) return
-      setData(result)
-      setError(undefined)
-    } catch (err) {
-      if (controller.signal.aborted) return
-      setError(err instanceof Error ? err : new Error(String(err)))
-    } finally {
-      if (!controller.signal.aborted) setIsLoading(false)
-    }
-  }, [path, params, enabled, disconnected])
+  const query = buildQuery(params)
+  const url = path + (query ? '?' + query : '')
 
   useEffect(() => {
     if (!enabled || disconnected) return
-    // Defer so setState is not invoked synchronously within the effect body and
-    // stale data is cleared before a new params-based fetch starts.
+    let unsubscribe: (() => void) | undefined
+    // Defer the initial state update; subsequent requests are scheduled after completion.
     const timer = window.setTimeout(() => {
       setData(undefined)
       setError(undefined)
-      void fetchReport()
+      setIsLoading(true)
+      unsubscribe = subscribePoll('history:' + url, {
+        intervalMs: Math.max(60_000, intervalMs ?? 60_000),
+        failureBaseMs: 60_000,
+        maxBackoffMs: 300_000,
+        run: signal => fetchJson<T>(url, { signal }),
+        onResult: (result, failure) => {
+          if (failure) setError(failure instanceof Error ? failure : new Error(String(failure)))
+          else { setData(result as T); setError(undefined) }
+          setIsLoading(false)
+        },
+      })
     }, 0)
-    if (intervalMs && intervalMs > 0) {
-      const interval = window.setInterval(() => void fetchReport(), intervalMs)
-      return () => {
-        window.clearTimeout(timer)
-        window.clearInterval(interval)
-      }
-    }
-    return () => window.clearTimeout(timer)
-  }, [fetchReport, enabled, disconnected, intervalMs])
-
-  useSSE(() => {
-    if (!enabled || disconnected) return
-    void fetchReport()
-  })
+    return () => { window.clearTimeout(timer); unsubscribe?.() }
+  }, [url, enabled, disconnected, intervalMs])
 
   return { data, error, isLoading }
 }
