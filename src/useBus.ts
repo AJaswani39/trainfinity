@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { BusCatalog } from '../shared/bus.ts'
+import type { BusCatalog, BusSnapshot } from '../shared/bus.ts'
 import busCatalogUrl from './data/martaBusCatalog.json?url'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { subscribePoll } from './pollfinity.ts'
 import { fetchApi, parseJson } from './transitApi.ts'
+import { saveBusSnapshot } from './persistence.ts'
 
 /**
  * @param path URL path to fetch data from
@@ -126,6 +127,7 @@ export function useBusResource<T>(path: string | null, interval?: number, failur
             path, failed: false, epoch: epochRef.current,
             data: shareBusSnapshot(previous?.path === path ? previous.data : undefined, data as T),
           }))
+          if (path === '/api/bus') void saveBusSnapshot(data as BusSnapshot)
         }
       },
     })

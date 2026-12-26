@@ -35,10 +35,27 @@ function filter(query: Request['query']): HistoryFilter {
 const exportFields: (keyof HistoryEvent)[] = ['id', 'departureId', 'runId', 'kind', 'certainty', 'source', 'at', 'targetAt',
   'previousAt', 'delay', 'previousDelay', 'station', 'trainId', 'serviceDate', 'line', 'direction', 'destination', 'firstSeen', 'lastSeen']
 
-function csvField(value: string | number | null) {
-  if (value === null) return ''
+function csvField(value: unknown) {
+  if (value === null || value === undefined) return ''
   const safe = typeof value === 'string' && /^[=+\-@\t\r]/.test(value) ? "'" + value : String(value)
   return '"' + safe.replaceAll('"', '""') + '"'
+}
+
+function flattenForCsv(value: unknown, prefix = ''): Record<string, unknown> {
+  if (value === null || value === undefined) return { [prefix]: '' }
+  if (Array.isArray(value)) {
+    if (value.length === 0) return { [prefix]: '[]' }
+    return Object.assign({}, ...value.map((item, index) => flattenForCsv(item, prefix + '[' + index + ']')))
+  }
+  if (typeof value === 'object') {
+    const result: Record<string, unknown> = {}
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      const child = flattenForCsv(item, prefix ? prefix + '.' + key : key)
+      Object.assign(result, child)
+    }
+    return result
+  }
+  return { [prefix]: value }
 }
 
 async function* exportEvents(history: HistoryService, query: HistoryFilter, through: number, csv: boolean) {
@@ -380,6 +397,33 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       stream.pipe(response)
     } catch (error) { console.error(error)
       response.status(503).json({ message: 'History export is unavailable.' })
+    }
+  })
+
+  const reportKinds = new Set(['coverage', 'delay', 'cancellations', 'promotions', 'predictions', 'reliability', 'trends'])
+
+  app.get('/api/history/export/report', async (request, response) => {
+    const kind = text(request.query, 'kind')
+    const format = text(request.query, 'format') === 'csv' ? 'csv' : 'json'
+    if (!kind || !reportKinds.has(kind)) {
+      response.status(400).json({ message: 'kind must be one of: ' + [...reportKinds].join(', ') })
+      return
+    }
+    const query = filter(request.query)
+    try {
+      const command = { kind, ...query } as never
+      const report = await history.request<unknown>(command)
+      if (format === 'csv') {
+        const flat = flattenForCsv(report)
+        response.attachment('trainfinity-report.csv')
+        response.type('text/csv')
+        response.send(Object.keys(flat).map(key => csvField(key) + ',' + csvField(flat[key])).join('\n'))
+      } else {
+        response.attachment('trainfinity-report.json')
+        response.json(report)
+      }
+    } catch (error) { console.error(error)
+      response.status(503).json({ message: 'Report export is unavailable.' })
     }
   })
 }

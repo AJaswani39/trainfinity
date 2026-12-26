@@ -6,6 +6,7 @@ import { atlantaDate, number } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { ExportButton } from './components/ExportButton.tsx'
 import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
@@ -55,6 +56,7 @@ export default memo(function CancellationDashboard() {
         <AlertTriangle size={20} aria-hidden="true" /> Cancellationfinity — Historical Cancellation Analysis
       </h2>
       <p className="cancellation-generated">Report generated <Time at={report.generatedAt} /></p>
+      <ExportButton kind="cancellations" params={applied} />
 
       {filters}
 

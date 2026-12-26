@@ -62,3 +62,21 @@ export async function fetchJson<T>(path: string, options?: RequestInit): Promise
 export async function parseJson<T>(response: Response): Promise<T> {
   return (await response.json()) as T
 }
+
+export async function downloadReport(kind: string, format: 'json' | 'csv', params: Record<string, string>) {
+  const query = new URLSearchParams({ kind, format })
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') query.set(key, value)
+  }
+  const response = await fetchApi('/api/history/export/report?' + query)
+  if (!response.ok) throw new Error(`HTTP ${response.status} for export/report`)
+  const blob = await response.blob()
+  const filename = response.headers.get('Content-Disposition')?.match(/filename="?([^";]+)"?/)?.[1]
+    ?? (format === 'csv' ? 'trainfinity-report.csv' : 'trainfinity-report.json')
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  URL.revokeObjectURL(url)
+}

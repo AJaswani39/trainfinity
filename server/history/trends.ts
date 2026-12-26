@@ -69,6 +69,7 @@ type TrendReliabilitySummary = ReturnType<typeof summarizeReliability>
 
 export interface TrendRawInputs {
   generatedAt: number
+  lastCollectedAt: number
   schemaVersion: number
   query: TrendQuery
   currentWindow: TrendWindow
@@ -1891,6 +1892,7 @@ export function buildTrendReport(input: TrendRawInputs): TrendReport {
 
   return {
     generatedAt: input.generatedAt,
+    lastCollectedAt: input.lastCollectedAt,
     schemaVersion: input.schemaVersion,
     windowPreset: query.from !== null && query.to !== null
       ? null

@@ -13,7 +13,8 @@ import { evaluateReturnJourney, RETURN_JOURNEY_TYPES, type ReturnJourneyRequest,
   type ReturnJourneyEvaluation, validateReturnJourneyRequest } from './returnJourney.ts'
 import type { ReturnJourneyInputs } from './returnJourney.ts'
 import type { BusDeparture } from '../server/lastBusfinity.ts'
-import { useBusCatalog } from './useBus.ts'
+import type { BusBoard } from '../shared/bus.ts'
+import { useBusCatalog, useBusResource } from './useBus.ts'
 import { useRailSnapshot, useRailFailed, useRailPending } from './store.ts'
 import { useServiceAlerts } from './useServiceAlerts.ts'
 import { useNowTick } from './useNow.ts'
@@ -88,8 +89,8 @@ const YourWayBack = memo(function YourWayBack() {
   const [attempt, setAttempt] = useState(0)
   const [form, setForm] = useState<ReturnJourneyForm>(emptyForm)
   const [buffer, setBuffer] = useState(5)
-  const [busData, setBusData] = useState<{ departures: { id: string; route: string; destination: string; scheduled: number; expected: number; basis: string; status?: string }[] } | null>(null)
-  const [busFailed, setBusFailed] = useState(false)
+
+
 
   useEffect(() => {
     let active = true
@@ -117,27 +118,14 @@ const YourWayBack = memo(function YourWayBack() {
   const selection = origin && destination && origin !== destination
   const busNeeded = journeyType === 'CONNECTING_BUS' || journeyType === 'BUS_ONLY'
   const busStopForBoard = journeyType === 'CONNECTING_BUS' || journeyType === 'BUS_ONLY' ? form.busBoardingStopId : ''
-
-  const refreshBus = useCallback(async () => {
-    if (!busStopForBoard) return
-    try {
-      const response = await fetch('/api/bus/stops/' + encodeURIComponent(busStopForBoard), { signal: AbortSignal.timeout(12_000) })
-      if (!response.ok) { setBusFailed(true); setBusData(null); return }
-      const board = await response.json()
-      setBusData(board)
-      setBusFailed(false)
-    } catch (error) { console.error(error); setBusFailed(true); setBusData(null) }
-  }, [busStopForBoard])
-
-  useEffect(() => {
-    if (busNeeded && busStopForBoard) void refreshBus()
-  }, [busNeeded, busStopForBoard, refreshBus])
+  const busPath = busNeeded && busStopForBoard ? '/api/bus/stops/' + encodeURIComponent(busStopForBoard) : null
+  const board = useBusResource<BusBoard>(busPath, 30_000)
 
   const busDepartures: BusDeparture[] = useMemo(() => {
-    if (!busData) return []
+    if (!board?.data) return []
     const serviceDate = timetable?.serviceDate ?? new Date(now).toISOString().slice(0, 10)
-    return mapBusDepartures(busData, busStopForBoard || 'unknown', serviceDate)
-  }, [busData, busStopForBoard, now, timetable])
+    return mapBusDepartures({ departures: board.data.departures }, busStopForBoard || 'unknown', serviceDate)
+  }, [board?.data, busStopForBoard, now, timetable])
 
   const inputs: ReturnJourneyInputs = useMemo(() => ({
     railTimetable: timetable ?? null, railEvidence: evidence ?? null, busDepartures,
@@ -168,8 +156,6 @@ const YourWayBack = memo(function YourWayBack() {
       ...current, journeyType: next,
       ...(next === 'CONNECTING_BUS' || next === 'BUS_ONLY' ? {} : { busRoute: '', busDirection: '', busStop: '' }),
     }))
-    setBusData(null)
-    setBusFailed(false)
   }, [])
 
   const handleOriginChange = useCallback((value: string) => setForm(current => ({ ...current, originId: value })), [])
@@ -366,7 +352,7 @@ const YourWayBack = memo(function YourWayBack() {
 
       {railPending && <p role="status">Refreshing rail feed…</p>}
       {railFailed && <p role="status">Rail feed unavailable. Showing scheduled times only.</p>}
-      {busNeeded && busFailed && <p role="status">Bus departures unavailable.</p>}
+      {busNeeded && board?.failed && <p role="status">Bus departures unavailable.</p>}
     </section>
   )
 })

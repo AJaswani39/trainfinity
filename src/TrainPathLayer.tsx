@@ -8,20 +8,35 @@ import { atlantaDate } from './format.ts'
 
 export type TrainPathRequest = { trainId: string } | { runId: number }
 
+const pathCache = new Map<string, Promise<TrainPath | null>>()
+
 async function loadPath(request: TrainPathRequest, signal?: AbortSignal, before?: number) {
   const params = new URLSearchParams('runId' in request ? { runId: String(request.runId) } : { trainId: request.trainId })
   if (before) params.set('before', String(before))
-  let path: TrainPath
-  try {
-    path = await fetchJson<TrainPath>('/api/history/path?' + params, { signal })
-  } catch (error) {
-    if ((error as Error).message.includes('HTTP 404')) return null
-    throw error
+  const url = '/api/history/path?' + params
+
+  let fetchPromise = pathCache.get(url)
+  if (!fetchPromise) {
+    fetchPromise = (async () => {
+      let path: TrainPath
+      try {
+        path = await fetchJson<TrainPath>(url, { signal: AbortSignal.timeout(45_000) })
+      } catch (error) {
+        if ((error as Error).message.includes('HTTP 404')) return null
+        throw error
+      }
+      return { ...path, points: path.points.filter(point => point
+        && Number.isFinite(point.latitude) && Math.abs(point.latitude) <= 90
+        && Number.isFinite(point.longitude) && Math.abs(point.longitude) <= 180
+        && Number.isFinite(point.at) && Math.abs(point.at) <= 8.64e15) }
+    })()
+    pathCache.set(url, fetchPromise)
+    fetchPromise.finally(() => pathCache.delete(url))
   }
-  return { ...path, points: path.points.filter(point => point
-    && Number.isFinite(point.latitude) && Math.abs(point.latitude) <= 90
-    && Number.isFinite(point.longitude) && Math.abs(point.longitude) <= 180
-    && Number.isFinite(point.at) && Math.abs(point.at) <= 8.64e15) }
+
+  const result = await fetchPromise
+  if (signal?.aborted) return result
+  return result
 }
 
 const pane = 'historical-train-path'

@@ -4,6 +4,7 @@ import type { AlertSnapshot } from '../shared/alerts.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { subscribePoll } from './pollfinity.ts'
 import { fetchJson } from './transitApi.ts'
+import { saveAlerts } from './persistence.ts'
 import { useDisruptions } from './store.ts'
 
 export function useServiceAlerts() {
@@ -23,11 +24,12 @@ export function useServiceAlerts() {
           cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
         })
       },
-      onResult: (data, error) => {
+      onResult: async (data, error) => {
         if (error) {
           setSample(previous => ({ snapshot: previous?.snapshot, failed: true, epoch: epochRef.current }))
         } else {
           setSample({ snapshot: data as AlertSnapshot, failed: false, epoch: epochRef.current })
+          void saveAlerts(data as AlertSnapshot)
         }
         setNow(Date.now())
       },

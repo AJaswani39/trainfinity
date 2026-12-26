@@ -67,7 +67,8 @@ class BusJobs {
 }
 
 export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
-  rail: () => RailSnapshot | undefined, railAlerts: () => AlertSnapshot | undefined, history?: HistoryService) {
+  rail: () => RailSnapshot | undefined, railAlerts: () => AlertSnapshot | undefined, history?: HistoryService,
+  broadcast?: (event: string, data: unknown) => void) {
   const catalog = readBusCatalog()
   const catalogPath = fileURLToPath(new URL('../src/data/martaBusCatalog.json', import.meta.url))
   const disruptionSimulationAllowed =
@@ -106,9 +107,11 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
         const savedUpdates = scheduled.status === 'fulfilled' ? scheduled.value : []
         if (savedPositions.length || savedUpdates.length) {
           history.record({ kind: 'bus-sample', at: Date.now(), vehicles: savedPositions, updates: savedUpdates })
+          broadcast?.('bus', { at: Date.now(), vehicles: savedPositions.length, updates: savedUpdates.length })
         }
         if (newPositions && savedPositions.length && positions.at !== null) {
           history.record({ kind: 'bus-positions', at: positions.at, vehicles: savedPositions })
+          broadcast?.('bus', { at: positions.at, vehicles: savedPositions.length })
         }
         if (newPositions && observed.status === 'fulfilled') lastPositionsAt = positions.at
         if (newUpdates && scheduled.status === 'fulfilled') lastUpdatesAt = predictions.at
@@ -163,13 +166,31 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
 
   app.get('/api/bus/catalog', (_request, response) => response.sendFile(catalogPath, { maxAge: 3_600_000 }))
 
+  app.post('/api/bus/cancellations', async (request, response) => {
+    try {
+      const body = request.body
+      if (!Array.isArray(body)) {
+        response.status(400).json({ message: 'Expected an array of cancellations.' })
+        return
+      }
+      const at = Date.now()
+      history?.recordClientBusCancellations(at, body)
+      response.status(202).json({ accepted: body.length })
+    } catch (error) { console.error(error)
+      response.status(503).json({ message: 'Bus cancellation ingestion unavailable.' })
+    }
+  })
+
   app.get('/api/bus', async (_request, response) => {
     const [positions, results] = await Promise.all([vehicles(), evidence()])
     if (!enriched || enriched.at !== positions.at) {
       const request = positions.data.length ? jobs.request<BusVehicle[]>({ kind: 'enrich', vehicles: positions.data })
         .catch(() => positions.data.filter(vehicle => vehicle.routeId)) : Promise.resolve([])
       enriched = { at: positions.at, request: request.then(data => {
-        if (positions.at !== null && positions.fresh) history?.record({ kind: 'bus-positions', at: positions.at, vehicles: data })
+        if (positions.at !== null && positions.fresh) {
+          history?.record({ kind: 'bus-positions', at: positions.at, vehicles: data })
+          broadcast?.('bus', { at: positions.at, vehicles: data.length })
+        }
         return data
       }) }
     }

@@ -7,6 +7,7 @@ import { formatMs, time } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { ExportButton } from './components/ExportButton.tsx'
 import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
@@ -196,6 +197,7 @@ export default memo(function ReliabilityDashboard() {
         <Clock size={20} aria-hidden="true" /> Reliabilityfinity — Historical Connection Reliability
       </h2>
       <p className="reliability-generated">Report generated <Time at={report.generatedAt} /></p>
+      <ExportButton kind="reliability" params={applied} />
       {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}</p>}
 
       {filters}

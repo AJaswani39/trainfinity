@@ -5,6 +5,7 @@ import { atlantaDate, number } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { ExportButton } from './components/ExportButton.tsx'
 import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
@@ -85,6 +86,7 @@ export default memo(function DelayDashboard() {
         <Clock size={20} aria-hidden="true" /> Delayfinity — Historical Delay Analysis
       </h2>
       <p className="delay-generated">Report generated <Time at={report.generatedAt} /></p>
+      <ExportButton kind="delay" params={applied} />
 
       {filters}
 

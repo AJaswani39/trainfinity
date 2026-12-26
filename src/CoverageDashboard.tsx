@@ -2,6 +2,7 @@ import { memo } from 'react'
 import { Database, Route, Train, Bus, Clock } from 'lucide-react'
 import type { CoverageReport, DataQualityWarning } from '../shared/history.ts'
 import { useHistoryReport } from './useHistory.ts'
+import { ExportButton } from './components/ExportButton.tsx'
 import { atlantaDate } from './format.ts'
 
 function Time({ at }: { at: number }) {
@@ -58,6 +59,7 @@ export default memo(function CoverageDashboard() {
     <section className="coverage-dashboard" aria-label="Data coverage and integrity">
       <h2><Database size={20} /> Coveragefinity — Historical Data Integrity and Coverage</h2>
       <p className="coverage-generated">Report generated <Time at={report.generatedAt} /></p>
+      <ExportButton kind="coverage" params={{}} />
 
       <div className="coverage-grid">
         <CoverageMetric icon={Clock} label="Observation period" value={

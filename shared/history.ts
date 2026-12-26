@@ -5,13 +5,13 @@ export type HistoryKind = 'Scheduled' | 'Prediction received' | 'Prediction upda
   | 'Arrival inferred' | 'Arrival confirmed' | 'Alert observed' | 'Alert modified' | 'Alert withdrawn'
   | 'Confirmed cancellation' | 'Prediction-alert conflict'
 
-export interface HistoryEvent {
+export type HistoryEvent = {
   id: number
   departureId: number | null
   runId: number | null
   kind: HistoryKind
   certainty: 'observed' | 'inferred'
-  source: 'MARTA' | 'GTFS' | 'Monitor'
+  source: 'MARTA' | 'GTFS' | 'Monitor' | 'Client'
   at: number
   targetAt: number | null
   previousAt: number | null
@@ -289,6 +289,7 @@ export interface DelayScope {
 
 export interface DelayReport {
   generatedAt: number
+  lastCollectedAt: number
   serviceRange: { from: string | null; to: string | null; days: number }
   scope: DelayScope
   summary: {
@@ -309,6 +310,7 @@ export interface DelayReport {
 
 export interface CoverageReport {
   generatedAt: number
+  lastCollectedAt: number
   schemaVersion: number
   observationPeriod: {
     first: number | null
@@ -408,6 +410,7 @@ export interface CancellationScope {
 
 export interface CancellationReport {
   generatedAt: number
+  lastCollectedAt: number
   schemaVersion: number
   scope: CancellationScope
   serviceRange: { from: string | null; to: string | null; days: number }
@@ -538,6 +541,7 @@ export interface PromotionScope {
 
 export interface PromotionReport {
   generatedAt: number
+  lastCollectedAt: number
   schemaVersion: number
   scope: PromotionScope
   serviceRange: { from: string | null; to: string | null; days: number }
@@ -644,6 +648,7 @@ export interface PredictionScope {
 
 export interface PredictionReport {
   generatedAt: number
+  lastCollectedAt: number
   schemaVersion: number
   scope: PredictionScope
   serviceRange: { from: string | null; to: string | null; days: number }
@@ -823,6 +828,7 @@ export interface ReliabilityScope {
 
 export interface ReliabilityReport {
   generatedAt: number
+  lastCollectedAt: number
   schemaVersion: number
   scope: ReliabilityScope
   serviceRange: { from: string | null; to: string | null; days: number }
@@ -1188,6 +1194,7 @@ export interface TrendQuery {
 
 export interface TrendReport {
   generatedAt: number
+  lastCollectedAt: number
   schemaVersion: number
   windowPreset: TrendWindowPreset | null
   anchor: { source: 'reference-date' | 'newest-retained-service-date' | 'explicit-range'; date: string | null }

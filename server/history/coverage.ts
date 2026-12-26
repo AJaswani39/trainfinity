@@ -101,6 +101,7 @@ export function mergeDateCount(rows: { serviceDate: string; n: number }[]): { se
 
 export interface CoverageReportInputs {
   generatedAt: number
+  lastCollectedAt: number
   schemaVersion: number
   observationPeriod: { first: number | null; last: number | null } | null
   dateCount: number
@@ -418,7 +419,7 @@ function formatPeriod(first: number | null, last: number | null): { firstDate: s
 
 export function buildCoverageReport(inputs: CoverageReportInputs): CoverageReport {
   const {
-    generatedAt, schemaVersion, observationPeriod, dateCount, totals, eventHourBuckets,
+    generatedAt, lastCollectedAt, schemaVersion, observationPeriod, dateCount, totals, eventHourBuckets,
     dateStats, predictionsByDate, cancellationsByDate, cancellationRecords, gaps,
     lineStats, routeStats, byKind, departureStates, duplicates, integrity, simulatedRecords,
     calendarStart, calendarEnd, withinCalendar, outsideCalendar, monitor, alertMonitors,
@@ -544,6 +545,7 @@ export function buildCoverageReport(inputs: CoverageReportInputs): CoverageRepor
 
   const report: CoverageReport = {
     generatedAt,
+    lastCollectedAt,
     schemaVersion,
     observationPeriod: {
       first: observationPeriod?.first ?? null,

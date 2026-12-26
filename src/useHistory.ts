@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { fetchJson } from './transitApi.ts'
+import { useSSE } from './useSSE.ts'
 
 export interface HistoryReportState<T> {
   data: T | undefined
@@ -75,6 +76,11 @@ export function useHistoryReport<T>(
     }
     return () => window.clearTimeout(timer)
   }, [fetchReport, enabled, disconnected, intervalMs])
+
+  useSSE((event) => {
+    if (!enabled || disconnected) return
+    void fetchReport()
+  })
 
   return { data, error, isLoading }
 }

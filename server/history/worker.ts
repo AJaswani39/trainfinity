@@ -25,6 +25,7 @@ export type HistoryCommand =
   | { kind: 'bus-sample'; at: number; vehicles: BusVehicle[]; updates: BusHistoryUpdate[] }
   | { kind: 'close' }
   | { kind: 'coverage' }
+  | { kind: 'client-cancellations'; at: number; cancellations: { id: string; route: string; stopId: string; scheduled: number; expected: number; status: string; alertText?: string; savedAt: number }[] }
   | { kind: 'delay'; latestServiceDay?: boolean; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; mode?: 'rail' | 'bus' | null }
   | { kind: 'cancellations'; latestServiceDay?: boolean; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; mode?: 'rail' | 'bus' | null }
   | { kind: 'promotions'; latestServiceDay?: boolean; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; destination?: string | null; mode?: 'rail' | 'bus' | null }
@@ -103,6 +104,7 @@ function runCommand(command: HistoryCommand): unknown {
       break
     }
     case 'coverage': result = loadCoverage(); break
+    case 'client-cancellations': database.recordClientBusCancellations(command.at, command.cancellations); break
     case 'delay': result = command.mode === 'bus' ? getBusReports().delay(command) : database.delayReport(command); break
     case 'cancellations': result = command.mode === 'bus' ? getBusReports().cancellations(command) : database.cancellationReport(command); break
     case 'promotions': result = command.mode === 'bus' ? getBusReports().promotions(command) : database.promotionReport(command); break

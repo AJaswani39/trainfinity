@@ -26,6 +26,7 @@ import type { MobileView } from './MobileWorkspace.tsx'
 import { isBoolean, isSmallString, isTransferBuffer, preferLightweightMotion, useCompactLayout, useDisplayPreference, useKeyboardViewport, useTheme } from './useDisplayPreferences.ts'
 import { defaultWalkFactor, estimateWalk, isWalkFactor, isWalkingSpeedKmh } from './walking.ts'
 import type { BoardingWalkEstimate } from './walking.ts'
+import { ToastContainer } from './Toast.tsx'
 import './App.css'
 import { useSimulationClock } from './simulation.ts'
 import RenderProfiler from './RenderProfiler.tsx'
@@ -431,6 +432,7 @@ export default function App() {
             </aside>
             </div>
             </ErrorBoundary>
+            <ToastContainer />
         </main>
     </>
   )

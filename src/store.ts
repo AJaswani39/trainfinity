@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux'
 import type { RailArrival, RailSnapshot, Train } from '../shared/rail.ts'
 import { connectionSnapshot } from './connectivity.ts'
 import { fetchApi, parseJson } from './transitApi.ts'
+import { saveRailSnapshot } from './persistence.ts'
 import { registerSelector } from './renderDiagnostics.ts'
 import type { WatchedJourney } from './watchfinity.ts'
 import type { RescueAlternative, RescueState } from './rescuefinity.ts'
@@ -15,6 +16,7 @@ export const refreshRail = createAsyncThunk('rail/refresh', async (_, { signal }
   const seconds = Number(response.headers.get('X-Rail-Poll-Seconds'))
   const pollSeconds = Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86_400 ? seconds : null
   const snapshot = response.ok ? await parseJson<RailSnapshot>(response) : null
+  if (snapshot) void saveRailSnapshot(snapshot)
   return { snapshot, pollSeconds, epoch }
 }, {
   condition: (_, { getState }) => !(getState() as RootState).rail.pending,

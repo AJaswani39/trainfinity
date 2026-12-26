@@ -5,6 +5,7 @@ import { atlantaDate, number } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { ExportButton } from './components/ExportButton.tsx'
 import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
@@ -196,6 +197,7 @@ export default memo(function PredictionDashboard() {
         <AlertTriangle size={20} aria-hidden="true" /> Predictionfinity — Historical Prediction Analysis
       </h2>
       <p className="prediction-generated">Report generated <Time at={report.generatedAt} /></p>
+      <ExportButton kind="predictions" params={applied} />
 
       {filters}
 

@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { stationKey } from '../shared/stationNames.ts'
 import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport } from '../shared/history.ts'
@@ -7,6 +7,7 @@ import { AlertDetails } from './AlertsPanel.tsx'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import { atlantaDateSeconds } from './format.ts'
 import { androidBuild, apiUrl, fetchJson } from './transitApi.ts'
+import { saveHistoryEvents } from './persistence.ts'
 import { isDisconnected, useConnectivity } from './connectivity.ts'
 import { subscribePoll } from './pollfinity.ts'
 
@@ -71,21 +72,27 @@ function DepartureEvents({ id }: { id: number }) {
   const [cursor, setCursor] = useState<number>()
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
+  const path = useMemo(() => '/api/history?departure=' + id + (cursor ? '&before=' + cursor : ''), [id, cursor])
 
   useEffect(() => {
-    const abort = new AbortController()
-    void historyJson<HistoryPage>('/api/history?departure=' + id + (cursor ? '&before=' + cursor : ''), abort.signal).then(page => {
-      if (abort.signal.aborted) return
-      setEvents(current => cursor ? [...current, ...page.events] : page.events)
-      setNext(page.next)
-      setLoading(false)
-    }, () => {
-      if (abort.signal.aborted) return
-      setFailed(true)
-      setLoading(false)
+    return subscribePoll(path, {
+      intervalMs: 0,
+      run: signal => historyJson<HistoryPage>(path, signal),
+      onResult: (data, error) => {
+        if (error) {
+          setFailed(true)
+          setLoading(false)
+        } else {
+          const page = data as HistoryPage
+          setEvents(current => cursor ? [...current, ...page.events] : page.events)
+          void saveHistoryEvents(page.events)
+          setNext(page.next)
+          setLoading(false)
+          setFailed(false)
+        }
+      },
     })
-    return () => abort.abort()
-  }, [id, cursor])
+  }, [path, cursor])
 
   return <>
     <ol className="history-record-events">
@@ -271,6 +278,7 @@ export default memo(function HistoryPanel({ station, onPath }: { station?: strin
     void historyJson<HistoryPage>('/api/history?' + query, abort.signal).then(page => {
       if (abort.signal.aborted) return
       setEvents(page.events)
+      void saveHistoryEvents(page.events)
       setNext(page.next)
       setLoading(false)
     }, () => {
@@ -298,6 +306,7 @@ export default memo(function HistoryPanel({ station, onPath }: { station?: strin
     void historyJson<HistoryPage>('/api/history?' + query + '&before=' + next)
       .then(page => {
         setEvents(current => [...current, ...page.events])
+        void saveHistoryEvents(page.events)
         setNext(page.next)
       }, () => setFailed(true)).finally(() => setLoading(false))
   }

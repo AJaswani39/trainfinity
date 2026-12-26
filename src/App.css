@@ -210,6 +210,10 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .bus-board-heading h3 { margin: 0; }
 .bus-departures { display: grid; gap: 6px; max-height: 335px; overflow: auto; list-style: none; padding: 0; }
 .bus-departures li { border-bottom: 1px solid #263344; padding: 3px 0; display: grid; }
+.bus-departure.alert-affected { border-left: 3px solid #ffcf86; padding-left: 6px; }
+.bus-cancellation-count { color: #ffcb80; font-weight: 700; }
+.bus-confirmed-cancellations { color: #ffb0ba; font-weight: 700; }
+.bus-alert-hint { font-size: 11px; color: #ffcf86; margin-left: 6px; }
 .bus-stop-marker { display: grid; place-items: center; }
 .bus-stop-marker span { display: block; width: 10px; height: 10px; background: rgba(185, 156, 241, .88); border: 2px solid #1a1229; border-radius: 2px; }
 .bus-marker .train-dot { border-radius: 4px; }
@@ -844,3 +848,10 @@ figcaption { color: #7a8fa8; font-size: 10.5px; }
   .trend-filters { grid-template-columns: 1fr; }
   .trend-table { min-width: 520px; }
 }
+
+.toast-container { position: fixed; top: 10px; right: 10px; z-index: 5000; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; padding: 10px 14px; border-radius: 7px; border: 1px solid; color: #ecf6ff; font-size: 12.5px; min-width: 240px; max-width: 400px; box-shadow: 0 8px 24px #0008; animation: slideIn 220ms ease-out forwards; }
+.toast-info { background: #1d3a5d; border-color: #2c527a; }
+.toast-warning { background: #4a3a12; border-color: #7a5a1c; }
+.toast-error { background: #402124; border-color: #7a3a41; }
+@keyframes slideIn { from { transform: translateX(100%); opacity: 0 } to { transform: translateX(0); opacity: 1 } }

@@ -11,6 +11,7 @@ import {
 import { atlantaDate, number } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { ExportButton } from './components/ExportButton.tsx'
 import { railLines, railStations } from './railNetwork.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import { useHistoryReport } from './useHistory.ts'
@@ -672,6 +673,7 @@ export default function TrendDashboard() {
             {state.data.anchor.date ? ` (${state.data.anchor.date})` : ''} · Current: {state.data.currentWindow.from} → {state.data.currentWindow.to}
             {' · Previous: '}{state.data.previousWindow.from} → {state.data.previousWindow.to}
           </p>
+          <ExportButton kind="trends" params={params} />
           <HistoryWarnings warnings={state.data.warnings} className="trend-warnings" />
           <Overview report={state.data} />
           <PeriodComparison report={state.data} />

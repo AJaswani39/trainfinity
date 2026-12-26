@@ -148,6 +148,11 @@ export class HistoryService {
     return this.request<CoverageReport>({ kind: 'coverage' })
   }
 
+  recordClientBusCancellations(at: number, cancellations: { id: string; route: string; stopId: string; scheduled: number; expected: number; status: string; alertText?: string; savedAt: number }[]) {
+    if (this.closed || this.unavailable) return
+    this.worker?.postMessage({ command: { kind: 'client-cancellations', at, cancellations }, enqueuedAt: Date.now() })
+  }
+
   delay(params: {
     from?: string | null
     to?: string | null

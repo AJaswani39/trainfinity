@@ -367,7 +367,7 @@ export class HistoryDatabase {
     source?: HistoryEvent['source']; certainty?: HistoryEvent['certainty']
   } = {}) {
     const source = details.source ?? 'MARTA'
-    if (source !== 'MARTA' && source !== 'GTFS' && source !== 'Monitor') throw new Error('Unsupported history event source')
+    if (source !== 'MARTA' && source !== 'GTFS' && source !== 'Monitor' && source !== 'Client') throw new Error('Unsupported history event source')
     this.run(`INSERT INTO events(departure_id,run_id,kind,certainty,source,at,target_at,previous_at,delay,
       previous_delay,station,train_id,service_date,line,direction,destination) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     details.departure ?? null, details.run ?? null, kind, details.certainty ?? 'observed', source,
@@ -607,6 +607,24 @@ export class HistoryDatabase {
     })
   }
 
+  recordClientBusCancellations(at: number, cancellations: { id: string; route: string; stopId: string; scheduled: number; expected: number; status: string; alertText?: string; savedAt: number }[]) {
+    this.batch(() => {
+      if (this.anotherMonitorOwnsLease(this.monitor(), at)) return
+      const serviceDate = (d: number) => new Date(d).toISOString().slice(0, 10)
+      for (const c of cancellations) {
+        const exists = this.one<{ n: number }>('SELECT count(*) AS n FROM events WHERE kind=? AND source=? AND station=? AND at=?',
+          'Confirmed cancellation', 'Client', c.stopId, c.scheduled)
+        if (exists?.n > 0) continue
+        this.run(`INSERT INTO events(departure_id,run_id,kind,certainty,source,at,target_at,previous_at,delay,
+          previous_delay,station,train_id,service_date,line,direction,destination,alert_data) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          null, null, 'Confirmed cancellation', 'observed', 'Client', c.scheduled,
+          c.expected, c.scheduled, null, null, c.stopId, null, serviceDate(c.scheduled), c.route, '', '', JSON.stringify({ id: c.id, status: c.status, alertText: c.alertText, savedAt: c.savedAt }))
+        this.alertEvent('Confirmed cancellation', c.scheduled, { id: 'client/' + c.id, text: c.alertText ?? 'Client-reported bus cancellation', title: 'Client-reported cancellation', url: '', stations: [], lines: [c.route], tripIds: [], calls: [], segments: [], tripImpacts: [], category: 'cancellation', severity: 'warning', publishedAt: null, listingExpiresAt: null, periods: [] }, undefined)
+      }
+      this.prune(at)
+    })
+  }
+
   private prune(at: number) {
     if (this.maintenanceRunning || at < this.nextPrune) return
     this.maintenanceRunning = true
@@ -787,6 +805,15 @@ export class HistoryDatabase {
     }
     return { ...counts, bytes, retentionDays: this.settings.retentionDays,
       gaps: this.all<HistoryGap>('SELECT start,end,reason FROM gaps ORDER BY start DESC LIMIT 100') }
+  }
+
+  private lastCollectedAt(mode: 'rail' | 'bus'): number {
+    if (mode === 'bus') {
+      const row = this.one<{ max: number | null }>('SELECT MAX(observed_at) AS max FROM bus_positions')
+      if (row?.max) return row.max
+    }
+    const row = this.one<{ max: number | null }>('SELECT MAX(at) AS max FROM events')
+    return row?.max ?? 0
   }
 
   private static readonly distributionBuckets: { bucket: string; lo: number; hi: number }[] = [
@@ -984,6 +1011,7 @@ export class HistoryDatabase {
 
     return {
       generatedAt,
+      lastCollectedAt: this.lastCollectedAt(mode),
       serviceRange,
       scope,
       summary: { ...summary, finalTripObserved, finalTripPredicted },
@@ -1024,7 +1052,103 @@ export class HistoryDatabase {
       metricSupport: [],
     })
 
-    if (mode === 'bus') return emptyBusReport()
+    if (mode === 'bus') {
+      const clientCancelConditions: string[] = ["e.kind = 'Confirmed cancellation'", "e.source = 'Client'"]
+      const clientCancelValues: SQLInputValue[] = []
+      if (line !== null) { clientCancelConditions.push('e.line = ?'); clientCancelValues.push(line) }
+      if (direction !== null) { clientCancelConditions.push('e.direction = ?'); clientCancelValues.push(direction) }
+      if (station !== null) { clientCancelConditions.push('e.station = ?'); clientCancelValues.push(station) }
+      if (from !== null) { clientCancelConditions.push('e.service_date >= ?'); clientCancelValues.push(from) }
+      if (to !== null) { clientCancelConditions.push('e.service_date <= ?'); clientCancelValues.push(to) }
+
+      const clientCancellations = this.all<{ id: number; at: number; service_date: string; station: string | null; line: string; direction: string; destination: string; alert_data: string | null }>(
+        `SELECT e.id, e.at, e.service_date, e.station, e.line, e.direction, e.destination, e.alert_data
+         FROM events e WHERE ${clientCancelConditions.join(' AND ')} ORDER BY e.at ASC, e.id ASC`,
+        ...clientCancelValues)
+
+      const records: CancellationRecord[] = clientCancellations.map(row => {
+        let alertText: string | null = null
+        let alertId: string | null = null
+        try {
+          const data = JSON.parse(row.alert_data ?? '{}')
+          alertText = data.alertText ?? null
+          alertId = data.id ?? null
+        } catch { /* ignore */ }
+        return {
+          id: row.id,
+          at: row.at,
+          alertId,
+          alertUrl: null,
+          alertTitle: 'Client-reported cancellation',
+          alertText,
+          tripId: null,
+          serviceDate: row.service_date,
+          station: row.station,
+          line: row.line,
+          direction: row.direction,
+          destination: row.destination,
+          scheduledArrival: null,
+          scheduledDeparture: null,
+          type: 'full-trip',
+          shortTurn: false,
+          finalTrip: false,
+          tripSpecific: false,
+          duplicates: 0,
+          reinstated: false,
+          reinstatedAt: null,
+          evidenceUrl: null,
+        }
+      })
+
+      const byRoute = new Map<string, CancellationGroup>()
+      for (const record of records) {
+        const g = byRoute.get(record.line) ?? { label: record.line, cancellations: 0, fullTrip: 0, partialTrip: 0, finalTrip: 0 }
+        g.cancellations++
+        g.fullTrip++
+        byRoute.set(record.line, g)
+      }
+
+      const byStation = new Map<string | null, CancellationGroup>()
+      for (const record of records) {
+        const key = record.station ?? '(unknown)'
+        const g = byStation.get(key) ?? { label: key, cancellations: 0, fullTrip: 0, partialTrip: 0, finalTrip: 0 }
+        g.cancellations++
+        g.fullTrip++
+        byStation.set(key, g)
+      }
+
+      const serviceDates = [...new Set(records.map(r => r.serviceDate))]
+      const serviceRange = {
+        from, to,
+        days: from !== null && to !== null
+          ? Math.round((new Date(to + 'T00:00:00Z').getTime() - new Date(from + 'T00:00:00Z').getTime()) / dayMs) + 1
+          : serviceDates.length,
+      }
+
+      const warnings: DataQualityWarning[] = records.length === 0
+        ? [{ code: 'no-bus-cancellation-data', severity: 'info',
+          message: 'No client-reported bus cancellations have been recorded yet.' }]
+        : []
+
+      return {
+        generatedAt, schemaVersion, scope,
+        serviceRange,
+        summary: { confirmed: records.length, fullTrip: records.length, partialTrip: 0, shortTurn: 0, finalTrip: 0,
+          consecutive: 0, sequences: 0, reinstatements: 0, rate: null, rateSupported: false, scheduledDepartures: 0 },
+        byRoute: [...byRoute.values()],
+        byStation: [...byStation.values()],
+        byDirection: [],
+        byHour: [],
+        byDayOfWeek: [],
+        finalTrips: [],
+        consecutiveSequences: [],
+        reinstatements: [],
+        records,
+        warnings,
+        metricSupport: [],
+        lastCollectedAt: this.lastCollectedAt('bus'),
+      }
+    }
 
     const cancelConditions: string[] = ["e.kind = 'Confirmed cancellation'", 'e.source <> ?']
     const cancelValues: SQLInputValue[] = ['Simulation']
@@ -1131,15 +1255,18 @@ export class HistoryDatabase {
         : scheduled.length > 0 ? [...new Set(scheduled.map(row => row.serviceDate))].length : 0,
     }
 
-    return buildCancellationReport({
-      generatedAt, schemaVersion, scope, serviceRange,
-      cancellations, scheduled,
-      positions: positions.map(row => ({ runId: row.runId, at: row.at })),
-      reinstatements,
-      simulatedRecords,
-      openFeedGaps,
-      missingServiceDays,
-    })
+    return {
+      ...buildCancellationReport({
+        generatedAt, schemaVersion, scope, serviceRange,
+        cancellations, scheduled,
+        positions: positions.map(row => ({ runId: row.runId, at: row.at })),
+        reinstatements,
+        simulatedRecords,
+        openFeedGaps,
+        missingServiceDays,
+      }),
+      lastCollectedAt: this.lastCollectedAt('rail'),
+    }
   }
 
   promotionReport(params: {
@@ -1288,15 +1415,18 @@ export class HistoryDatabase {
         : scheduled.length > 0 ? [...new Set(scheduled.map(row => row.serviceDate))].length : 0,
     }
 
-    return buildPromotionReport({
-      generatedAt, schemaVersion, scope, serviceRange,
-      cancellations, scheduled,
-      positions: positions.map(row => ({ runId: row.runId, at: row.at })),
-      reinstatements,
-      simulatedRecords,
-      openFeedGaps,
-      missingServiceDays,
-    })
+    return {
+      ...buildPromotionReport({
+        generatedAt, schemaVersion, scope, serviceRange,
+        cancellations, scheduled,
+        positions: positions.map(row => ({ runId: row.runId, at: row.at })),
+        reinstatements,
+        simulatedRecords,
+        openFeedGaps,
+        missingServiceDays,
+      }),
+      lastCollectedAt: this.lastCollectedAt('rail'),
+    }
   }
 
   storageReport(fresh = false): StorageReport {
@@ -1498,7 +1628,9 @@ export class HistoryDatabase {
     const departuresPerLine = [...departuresByLine.values()]
 
     const inputs: CoverageReportInputs = {
-      generatedAt, schemaVersion,
+      generatedAt,
+      lastCollectedAt: this.lastCollectedAt('rail'),
+      schemaVersion,
       observationPeriod: { first: period.first, last: period.last },
       dateCount,
       totals,
@@ -1689,6 +1821,7 @@ export class HistoryDatabase {
 
     return buildTrendReport({
       generatedAt,
+      lastCollectedAt: this.lastCollectedAt(mode === 'bus' ? 'bus' : 'rail'),
       schemaVersion,
       query: params,
       currentWindow,
@@ -1933,18 +2066,21 @@ export class HistoryDatabase {
         : scheduled.length > 0 ? [...new Set(scheduled.map(row => row.serviceDate))].length : 0,
     }
 
-    return buildPredictionReport({
-      generatedAt, schemaVersion, scope, serviceRange,
-      predictions,
-      verifiedObservations,
-      cancellations,
-      scheduled,
-      positions: positions.map(row => ({ runId: row.runId, at: row.at })),
-      reinstatements,
-      simulatedRecords,
-      openFeedGaps,
-      missingServiceDays,
-    })
+    return {
+      ...buildPredictionReport({
+        generatedAt, schemaVersion, scope, serviceRange,
+        predictions,
+        verifiedObservations,
+        cancellations,
+        scheduled,
+        positions: positions.map(row => ({ runId: row.runId, at: row.at })),
+        reinstatements,
+        simulatedRecords,
+        openFeedGaps,
+        missingServiceDays,
+      }),
+      lastCollectedAt: this.lastCollectedAt('rail'),
+    }
   }
 
   reliabilityReport(params: {
@@ -2141,7 +2277,10 @@ export class HistoryDatabase {
       simulatedRecords, openFeedGaps, missingServiceDays,
     }
 
-    return buildReliabilityReport(reliabilityInputs)
+    return {
+      ...buildReliabilityReport(reliabilityInputs),
+      lastCollectedAt: this.lastCollectedAt('rail'),
+    }
   }
 
   checkpointNow() {

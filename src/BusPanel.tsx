@@ -3,11 +3,12 @@ import { useBusResource } from './useBus.ts'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import { classifyDeparture, reachabilityClassNames } from './walking.ts'
 import type { BoardingWalkEstimate } from './walking.ts'
-import { memo, useMemo } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { useSimulationClock } from './simulation.ts'
 import { atlantaTime } from './format.ts'
 import { useNowTick } from './useNow.ts'
 import { useDisruptions } from './store.ts'
+import { saveBusCancellations, getBusCancellations, syncBusCancellations } from './persistence.ts'
 
 const routesCollator = new Intl.Collator('en', { numeric: true })
 
@@ -22,8 +23,38 @@ export function StopBoard({ id, catalog, close, walk }: { id: string; catalog: B
       }).toString() : ''), 30_000)
   const now = useNowTick(1_000)
   const stop = catalog.stops[id]
+
+  const alerts = board?.data?.alerts ?? []
+  const baseDepartures = board?.data?.departures.filter(row => row.expected >= now) ?? []
+  const departures = useMemo(() => baseDepartures.map(dep => {
+    const match = alerts.find(alert => {
+      if (alert.routes.length && !alert.routes.includes(dep.route)) return false
+      if (alert.stops.length && !alert.stops.includes(id)) return false
+      const start = alert.startsAt ?? 0
+      const end = alert.endsAt ?? Infinity
+      return dep.expected >= start && dep.expected <= end
+    })
+    return { ...dep, alertMatch: match ?? undefined }
+  }), [baseDepartures, alerts, id])
+
+  useEffect(() => {
+    const cancellations = departures.filter(row => row.status || row.alertMatch).map(row => ({
+      id: row.id,
+      route: row.route,
+      stopId: id,
+      scheduled: row.scheduled,
+      expected: row.expected,
+      status: (row.status ?? 'alert-affected') as 'canceled' | 'skipped' | 'alert-affected',
+      alertText: row.alertMatch?.text,
+      savedAt: Date.now(),
+    }))
+    if (cancellations.length) {
+      void saveBusCancellations(cancellations)
+      void syncBusCancellations()
+    }
+  }, [departures, id])
+
   if (!stop) return null
-  const departures = board?.data?.departures.filter(row => row.expected >= now) ?? []
   return <section aria-label="Bus departures" className="bus-board">
     <div className="bus-board-heading"><h3>{stop[0]}</h3><button type="button" onClick={close}>Close board</button></div>
     {walk && <p role="status">Est. walk ~{Math.ceil(walk.durationMs / 60_000)} min · arrive ~{atlantaTime.format(now + walk.durationMs)}
@@ -43,14 +74,22 @@ export function StopBoard({ id, catalog, close, walk }: { id: string; catalog: B
       <ul className="bus-departures">{departures.map(row => {
         const reachability = !walk || row.status ? undefined : board.failed ? 'Unverified' as const
           : classifyDeparture(walk.durationMs, walk.bufferMinutes * 60_000, now, row.expected)
-        return <li key={row.id}>
-        <strong>{row.status ? <s>{row.route} · {row.destination || 'Destination unavailable'}</s>
-          : row.route + ' · ' + (row.destination || 'Destination unavailable')}</strong>
+        const alertAffected = row.alertMatch && !row.status
+        return <li key={row.id} className={alertAffected ? 'bus-departure alert-affected' : 'bus-departure'}>
+        <strong>{row.status || alertAffected ? (
+          <>
+            {row.route} · {row.destination || 'Destination unavailable'}
+          </>
+        ) : (
+          row.route + ' · ' + (row.destination || 'Destination unavailable')
+        )}</strong>
         <span>{row.status ? (row.status === 'canceled' ? 'CANCELLED' : 'SKIPPED STOP') + (board.failed ? ' · Unverified' : '')
+          : alertAffected ? 'AFFECTED · ' + row.alertMatch?.text
           : atlantaTime.format(row.expected) + ' · ' + (row.basis === 'prediction' ? (board.failed ? 'Stale prediction' : 'Predicted')
             : row.basis === 'delay estimate' ? (board.failed ? 'Stale delay estimate' : 'Delay estimate') : 'Scheduled')
             + (board.failed && row.basis !== 'scheduled' ? '' : ' · ' + Math.ceil((row.expected - now) / 60_000) + ' min')}</span>
-        {(row.status || row.basis !== 'scheduled') && <span>Published {atlantaTime.format(row.scheduled)}</span>}
+        {(row.status || alertAffected || row.basis !== 'scheduled') && <span>Published {atlantaTime.format(row.scheduled)}</span>}
+        {row.alertMatch && <span className="bus-alert-hint">· {row.alertMatch.text}</span>}
         {reachability && <span className={reachabilityClassNames[reachability]}>{reachability}</span>}
         </li>
       })}</ul>
@@ -66,6 +105,10 @@ export default memo(function BusPanel({ catalog, snapshot, route, setRoute, geom
   stopsRouteOnly: boolean; setStopsRouteOnly: (value: boolean) => void; stopWalk?: BoardingWalkEstimate
 }) {
   useSimulationClock()
+  const [confirmedCancellations, setConfirmedCancellations] = useState<number>(0)
+  useEffect(() => {
+    void getBusCancellations().then(c => setConfirmedCancellations(c.length))
+  }, [])
   const [search, setSearch] = useDisplayPreference('bus-search', '', isSmallString)
   const now = useNowTick(30_000)
   const query = search.trim().toLowerCase()
@@ -75,6 +118,14 @@ export default memo(function BusPanel({ catalog, snapshot, route, setRoute, geom
   const mapBuses = snapshot?.vehicles.filter(vehicle => !route || vehicle.routeId === route).length
   const notices = useMemo(() => snapshot?.alerts.filter(alert => (!route || !alert.routes.length || alert.routes.includes(route))
     && (alert.endsAt ?? Infinity) > now) ?? [], [snapshot, route, now])
+  const busCancellations = useMemo(() => {
+    if (!snapshot) return 0
+    return snapshot.alerts.filter(alert => {
+      const text = (alert.text || '').toLowerCase()
+      return text.includes('cancel') || text.includes('suspend') || text.includes('reroute')
+        || text.includes('divert') || text.includes('no service')
+    }).length
+  }, [snapshot])
   const geometryStops = useMemo(() => geometry && catalog ? [...geometry.stops].sort((a, b) => (catalog.stops[a]?.[0] ?? '').localeCompare(catalog.stops[b]?.[0] ?? '')) : [], [geometry, catalog])
   return <div className="bus-panel">
     <div className="bus-panel-controls">
@@ -82,6 +133,8 @@ export default memo(function BusPanel({ catalog, snapshot, route, setRoute, geom
       {snapshot?.positions.at ? <>{snapshot.positions.fresh && !failed ? 'Vehicle feed current' : 'Vehicle feed stale'} · {mapBuses} reported
         <br />Last feed update {atlantaTime.format(snapshot.positions.at)}</>
         : failed || snapshot ? 'Vehicle positions unavailable.' : 'Loading bus positions…'}
+      {busCancellations > 0 && <span className="bus-cancellation-count"> · {busCancellations} service disruption(s)</span>}
+      {confirmedCancellations > 0 && <span className="bus-confirmed-cancellations"> · {confirmedCancellations} confirmed cancellation(s)</span>}
     </p>}
     {catalogFailed && <p>Bus routes and stops unavailable. <button type="button" onClick={retryCatalog}>Retry</button></p>}
     <div className="journey-controls">

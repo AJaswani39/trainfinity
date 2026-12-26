@@ -4,6 +4,7 @@ import { formatMs, time } from './format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
+import { ExportButton } from './components/ExportButton.tsx'
 import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
@@ -57,6 +58,7 @@ export default memo(function PromotionDashboard() {
     <section className="promotion-dashboard" aria-label="Promotionfinity Dashboard">
       <h2>Promotionfinity</h2>
       {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}</p>}
+      <ExportButton kind="promotions" params={applied} />
 
       {filters}
 
