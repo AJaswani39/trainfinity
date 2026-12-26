@@ -101,6 +101,10 @@ const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frid
 const MAX_REPLACEMENT_WINDOW_MS = 2 * 60 * 60 * 1000
 const MAX_TRANSFER_WINDOW_MS = 120 * 60 * 1000
 
+function latestBusCollectionAt(trips: BusTrip[]) {
+  return Math.max(0, ...trips.flatMap(trip => trip.updates.map(update => update.observedAt)))
+}
+
 function delayStats(values: number[]): DelayStats {
   const sorted = [...values].sort((left, right) => left - right)
   const count = sorted.length
@@ -448,6 +452,7 @@ export class BusReportArchive {
     }))
     return {
       generatedAt,
+      lastCollectedAt: latestBusCollectionAt(trips),
       serviceRange,
       scope: { mode: 'bus', line: params.line ?? null, direction: null, station: params.station ?? null, from, to },
       summary: {
@@ -586,6 +591,7 @@ export class BusReportArchive {
       'No bus cancellations or skipped stops are recorded for the selected filters.'))
     return {
       generatedAt,
+      lastCollectedAt: latestBusCollectionAt(trips),
       schemaVersion: 1,
       scope: { mode: 'bus', line: params.line ?? null, direction: null, station: params.station ?? null, from, to },
       serviceRange,
@@ -709,6 +715,7 @@ export class BusReportArchive {
       message: 'Bus promotions are inferred from canceled trips followed by a replacement trip; they are not confirmed promotion events.' })
     return {
       generatedAt,
+      lastCollectedAt: latestBusCollectionAt(trips),
       schemaVersion: 1,
       scope: { mode: 'bus', line: params.line ?? null, direction: null, station: params.station ?? null,
         destination: params.destination ?? null, from, to },
@@ -901,6 +908,7 @@ export class BusReportArchive {
     const dates = new Set(observations.map(item => item.serviceDate))
     return {
       generatedAt,
+      lastCollectedAt: latestBusCollectionAt(trips),
       schemaVersion: 1,
       scope: { mode: 'bus', line: params.line ?? null, direction: null, station: params.station ?? null,
         from, to, finalTripsOnly: Boolean(params.finalTripsOnly) },
@@ -1181,6 +1189,7 @@ export class BusReportArchive {
     }
     return {
       generatedAt,
+      lastCollectedAt: latestBusCollectionAt(trips),
       schemaVersion: 1,
       scope: {
         mode: 'bus',

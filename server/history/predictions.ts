@@ -561,6 +561,7 @@ export function buildPredictionReport(inputs: PredictionReportInputs): Predictio
 
   return {
     generatedAt,
+    lastCollectedAt: 0,
     schemaVersion,
     scope,
     serviceRange,

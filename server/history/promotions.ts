@@ -521,6 +521,7 @@ export function buildPromotionReport(inputs: PromotionReportInputs): PromotionRe
 
   return {
     generatedAt,
+    lastCollectedAt: 0,
     schemaVersion,
     scope,
     serviceRange,

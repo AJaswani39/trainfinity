@@ -60,6 +60,7 @@ function baseInputs(overrides: Partial<CoverageReportInputs> = {}): CoverageRepo
     positionsPerRun: [3, 3],
     departuresPerLine: [3],
     ...overrides,
+    lastCollectedAt: overrides.lastCollectedAt ?? base,
   }
 }
 

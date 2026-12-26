@@ -294,7 +294,7 @@ export function buildCancellationReport(inputs: CancellationReportInputs): Cance
   ]
 
   return {
-    generatedAt, schemaVersion, scope, serviceRange,
+    generatedAt, lastCollectedAt: 0, schemaVersion, scope, serviceRange,
     summary: { confirmed, fullTrip, partialTrip, shortTurn: shortTurnCount, finalTrip: finalTripCount,
       consecutive, sequences: sequences.length, reinstatements: reinstatementRecords.length, rate, rateSupported, scheduledDepartures },
     byRoute, byStation, byDirection, byHour: byHourGroups, byDayOfWeek,

@@ -25,7 +25,7 @@ import { stationKey } from '../../shared/stationNames.ts'
 import { atlantaHour } from '../../shared/atlantaTime.ts'
 import { alertSources, alertStatus } from '../../shared/alerts.ts'
 import type { AlertCall, AlertConflict, AlertSource, RailAlert } from '../../shared/alerts.ts'
-import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, StorageReport, StorageTable, TrainPath, TrainRun, CoverageReport, CoverageTotals, DelayReport, DelayScope, DelayStats, DelayGroup, DelayCoverage, DataQualityWarning, CancellationReport, CancellationScope, PromotionReport, PromotionScope, PredictionReport, PredictionScope, PredictionAccuracyStats } from '../../shared/history.ts'
+import type { HistoryEvent, HistoryGap, HistoryKind, HistoryPage, HistoryStats, StorageReport, StorageTable, TrainPath, TrainRun, CoverageReport, CoverageTotals, DelayReport, DelayScope, DelayStats, DelayGroup, DelayCoverage, DataQualityWarning, CancellationReport, CancellationRecord, CancellationGroup, CancellationScope, PromotionReport, PromotionScope, PredictionReport, PredictionScope, PredictionAccuracyStats } from '../../shared/history.ts'
 import type { RailArrival, RailData, Train } from '../../shared/rail.ts'
 import type { LifecycleFilter } from '../../shared/lifecycle.ts'
 import type { BusVehicle } from '../../shared/bus.ts'
@@ -526,7 +526,9 @@ export class HistoryDatabase {
       delay: row.delay, source: 'Monitor', certainty: 'inferred' })
   }
 
-  private alertEvent(kind: HistoryKind, at: number, alert: RailAlert, call?: AlertCall, conflict?: AlertConflict) {
+  private alertEvent(kind: HistoryKind, at: number,
+    alert: Pick<RailAlert, 'id' | 'stations' | 'lines' | 'calls'> & Partial<RailAlert>,
+    call?: AlertCall, conflict?: AlertConflict) {
     const evidence = call ? { ...alert, calls: [call] } : alert
     const key = call && JSON.stringify([kind, kind === 'Prediction-alert conflict' ? alert.id : '',
       call.tripId, call.serviceDate, call.station, call.scheduledDeparture])
@@ -614,12 +616,15 @@ export class HistoryDatabase {
       for (const c of cancellations) {
         const exists = this.one<{ n: number }>('SELECT count(*) AS n FROM events WHERE kind=? AND source=? AND station=? AND at=?',
           'Confirmed cancellation', 'Client', c.stopId, c.scheduled)
-        if (exists?.n > 0) continue
+        if (exists && exists.n > 0) continue
         this.run(`INSERT INTO events(departure_id,run_id,kind,certainty,source,at,target_at,previous_at,delay,
           previous_delay,station,train_id,service_date,line,direction,destination,alert_data) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           null, null, 'Confirmed cancellation', 'observed', 'Client', c.scheduled,
           c.expected, c.scheduled, null, null, c.stopId, null, serviceDate(c.scheduled), c.route, '', '', JSON.stringify({ id: c.id, status: c.status, alertText: c.alertText, savedAt: c.savedAt }))
-        this.alertEvent('Confirmed cancellation', c.scheduled, { id: 'client/' + c.id, text: c.alertText ?? 'Client-reported bus cancellation', title: 'Client-reported cancellation', url: '', stations: [], lines: [c.route], tripIds: [], calls: [], segments: [], tripImpacts: [], category: 'cancellation', severity: 'warning', publishedAt: null, listingExpiresAt: null, periods: [] }, undefined)
+        this.alertEvent('Confirmed cancellation', c.scheduled, { id: 'client/' + c.id, source: 'GTFS trip updates', sourceId: c.id,
+          text: c.alertText ?? 'Client-reported bus cancellation', title: 'Client-reported cancellation', url: '', stations: [],
+          lines: [c.route], tripIds: [], calls: [], segments: [], tripImpacts: [], category: 'cancellation', severity: 'warning',
+          publishedAt: null, listingExpiresAt: null, periods: [] }, undefined)
       }
       this.prune(at)
     })
@@ -1040,18 +1045,6 @@ export class HistoryDatabase {
     const { from, to } = this.reportServiceDates(params)
     const scope: CancellationScope = { mode, line, direction, station, from, to }
 
-    const emptyBusReport = (): CancellationReport => ({
-      generatedAt, schemaVersion, scope,
-      serviceRange: { from, to, days: 0 },
-      summary: { confirmed: 0, fullTrip: 0, partialTrip: 0, shortTurn: 0, finalTrip: 0, consecutive: 0, sequences: 0,
-        reinstatements: 0, rate: null, rateSupported: false, scheduledDepartures: 0 },
-      byRoute: [], byStation: [], byDirection: [], byHour: [], byDayOfWeek: [],
-      finalTrips: [], consecutiveSequences: [], reinstatements: [], records: [],
-      warnings: [{ code: 'no-bus-cancellation-data', severity: 'info',
-        message: 'No bus cancellation data is available; bus schedule and position history has not been collected.' }],
-      metricSupport: [],
-    })
-
     if (mode === 'bus') {
       const clientCancelConditions: string[] = ["e.kind = 'Confirmed cancellation'", "e.source = 'Client'"]
       const clientCancelValues: SQLInputValue[] = []
@@ -1290,7 +1283,7 @@ export class HistoryDatabase {
     const scope: PromotionScope = { mode, line, direction, station, destination, from, to }
 
     const emptyBusReport = (): PromotionReport => ({
-      generatedAt, schemaVersion, scope,
+      generatedAt, lastCollectedAt: this.lastCollectedAt('bus'), schemaVersion, scope,
       serviceRange: { from, to, days: 0 },
       summary: { totalPromotions: 0, routeLevel: 0, stationLevel: 0, destinationLevel: 0, journeyLevel: 0,
         chainedPromotions: 0, retroactiveDeathGates: 0, cascadingTransferFailures: 0, deathGateReversals: 0,
@@ -1882,7 +1875,7 @@ export class HistoryDatabase {
     }
 
     const emptyBusReport = (): PredictionReport => ({
-      generatedAt, schemaVersion, scope,
+      generatedAt, lastCollectedAt: this.lastCollectedAt('bus'), schemaVersion, scope,
       serviceRange: { from, to, days: 0 },
       summary: {
         totalPredictionsAnalyzed: 0,
@@ -2120,7 +2113,7 @@ export class HistoryDatabase {
     const scope: ReliabilityScope = { mode, line, direction, station, destination, from, to, transferStation, incomingRoute, connectingRoute, transferMode, timeOfDay, dayOfWeek, finalConnectionsOnly, evidenceQuality }
 
     const emptyBusReport = (): import('../../shared/history.ts').ReliabilityReport => ({
-      generatedAt, schemaVersion, scope,
+      generatedAt, lastCollectedAt: this.lastCollectedAt('bus'), schemaVersion, scope,
       serviceRange: { from, to, days: 0 },
       summary: {
         totalConnectionsAnalyzed: 0, scheduledFeasible: 0, predictedFeasible: 0, observedFeasible: 0, observedInfeasible: 0,

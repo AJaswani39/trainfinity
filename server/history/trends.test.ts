@@ -108,7 +108,7 @@ function makeReport(opts: { scheduled?: ScheduledInput[]; cancellations?: Cancel
     minPercentagePointChange: 1, maxIncompleteServiceDayRatio: 0.1, ...(opts.query ?? {}) }
   const days = daysOf(cw).concat(daysOf(pw))
   return buildTrendReport({
-    generatedAt: 1000, schemaVersion: 7, query,
+    generatedAt: 1000, lastCollectedAt: 1000, schemaVersion: 7, query,
     currentWindow: cw, previousWindow: pw,
     anchor: { source: 'reference-date', date: cw.to },
     scheduled: opts.scheduled ?? defaultScheduled(days),

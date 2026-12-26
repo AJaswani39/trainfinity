@@ -22,7 +22,7 @@ export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, poll
   const sseClients = new Set<SseClient>()
   let sseEventId = 0
 
-  function broadcastEvent(event: string, data: unknown, eventType = 'data') {
+  function broadcastEvent(eventType: string, data: unknown) {
     const payload = `id:${++sseEventId}\nevent:${eventType}\ndata:${JSON.stringify(data)}\n\n`
     for (const client of sseClients) {
       try { client.response.write(payload) } catch { sseClients.delete(client) }
@@ -45,7 +45,7 @@ export function createApp(loadRail: () => Promise<RailData>, ttlMs: number, poll
       clearInterval(heartbeat)
       sseClients.delete(client)
     })
-    broadcastEvent('hello', { clients: sseClients.size }, 'event')
+    broadcastEvent('event', { clients: sseClients.size })
   }
 
   app.get('/api/health', (_request, response) => response.set({ 'Cache-Control': 'no-store', 'X-Trainfinity-Health': '1' }).status(204).end())

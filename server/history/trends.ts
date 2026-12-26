@@ -1730,7 +1730,11 @@ export function buildArchivedBusTrend(
   const promotions = buildPromotionTrend(emptyCurrent.promotion, emptyPrevious.promotion, emptyCurrent.reliability,
     emptyPrevious.reliability, current.data, previous.data, 'bus', thresholds, false)
   return {
-    generatedAt, schemaVersion: 1, anchor, currentWindow, previousWindow,
+    generatedAt,
+    lastCollectedAt: Math.max(0, ...trips.flatMap(trip => [trip.canceledAt ?? 0,
+      ...trip.predictions.map(prediction => prediction.at), ...trip.skipped.map(stop => stop.at),
+      ...trip.passages.map(passage => passage.latestAt)])),
+    schemaVersion: 1, anchor, currentWindow, previousWindow,
     windowPreset: windows.windowPreset,
     scope: { mode: 'bus', line: query.line ?? null, direction: query.direction ?? null, station: query.station ?? null,
       dayOfWeek: query.dayOfWeek ?? null, timeOfDay: query.timeOfDay ?? null, metric: query.metric ?? null },

@@ -825,6 +825,7 @@ export function buildReliabilityReport(inputs: ReliabilityReportInputs): Reliabi
 
   return {
     generatedAt,
+    lastCollectedAt: 0,
     schemaVersion,
     scope,
     serviceRange,
