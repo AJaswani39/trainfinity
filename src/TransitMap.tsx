@@ -20,12 +20,12 @@ import type { TrainPathRequest } from './TrainPathLayer.tsx'
 import { preferLightweightMotion, useCompactLayout } from './useDisplayPreferences.ts'
 import type { LocationFix, Point } from './location.ts'
 import { shortDistance } from './location.ts'
+import { useTheme } from './useDisplayPreferences.ts'
 
 const atlanta: [number, number] = [33.749, -84.388]
 const zoom = 11
 const BusMap = lazy(() => import('./BusMap.tsx'))
 const TrainPathLayer = lazy(() => import('./TrainPathLayer.tsx'))
-const cartoTiles = 'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png'
 declare const __CARTO_KEY__: string
 
 function MapControls({ locate, locating }: { locate: () => void; locating: boolean }) {
@@ -168,11 +168,16 @@ function MapPerformance() {
 
 export const TransitMap = memo(function TransitMap(props: Props) {
   const [animateMap] = useState(() => !preferLightweightMotion())
+  const [, , resolvedTheme] = useTheme()
+  const cartoTiles = resolvedTheme === 'light'
+    ? 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+    : 'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png'
   return <section id="transit-map" className="map-panel" aria-label="Atlanta transit map">
     <MapContainer center={atlanta} zoom={zoom} minZoom={3} maxZoom={20} zoomControl={false} trackResize={false}
       zoomAnimation={animateMap} markerZoomAnimation={animateMap} fadeAnimation={animateMap}>
       {import.meta.env.DEV && <MapPerformance />}
       {__CARTO_KEY__ && !props.offline && !props.privateMap && <TileLayer
+        key={resolvedTheme}
         url={cartoTiles + '?key=' + encodeURIComponent(__CARTO_KEY__)}
         maxNativeZoom={19}
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, &copy; <a href="https://carto.com/attribution/">CARTO</a>'

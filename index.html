@@ -4,6 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#0b1018" />
+    <script>
+      (() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem('trainfinity.display.theme') ?? 'null')
+          const preference = saved === 'light' || saved === 'dark' ? saved : 'system'
+          const theme = preference === 'system'
+            ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+            : preference
+          document.documentElement.dataset.theme = theme
+          document.documentElement.style.colorScheme = theme
+          document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b1018' : '#eef3f8')
+        } catch {}
+      })()
+    </script>
     <meta name="apple-mobile-web-app-title" content="trainFinity" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

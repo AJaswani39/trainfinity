@@ -5,6 +5,11 @@
   color-scheme: dark;
   font-synthesis: none;
 }
+:root[data-theme="light"] {
+  color: #172033;
+  background: #eef3f8;
+  color-scheme: light;
+}
 * { box-sizing: border-box; }
 body { min-width: 280px; margin: 0; }
 button { font: inherit; cursor: pointer; }

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ErrorBoundary from './ErrorBoundary.tsx'
-import { AlertTriangle, MapPin, Radio, RefreshCw, TrainFront } from 'lucide-react'
+import { AlertTriangle, MapPin, Monitor, Moon, Radio, RefreshCw, Sun, TrainFront } from 'lucide-react'
 import { alertStatus } from '../shared/alerts.ts'
 import { AlertsPanel } from './AlertsPanel.tsx'
 import { useServiceAlerts } from './useServiceAlerts.ts'
@@ -23,7 +23,7 @@ import { recordNearbyRecalculation, useDeviceLocation } from './useDeviceLocatio
 import { findNearby, nearbyRadii, shouldRefreshNearby } from './location.ts'
 import type { BoardingStop, LocationFix, Point } from './location.ts'
 import type { MobileView } from './MobileWorkspace.tsx'
-import { isBoolean, isSmallString, isTransferBuffer, preferLightweightMotion, useCompactLayout, useDisplayPreference, useKeyboardViewport } from './useDisplayPreferences.ts'
+import { isBoolean, isSmallString, isTransferBuffer, preferLightweightMotion, useCompactLayout, useDisplayPreference, useKeyboardViewport, useTheme } from './useDisplayPreferences.ts'
 import { defaultWalkFactor, estimateWalk, isWalkFactor, isWalkingSpeedKmh } from './walking.ts'
 import type { BoardingWalkEstimate } from './walking.ts'
 import './App.css'
@@ -78,6 +78,7 @@ export default function App() {
   const backendLabel = { checking: 'Checking backend', connected: 'Backend connected', offline: 'Device offline',
     'backend-unavailable': 'Backend unreachable', 'backend-unconfigured': 'Set backend URL', paused: 'Updates paused' }[connection.status]
   const [motion] = useState(() => new TrainMotion())
+  const [theme, setTheme] = useTheme()
   const [smooth, setSmooth] = useDisplayPreference('smooth', () => !preferLightweightMotion(), isBoolean)
   const [lines, setLines] = useDisplayPreference('lines', defaultLines, isLineSelection)
   const visibleLines = useMemo(() => new Set(lines), [lines])
@@ -261,6 +262,17 @@ export default function App() {
           {simulation.enabled && <span className="simulation-mode-badge" role="status">SIMULATION MODE</span>}
           {disconnected && <span className="connection-badge" role="status">{backendLabel}</span>}
           {!androidBuild && <PwaControls placement="header" />}
+          <label className="theme-control" title="Appearance">
+            {theme === 'light' ? <Sun size={15} aria-hidden="true" />
+              : theme === 'dark' ? <Moon size={15} aria-hidden="true" />
+                : <Monitor size={15} aria-hidden="true" />}
+            <span className="visually-hidden">Theme</span>
+            <select value={theme} onChange={event => setTheme(event.target.value as 'system' | 'light' | 'dark')} aria-label="Theme">
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
           <div className="location"><MapPin size={15} /> Atlanta, GA</div>
         </div>
       </header>

@@ -13,6 +13,29 @@
 .brand-icon { display: grid; place-items: center; width: 39px; height: 39px; margin-right: 11px; border-radius: 10px; background: #183638; }
 .location { gap: 6px; color: #a6b5c8; font-size: 14px; }
 .topbar-tools { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.theme-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 5px 0 8px;
+  border: 1px solid #334252;
+  border-radius: 8px;
+  background: #172332;
+  color: #ecf6ff;
+}
+.theme-control select {
+  min-width: 68px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  outline: none;
+}
+.theme-control select option { background: #172332; color: #ecf6ff; }
 .simulation-mode-badge { padding: 5px 7px; border: 1px solid #ffd76a; border-radius: 6px; background: #4a3a12; color: #ffd76a; font-size: 11px; font-weight: 800; letter-spacing: .04em; white-space: nowrap; }
 .simulation-section > summary { font-weight: 700; cursor: pointer; }
 .simulation-section .simulation-panel { margin: 8px 0 0; }
@@ -607,6 +630,165 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
   :is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) .filter-date-range {
     grid-template-columns: 1fr;
   }
+}
+
+:root[data-theme="light"] .topbar {
+  border-bottom-color: #d3dde8;
+  background: #ffffff;
+  color: #172033;
+}
+:root[data-theme="light"] .brand-icon {
+  background: #d9f3ef;
+  color: #087f72;
+}
+:root[data-theme="light"] .location,
+:root[data-theme="light"] p,
+:root[data-theme="light"] dt,
+:root[data-theme="light"] .line-count,
+:root[data-theme="light"] .departure-times,
+:root[data-theme="light"] .history-entry time,
+:root[data-theme="light"] .history-certainty,
+:root[data-theme="light"] .panel-note {
+  color: #607086;
+}
+:root[data-theme="light"] .map-panel,
+:root[data-theme="light"] .panel,
+:root[data-theme="light"] .history-path-control,
+:root[data-theme="light"] .trend-section,
+:root[data-theme="light"] .coverage-dashboard section,
+:root[data-theme="light"] .coverage-metric,
+:root[data-theme="light"] .journey-card,
+:root[data-theme="light"] .death-gate-countdown,
+:root[data-theme="light"] .rescue-alternative {
+  border-color: #d4dde7;
+  background: #ffffff;
+  color: #172033;
+}
+:root[data-theme="light"] .leaflet-container {
+  background: #dfe7ef;
+}
+:root[data-theme="light"] .leaflet-container .leaflet-control-attribution,
+:root[data-theme="light"] .leaflet-popup-content-wrapper,
+:root[data-theme="light"] .leaflet-bar a,
+:root[data-theme="light"] .leaflet-popup-tip {
+  background: #ffffff;
+  color: #172033;
+}
+:root[data-theme="light"] .leaflet-tooltip.rail-station-label {
+  background: #ffffff;
+  border-color: #b8c5d3;
+  color: #172033;
+}
+:root[data-theme="light"] .rail-station-label.leaflet-tooltip-right::before {
+  border-right-color: #b8c5d3;
+}
+:root[data-theme="light"] .theme-control,
+:root[data-theme="light"] .refresh,
+:root[data-theme="light"] .recenter,
+:root[data-theme="light"] .board-button,
+:root[data-theme="light"] .departure-filter select,
+:root[data-theme="light"] .history-filters input,
+:root[data-theme="light"] .history-filters select,
+:root[data-theme="light"] .alert-filters select,
+:root[data-theme="light"] .journey-controls select,
+:root[data-theme="light"] .journey-controls input,
+:root[data-theme="light"] .your-way-back-field select,
+:root[data-theme="light"] .mobile-stop-picker select,
+:root[data-theme="light"] :is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) :is(input, select) {
+  border-color: #c7d2df;
+  background: #f7f9fc;
+  color: #172033;
+}
+:root[data-theme="light"] :is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) label,
+:root[data-theme="light"] .theme-control {
+  color: #607086;
+}
+:root[data-theme="light"] :is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) select option,
+:root[data-theme="light"] .theme-control select option {
+  background: #ffffff;
+  color: #172033;
+}
+:root[data-theme="light"] .theme-control {
+  border-color: #c7d2df;
+  background: #f7f9fc;
+  color: #172033;
+}
+:root[data-theme="light"] .theme-control select {
+  color: #172033;
+}
+:root[data-theme="light"] body,
+:root[data-theme="light"] #root {
+  background: #eef3f8;
+  color: #172033;
+}
+@media (max-width: 1024px) {
+  :root[data-theme="light"] .mobile-dock {
+    border-top-color: #d3dde8;
+    background: #ffffff;
+  }
+  :root[data-theme="light"] .mobile-dock button {
+    color: #607086;
+  }
+  :root[data-theme="light"] .mobile-dock button[aria-pressed="true"] {
+    border-top-color: #087f72;
+    background: #edf7f5;
+    color: #087f72;
+  }
+  :root[data-theme="light"] .transit-sheet,
+  :root[data-theme="light"] .watchfinity-panel {
+    border-color: #d3dde8;
+    background: #ffffff;
+    color: #172033;
+    box-shadow: 0 -10px 28px rgb(66 82 104 / 18%);
+  }
+  :root[data-theme="light"] .mobile-sheet-header {
+    border-bottom-color: #d3dde8;
+  }
+  :root[data-theme="light"] .mobile-sheet-grip span {
+    background: #a6b5c8;
+  }
+}
+:root[data-theme="light"] .board-button:hover,
+:root[data-theme="light"] .refresh:hover:not(:disabled),
+:root[data-theme="light"] .recenter:hover,
+:root[data-theme="light"] :is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) :is(input, select):hover {
+  border-color: #9fb0c3;
+  background: #edf3f8;
+}
+:root[data-theme="light"] .status { background: #e5ebf2; color: #40516a; }
+:root[data-theme="light"] .status.connected { background: #d9f3e8; color: #176e55; }
+:root[data-theme="light"] .status.offline,
+:root[data-theme="light"] .status.stale { background: #fff0d5; color: #805817; }
+:root[data-theme="light"] dl,
+:root[data-theme="light"] .history-entry,
+:root[data-theme="light"] .history-record-events,
+:root[data-theme="light"] .departure-row > div::after,
+:root[data-theme="light"] .journey-card,
+:root[data-theme="light"] .trend-table th,
+:root[data-theme="light"] .trend-table td,
+:root[data-theme="light"] .coverage-section th,
+:root[data-theme="light"] .coverage-section td {
+  border-color: #d9e2ec;
+}
+:root[data-theme="light"] .trend-table thead th,
+:root[data-theme="light"] .trend-table tbody td,
+:root[data-theme="light"] .coverage-section td {
+  color: #40516a;
+}
+:root[data-theme="light"] .trend-table thead th,
+:root[data-theme="light"] .coverage-section th {
+  background: #eef3f8;
+  color: #607086;
+}
+:root[data-theme="light"] .trend-table tbody th,
+:root[data-theme="light"] .coverage-metric-value,
+:root[data-theme="light"] .coverage-section td time {
+  color: #172033;
+}
+:root[data-theme="light"] .simulation-panel,
+:root[data-theme="light"] .connection-badge,
+:root[data-theme="light"] .simulation-mode-badge {
+  box-shadow: none;
 }
 
 .trend-dashboard { display: flex; flex-direction: column; gap: 8px; }
