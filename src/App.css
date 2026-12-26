@@ -515,6 +515,100 @@ dd { margin: 4px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 .severity-error { background: #402124; color: #ffb0ba; border: 1px solid #7a3a41; }
 .warning-code { color: #7a8fa8; font-size: 10px; opacity: .8; }
 
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  align-items: end;
+  margin: 10px 0;
+  color-scheme: dark;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) :is(label, .filter-custom) {
+  min-width: 0;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #a6b5c8;
+  font-size: 11.5px;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) .filter-custom label {
+  width: 100%;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 6px 32px 6px 8px;
+  border: 1px solid #33445a;
+  border-radius: 7px;
+  background: #0f1824;
+  color: #ecf6ff;
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) select {
+  appearance: auto;
+  cursor: pointer;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) select option {
+  background: #0f1824;
+  color: #ecf6ff;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) :is(input:not([type="checkbox"]), select):hover {
+  border-color: #45576b;
+  background: #131e2d;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) :is(input:not([type="checkbox"]), select):focus-visible {
+  border-color: #64e6d2;
+  box-shadow: 0 0 0 2px rgb(100 230 210 / 18%);
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) .checkbox-label {
+  flex-direction: row;
+  align-items: center;
+  min-height: 36px;
+  color: #b8cada;
+  cursor: pointer;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) .checkbox-label input {
+  accent-color: #64e6d2;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) .board-button {
+  min-height: 38px;
+  justify-content: center;
+  border-color: #33445a;
+  background: #172332;
+  color: #ecf6ff;
+  border-radius: 7px;
+  cursor: pointer;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) .board-button:hover {
+  border-color: #45576b;
+  background: #22354a;
+}
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) .filter-date-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+@media (max-width: 700px) {
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 430px) {
+:is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) {
+    grid-template-columns: 1fr;
+  }
+  :is(.delay-filters, .cancellation-filters, .prediction-filters, .promotion-filters, .reliability-filters, .trend-filters) .filter-date-range {
+    grid-template-columns: 1fr;
+  }
+}
+
 .trend-dashboard { display: flex; flex-direction: column; gap: 8px; }
 .trend-dashboard h2 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
 .trend-dashboard .panel-note { margin: 4px 0 0; }
