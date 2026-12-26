@@ -60,15 +60,16 @@ function materialize(tripId: string, trip: Trip, day: number, kind: AlertCall['k
   const start = serviceDayStart(day)
   return (select ? [select] : stops.slice(0, -1)).flatMap(stop => {
     const station = byId.get(stop[2])
-    if (!station || stop[4] === null || !stop[5] || stop === stops.at(-1)) return []
+    if (!station || (stop[4] === null && stop[3] === null)
+      || (kind !== 'skipped stop' && (!stop[5] || stop === stops.at(-1)))) return []
     const alternatives = tripsByPattern.get(JSON.stringify([line, direction, destinationId])) ?? []
     if (alternatives.some(([otherId, other]) => otherId !== tripId && isActive(other[2], day)
-      && other[5].slice(0, -1).some(otherStop => otherStop[5] && otherStop[2] === stop[2]
+      && other[5].some(otherStop => (kind === 'skipped stop' || otherStop[5]) && otherStop[2] === stop[2]
         && otherStop[3] === stop[3] && otherStop[4] === stop[4]))) return []
     return [{ tripId, serviceDate: new Date(day).toISOString().slice(0, 10),
       station: stationKey(station.name), line, direction, destination,
       scheduledArrival: stop[3] === null ? null : start + stop[3] * 1000,
-      scheduledDeparture: start + stop[4] * 1000, kind }]
+      scheduledDeparture: start + (stop[4] ?? stop[3]!) * 1000, kind }]
   })
 }
 

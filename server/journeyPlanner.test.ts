@@ -144,6 +144,15 @@ test('honors GTFS calendar exceptions, after-midnight trips and coverage boundar
   assert.equal(timetable.trips[0].calls[0].departure, at(11))
   assert.equal(timetable.trips[0].calls[1].arrival, at(20))
   assert.equal(materializeJourneys(index, schedule, names, operatingDay(at(250))).covered, false)
+  const crossingIndex: RailTripIndex = { routes: {}, stops: {}, trips: {
+    overnight: ['RED', 'N', 'holiday', 'D', '', [[0, 'A1', 'A', 3600, 3600, true, true],
+      [1, 'D1', 'D', 4200, 4200, false, true]]],
+  } }
+  const nextDayOnly: RailSchedule = { calendar: {}, stations: {}, exceptions: { '20261213/holiday': true } }
+  const priorDay = materializeJourneys(crossingIndex, nextDayOnly, names, day)
+  assert.equal(priorDay.trips.length, 1)
+  assert.equal(priorDay.trips[0].serviceDate, '2026-12-13')
+  assert.equal(priorDay.covered, false)
 })
 
 test('routes across the official MARTA timetable in both directions with a complete transfer', () => {

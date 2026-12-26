@@ -62,10 +62,10 @@ export function materializeJourneys(index: RailTripIndex, schedule: RailSchedule
   const code = shortCode(day)
   const start = atlantaInstant(day, 3 * 3600)!
   const cutoff = atlantaInstant(day + dayMs, 3 * 3600)!
-  const covered = Object.values(schedule.calendar).some(([from, until]) => from <= code && code <= until)
+  const covered = Object.entries(schedule.calendar).some(([service, [from, until]]) => from <= code && code <= until
+    && (schedule.calendar[service][2].length > 0 || Object.hasOwn(schedule.exceptions, code + '/' + service)))
     || Object.entries(schedule.exceptions).some(([key, active]) => active && key.startsWith(code + '/'))
   const timetable: JourneyTimetable = { trips: [], start, cutoff, covered, serviceDate: dateCode(day) }
-  if (!covered) return timetable
 
   const trips = Object.entries(index.trips)
   const first = trips.reduce((earliest, [, trip]) => Math.min(earliest, ...trip[5].map(stop => stop[4] ?? Infinity)), Infinity)
@@ -134,7 +134,7 @@ export function journeyEvidence(timetable: JourneyTimetable, stations: ReadonlyM
       const trip = trips.get(item.serviceDate + '/' + item.tripId)
       if (!trip || trip.line !== item.line || trip.direction !== item.direction || alertStatus(alert, item.scheduledDeparture) !== 'active') continue
       const matches = trip.calls.filter(call => stationKey(stations.get(call.station) ?? '') === item.station
-        && call.departure === item.scheduledDeparture)
+        && (call.departure ?? call.arrival) === item.scheduledDeparture)
       if (matches.length === 1) {
         const target = item.kind === 'cancellation' ? evidence.departureBlocked : evidence.blocked
         target.set(matches[0].id, alert)
