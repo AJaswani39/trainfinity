@@ -16,7 +16,7 @@ import { useNowTick } from './useNow.ts'
 import { atlantaTime, atlantaDateSeconds } from './format.ts'
 
 const predictionFreshnessMs = 120_000
-const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
+const HistoryPanel = lazy(() => import('./history/HistoryPanel.tsx'))
 
 function countdown(ms: number) {
   const seconds = Math.max(0, Math.ceil(ms / 1000))

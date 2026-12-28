@@ -610,27 +610,6 @@ export class HistoryDatabase {
     })
   }
 
-  recordClientBusCancellations(at: number, cancellations: { id: string; route: string; stopId: string; scheduled: number; expected: number; status: string; alertText?: string; savedAt: number }[]) {
-    this.batch(() => {
-      if (this.anotherMonitorOwnsLease(this.monitor(), at)) return
-      const serviceDate = (d: number) => new Date(d).toISOString().slice(0, 10)
-      for (const c of cancellations) {
-        const exists = this.one<{ n: number }>('SELECT count(*) AS n FROM events WHERE kind=? AND source=? AND station=? AND at=?',
-          'Confirmed cancellation', 'Client', c.stopId, c.scheduled)
-        if (exists && exists.n > 0) continue
-        this.run(`INSERT INTO events(departure_id,run_id,kind,certainty,source,at,target_at,previous_at,delay,
-          previous_delay,station,train_id,service_date,line,direction,destination,alert_data) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          null, null, 'Confirmed cancellation', 'observed', 'Client', c.scheduled,
-          c.expected, c.scheduled, null, null, c.stopId, null, serviceDate(c.scheduled), c.route, '', '', JSON.stringify({ id: c.id, status: c.status, alertText: c.alertText, savedAt: c.savedAt }))
-        this.alertEvent('Confirmed cancellation', c.scheduled, { id: 'client/' + c.id, source: 'GTFS trip updates', sourceId: c.id,
-          text: c.alertText ?? 'Client-reported bus cancellation', title: 'Client-reported cancellation', url: '', stations: [],
-          lines: [c.route], tripIds: [], calls: [], segments: [], tripImpacts: [], category: 'cancellation', severity: 'warning',
-          publishedAt: null, listingExpiresAt: null, periods: [] }, undefined)
-      }
-      this.prune(at)
-    })
-  }
-
   private prune(at: number) {
     if (this.maintenanceRunning || at < this.nextPrune) return
     this.maintenanceRunning = true

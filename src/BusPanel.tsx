@@ -3,12 +3,11 @@ import { useBusResource } from './useBus.ts'
 import { isSmallString, useDisplayPreference } from './useDisplayPreferences.ts'
 import { classifyDeparture, reachabilityClassNames } from './walking.ts'
 import type { BoardingWalkEstimate } from './walking.ts'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useMemo } from 'react'
 import { useSimulationClock } from './simulation.ts'
 import { atlantaTime } from './format.ts'
 import { useNowTick } from './useNow.ts'
 import { useDisruptions } from './store.ts'
-import { saveBusCancellations, getBusCancellations, syncBusCancellations } from './persistence.ts'
 
 const routesCollator = new Intl.Collator('en', { numeric: true })
 
@@ -24,35 +23,20 @@ export function StopBoard({ id, catalog, close, walk }: { id: string; catalog: B
   const now = useNowTick(1_000)
   const stop = catalog.stops[id]
 
-  const alerts = board?.data?.alerts ?? []
-  const baseDepartures = board?.data?.departures.filter(row => row.expected >= now) ?? []
-  const departures = useMemo(() => baseDepartures.map(dep => {
-    const match = alerts.find(alert => {
-      if (alert.routes.length && !alert.routes.includes(dep.route)) return false
-      if (alert.stops.length && !alert.stops.includes(id)) return false
-      const start = alert.startsAt ?? 0
-      const end = alert.endsAt ?? Infinity
-      return dep.expected >= start && dep.expected <= end
+  const data = board?.data
+  const departures = useMemo(() => {
+    const alerts = data?.alerts ?? []
+    return (data?.departures ?? []).filter(row => row.expected >= now).map(dep => {
+      const match = alerts.find(alert => {
+        if (alert.routes.length && !alert.routes.includes(dep.route)) return false
+        if (alert.stops.length && !alert.stops.includes(id)) return false
+        const start = alert.startsAt ?? 0
+        const end = alert.endsAt ?? Infinity
+        return dep.expected >= start && dep.expected <= end
+      })
+      return { ...dep, alertMatch: match ?? undefined }
     })
-    return { ...dep, alertMatch: match ?? undefined }
-  }), [baseDepartures, alerts, id])
-
-  useEffect(() => {
-    const cancellations = departures.filter(row => row.status || row.alertMatch).map(row => ({
-      id: row.id,
-      route: row.route,
-      stopId: id,
-      scheduled: row.scheduled,
-      expected: row.expected,
-      status: (row.status ?? 'alert-affected') as 'canceled' | 'skipped' | 'alert-affected',
-      alertText: row.alertMatch?.text,
-      savedAt: Date.now(),
-    }))
-    if (cancellations.length) {
-      void saveBusCancellations(cancellations)
-      void syncBusCancellations()
-    }
-  }, [departures, id])
+  }, [data, now, id])
 
   if (!stop) return null
   return <section aria-label="Bus departures" className="bus-board">
@@ -105,10 +89,6 @@ export default memo(function BusPanel({ catalog, snapshot, route, setRoute, geom
   stopsRouteOnly: boolean; setStopsRouteOnly: (value: boolean) => void; stopWalk?: BoardingWalkEstimate
 }) {
   useSimulationClock()
-  const [confirmedCancellations, setConfirmedCancellations] = useState<number>(0)
-  useEffect(() => {
-    void getBusCancellations().then(c => setConfirmedCancellations(c.length))
-  }, [])
   const [search, setSearch] = useDisplayPreference('bus-search', '', isSmallString)
   const now = useNowTick(30_000)
   const query = search.trim().toLowerCase()
@@ -134,7 +114,6 @@ export default memo(function BusPanel({ catalog, snapshot, route, setRoute, geom
         <br />Last feed update {atlantaTime.format(snapshot.positions.at)}</>
         : failed || snapshot ? 'Vehicle positions unavailable.' : 'Loading bus positions…'}
       {busCancellations > 0 && <span className="bus-cancellation-count"> · {busCancellations} service disruption(s)</span>}
-      {confirmedCancellations > 0 && <span className="bus-confirmed-cancellations"> · {confirmedCancellations} confirmed cancellation(s)</span>}
     </p>}
     {catalogFailed && <p>Bus routes and stops unavailable. <button type="button" onClick={retryCatalog}>Retry</button></p>}
     <div className="journey-controls">

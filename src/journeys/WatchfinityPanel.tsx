@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { assessDeathGate, assessWatchState, formatCountdown, latestViableJourneyStart,
   minimumTransferMargin, nextRequiredAction, nextWatchedDeparture } from './watchfinity.ts'
-import { stopWatching, useAppDispatch, useDisruptions, useWatchedJourney } from './store.ts'
-import { useSimulationClock } from './simulation.ts'
-import { useNowTick } from './useNow.ts'
-import { isDisconnected, useConnectivityStatus } from './connectivity.ts'
-import { useRescue, watchJourney as watchJourneyAction } from './store.ts'
-import { time } from './format.ts'
+import { stopWatching, useAppDispatch, useDisruptions, useWatchedJourney } from '../store.ts'
+import { useSimulationClock } from '../simulation.ts'
+import { useNowTick } from '../useNow.ts'
+import { isDisconnected, useConnectivityStatus } from '../connectivity.ts'
+import { useRescue, watchJourney as watchJourneyAction } from '../store.ts'
+import { time } from '../format.ts'
 
 function minutes(milliseconds: number) {
   return Math.max(0, Math.ceil(milliseconds / 60_000))

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { isDisconnected, useConnectivity } from './connectivity.ts'
-import { fetchJson } from './transitApi.ts'
-import { subscribePoll } from './pollfinity.ts'
+import { isDisconnected, useConnectivity } from '../connectivity.ts'
+import { fetchJson } from '../transitApi.ts'
+import { subscribePoll } from '../pollfinity.ts'
 
 export interface HistoryReportState<T> {
   data: T | undefined

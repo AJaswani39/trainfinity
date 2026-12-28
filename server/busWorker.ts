@@ -8,8 +8,8 @@ import type { RailSnapshot } from '../shared/rail.ts'
 import type { RailAlert } from '../shared/alerts.ts'
 import type { DisruptionState } from '../src/disruptionSimulator.ts'
 import type { RailTripIndex } from '../shared/railTrips.ts'
-import { journeyEvidence, materializeJourneys, operatingDay } from '../src/journeyTimetable.ts'
-import type { JourneyEvidence, JourneyTimetable } from '../src/journeyTimetable.ts'
+import { journeyEvidence, materializeJourneys, operatingDay } from '../src/journeys/journeyTimetable.ts'
+import type { JourneyEvidence, JourneyTimetable } from '../src/journeys/journeyTimetable.ts'
 import { railStations } from '../src/railNetwork.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import { schedule } from './alerts/trips.ts'
@@ -29,7 +29,7 @@ export type BusCommand =
   | { kind: 'history-updates'; updates: BusTripUpdate[] }
   | { kind: 'geometry'; route: string }
   | { kind: 'board'; stop: string; evidence: DepartureEvidence }
-  | { kind: 'journeys'; origin: string; destination: string; buffer: number; evidence: DepartureEvidence;
+  | { kind: 'journeys'; origin: string; destination: string; buffer: number; busOnly?: boolean; evidence: DepartureEvidence;
     origins?: { origin: string; walkMs: number }[];
     disruptions?: DisruptionState;
     rail?: RailSnapshot; railAlerts?: AlertSnapshot; busAlertsFresh: boolean }
@@ -69,7 +69,7 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
   const start = atlantaInstant(day, 3 * 3600)!
   const cutoff = atlantaInstant(day + dayMs, 3 * 3600)!
   if (!railDay || railDay.day !== day) railDay = { day, value: materializeJourneys(railIndex, schedule, railNames, day) }
-  const covered = timetable.covered(day) && railDay.value.covered
+  const covered = timetable.covered(day) && (command.busOnly || railDay.value.covered)
   const railTimetable = railDay.value
   const evidence = (() => {
     const base = journeyEvidence(railTimetable, railNames, now, rail, railAlerts)
@@ -127,7 +127,7 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
     return adjusted
   })()
   const result = { covered, serviceDate, cutoff, calculatedAt: now,
-    predictionsFresh: predictions.fresh, alertsFresh: command.busAlertsFresh && evidence.alertsFresh,
+    predictionsFresh: predictions.fresh, alertsFresh: command.busAlertsFresh && (command.busOnly || evidence.alertsFresh),
     railPredictionsFresh: evidence.railFresh,
     journeys: [], laterBoardings: [], failures: [], alerts: [],
     originalScheduledDepart: 0, revisedFinalDepart: 0, promotionReason: 'No confirmed schedule change',
@@ -136,7 +136,7 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
 
   const from = Math.max(start, Math.floor((now - 90 * 60_000) / 900_000) * 900_000)
   function* trips(busUpdates: BusTripUpdate[], useRail?: JourneyEvidence) {
-    yield* railTrips(railTimetable, useRail)
+    if (!command.busOnly) yield* railTrips(railTimetable, useRail)
     yield* timetable.trips(day, from, cutoff, busUpdates)
   }
   const activeScheduledTrips = [...trips([])].length
@@ -150,7 +150,7 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
   let cancellationCount = 0
   for (const candidate of candidates) {
     if (!locations.has(candidate.origin) || candidate.origin === destination) continue
-    const key = JSON.stringify([from, cutoff, candidate.origin, destination, buffer])
+    const key = JSON.stringify([from, cutoff, candidate.origin, destination, buffer, !!command.busOnly])
     if (hasUpdates && lastReference?.key !== key) {
       lastReference = { key, journeys: scheduledReference(trips([]), candidate.origin, destination, buffer, from, cutoff, walks) }
     }
@@ -158,7 +158,7 @@ function route(command: Extract<BusCommand, { kind: 'journeys' }>): MultimodalRe
       candidate.origin, destination, buffer, now, start, cutoff, walks,
       lastReference?.key === key ? lastReference.journeys : undefined)
     const scheduledReferencePlan = scheduledReference(trips([]), candidate.origin, destination, buffer, from, cutoff, walks)
-    const scheduledFinal = [...scheduledReferencePlan.values()].at(-1)?.depart ?? 0
+    const scheduledFinal = Math.max(0, ...[...scheduledReferencePlan.values()].map(journey => journey.depart))
     originalScheduledDepart = Math.max(originalScheduledDepart, scheduledFinal)
     for (const journey of plan.journeys) {
       if (journey.depart - candidate.walkMs < now) continue

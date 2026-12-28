@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { advanceSimulation, disableSimulation, formatAtlantaDateTime, parseAtlantaDateTime,
   setSimulationNow, useSimulationClock } from '../src/simulation.ts'
 import { atlantaDay, serviceDayStart } from '../shared/atlantaTime.ts'
-import { operatingDay } from '../src/journeyTimetable.ts'
+import { operatingDay } from '../src/journeys/journeyTimetable.ts'
 import { cancelConsecutive, cancelTripState, reinstateTrip } from '../src/disruptionSimulator.ts'
 
 test('parses Atlanta date-time strings and formats midnight accurately', () => {

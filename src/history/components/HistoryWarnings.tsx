@@ -1,4 +1,4 @@
-import type { DataQualityWarning } from '../../shared/history.ts'
+import type { DataQualityWarning } from '../../../shared/history.ts'
 import { SeverityBadge } from './SeverityBadge.tsx'
 
 export function HistoryWarnings({ warnings, className }: { warnings: DataQualityWarning[]; className?: string }) {

@@ -1,10 +1,10 @@
 import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
 import { memo } from 'react'
 import { Database, Route, Train, Bus, Clock } from 'lucide-react'
-import type { CoverageReport, DataQualityWarning } from '../shared/history.ts'
+import type { CoverageReport, DataQualityWarning } from '../../shared/history.ts'
 import { useHistoryReport } from './useHistory.ts'
 import { ExportButton } from './components/ExportButton.tsx'
-import { atlantaDate } from './format.ts'
+import { atlantaDate } from '../format.ts'
 
 function Time({ at }: { at: number }) {
   return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>

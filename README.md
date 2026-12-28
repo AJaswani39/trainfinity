@@ -87,6 +87,16 @@ The planner groups the service night from 03:00 to 03:00 Atlanta time and keeps 
 
 The planner uses existing fresh rail and alert snapshots. Uniquely matched arrival predictions adjust feasibility. A matched arrival plus scheduled dwell estimates departure at that stop. A carried delay can make an onward connection less feasible without creating extra boarding time at stops lacking their own prediction. Fresh, dated trip cancellations and precise skipped stops can remove affected legs. Broader notices and incomplete feeds leave the route unverified. Journey planning and countdowns run locally without additional feed requests or history writes.
 
+### YOUR WAY BACK
+
+The Plan panel evaluates parked-car, pickup, walking, connecting-bus and bus-only returns. Rail transfers apply the selected minimum buffer during route selection. Cancellation of an alternative does not invalidate a surviving complete itinerary. The timeline shows the latest complete itinerary; supported earlier departures are listed separately. Missing or stale required feed evidence leaves operational status unknown even when a scheduled itinerary exists.
+
+For bus-only returns, search for an origin and final destination bus stop. For rail-to-bus returns, select an origin station and search for the final bus stop; the existing multimodal planner chooses the routes and transfer stops. The optional route selector only narrows stop search. Searches cover the operating day rather than the two-hour stop-board window, and bus-only searches exclude rail legs.
+
+Only backend-observed official feed evidence enters cancellation history. Legacy client cancellation uploads return HTTP 410; opening a departure board no longer writes or uploads advisory rows as cancellations. Existing history and browser stores are left intact.
+
+Run `npm run test:return` for return evaluation, form/API contracts, final-bus timing, the real bus worker and retired ingestion endpoint regressions.
+
 ### Busfinity
 
 Turn on **Show live buses** to see reported vehicle positions. **Show bus stops** is controlled separately and can be limited to the selected route with **Stops on selected route only**. Search by route number or name, select a route to display its official GTFS shapes, and select a stop from the map or route list to open its departure board. The map clusters vehicles at low zoom and loads bus stop markers only in the visible area from zoom 14 (15 on mobile), with wider, smaller, translucent clusters at lower zoom and individual stops from zoom 17; stop clusters render below rail stations and live vehicles. Motionfinity interpolates between reported bus positions and stores only original reports. Turning tracking off stops map polling. The multimodal planner can still use bus trip updates.
@@ -180,3 +190,10 @@ In **LastTrainfinity**, choose **Use my location as origin**, pick a nearby boar
 Location is kept in memory and expires after two minutes without a fresh fix. The app never sends coordinates to the backend or stores location history. Multimodal requests send the boarding stop and destination you select. Once a position is displayed, external map tiles are paused for that session so recentering cannot reveal your location through tile requests. Rail geometry and cached static rail schedules remain available. Bus departures and multimodal routing require the backend.
 
 To test on Android, install the updated APK, clear the app's location permission in Android Settings, and verify the app opens without a prompt. Request a location from the map, try both Deny and Allow, check the accuracy circle, and switch to another app with Follow enabled. After returning, compare nearby stops and try a LastTrainfinity journey at a departure close enough for the walking estimate to affect feasibility.
+
+## Source organization
+
+- `src/journeys/`: return planning, itinerary evaluation, watch/rescue logic, and their tests.
+- `src/history/`: intelligence/history dashboards, report state, and shared report UI components.
+- `src/railSchedule.ts`: shared, retryable rail schedule and journey-index loading for frontend panels.
+- `server/`: feed ingestion, routing workers, and history persistence; worker boundaries remain unchanged.

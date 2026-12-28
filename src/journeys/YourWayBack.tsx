@@ -1,44 +1,27 @@
 // YOUR WAY BACK — unified passenger-facing return-journey intelligence interface.
 // Orchestrates existing Trainfinity intelligence services without replacing them.
 
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import scheduleUrl from './data/martaSchedule.json?url'
-import tripsUrl from './data/martaAlertIndex.json?url'
-import type { RailSchedule } from './departures.ts'
-import type { RailTripIndex } from '../shared/railTrips.ts'
+import { memo, useCallback, useEffect, useMemo, useState, useId } from 'react'
 import { materializeJourneys, journeyEvidence, minuteMs, operatingDay } from './journeyTimetable.ts'
-import { time } from './format.ts'
-import { railStations } from './railNetwork.ts'
-import { evaluateReturnJourney, RETURN_JOURNEY_TYPES, type ReturnJourneyRequest, type ReturnJourneyType,
+import { time } from '../format.ts'
+import { loadJourneyData } from '../railSchedule.ts'
+import { railStations } from '../railNetwork.ts'
+import { evaluateReturnJourney, RETURN_JOURNEY_TYPES, type ReturnJourneyType,
   type ReturnJourneyEvaluation, validateReturnJourneyRequest } from './returnJourney.ts'
 import type { ReturnJourneyInputs } from './returnJourney.ts'
-import type { BusDeparture } from '../server/lastBusfinity.ts'
-import type { BusBoard } from '../shared/bus.ts'
-import { useBusCatalog, useBusResource } from './useBus.ts'
-import { useRailSnapshot, useRailFailed, useRailPending } from './store.ts'
-import { useServiceAlerts } from './useServiceAlerts.ts'
-import { useNowTick } from './useNow.ts'
-import { getSimulationNow } from './simulation.ts'
+import type { MultimodalResult } from '../../shared/bus.ts'
+import { buildReturnJourneyRequest, returnJourneyPath } from './returnJourneyForm.ts'
+import type { ReturnJourneyForm } from './returnJourneyForm.ts'
+import { isDisconnected, useConnectivity } from '../connectivity.ts'
+import { useBusCatalog, useBusResource } from '../useBus.ts'
+import { useRailSnapshot, useRailFailed, useRailPending, useRailEpoch, useDisruptions } from '../store.ts'
+import { useServiceAlerts } from '../useServiceAlerts.ts'
+import { useNowTick } from '../useNow.ts'
+import { useSimulationClock } from '../simulation.ts'
 
 const stations = new Map(railStations.map(station => [station.id, station.name]))
-const stationName = (id: string) => stations.get(id) ?? id
 const stationOptions = [...railStations].sort((a, b) => a.name.localeCompare(b.name))
-type StaticData = [RailSchedule, RailTripIndex]
-let dataRequest: Promise<StaticData> | undefined
-
-async function read<T>(url: string): Promise<T> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(12_000) })
-  if (!response.ok) throw new Error('Timetable unavailable')
-  return (await response.json()) as T
-}
-
-function loadData() {
-  dataRequest ??= Promise.all([read<RailSchedule>(scheduleUrl), read<RailTripIndex>(tripsUrl)]).catch(error => {
-    dataRequest = undefined
-    throw error
-  })
-  return dataRequest
-}
+type StaticData = Awaited<ReturnType<typeof loadJourneyData>>
 
 const minutes = (ms: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(ms / minuteMs)
 
@@ -54,33 +37,43 @@ const typeLabels: Record<ReturnJourneyType, string> = {
   BUS_ONLY: 'I am traveling by bus',
 }
 
-interface ReturnJourneyForm {
-  originId: string
-  destinationId: string
-  journeyType: ReturnJourneyType
-  busRoute: string
-  busDirection: string
-  busBoardingStopId: string
-  busDestinationStopId: string
-  walkingMinutes: string
-}
-
 function emptyForm(): ReturnJourneyForm {
-  return { originId: '', destinationId: '', journeyType: 'PARKED_CAR', busRoute: '', busDirection: '', busBoardingStopId: '', busDestinationStopId: '', walkingMinutes: '' }
+  return { originId: '', destinationId: '', journeyType: 'PARKED_CAR', busRoute: '', walkingMinutes: '' }
 }
 
-function mapBusDepartures(board: { departures: { id: string; route: string; destination: string; scheduled: number; expected: number; basis: string; status?: string }[] }, stopId: string, serviceDate: string): BusDeparture[] {
-  return board.departures.map(departure => ({
-    tripId: departure.id, routeId: departure.route, stopId, direction: '', destination: departure.destination,
-    serviceDate, scheduledTime: departure.scheduled, predictedTime: departure.expected ?? null,
-    cancelled: departure.status === 'canceled', realTimeKnown: departure.basis !== 'scheduled',
-  }))
+function BusStopPicker({ label, value, onChange, options }: {
+  label: string; value: string; onChange: (id: string) => void; options: { id: string; name: string }[]
+}) {
+  const id = useId()
+  const [query, setQuery] = useState('')
+  const term = query.trim().toLowerCase()
+  const matches = term.length < 2 ? [] : options.filter(option =>
+    (option.name + ' ' + option.id).toLowerCase().includes(term)).slice(0, 30)
+  return <div className="your-way-back-field">
+    <label htmlFor={id}>{label}</label>
+    <input id={id} type="search" value={query} placeholder="Search stop name or ID"
+      onChange={event => setQuery(event.target.value)} />
+    {term.length >= 2 && <select aria-label={label + ' search results'} value={value}
+      onChange={event => onChange(event.target.value)}>
+      <option value="">Choose a matching stop</option>
+      {value && !matches.some(option => option.id === value) &&
+        <option value={value}>{options.find(option => option.id === value)?.name ?? value}</option>}
+      {matches.map(option => <option key={option.id} value={option.id}>{option.name} · {option.id}</option>)}
+    </select>}
+    {value && <p>Selected: {options.find(option => option.id === value)?.name ?? value}</p>}
+    {term.length >= 2 && !matches.length && <p role="status">No matching stops.</p>}
+    {matches.length === 30 && <p>Showing the first 30 matches. Refine your search.</p>}
+  </div>
 }
 
 const YourWayBack = memo(function YourWayBack() {
   const snapshot = useRailSnapshot()
   const railFailed = useRailFailed()
   const railPending = useRailPending()
+  const railEpoch = useRailEpoch()
+  const connection = useConnectivity()
+  const simulation = useSimulationClock()
+  const disruptions = useDisruptions()
   const { snapshot: alerts } = useServiceAlerts()
   const catalog = useBusCatalog(true)
   const now = useNowTick(60_000)
@@ -94,13 +87,14 @@ const YourWayBack = memo(function YourWayBack() {
 
   useEffect(() => {
     let active = true
-    void loadData().then(value => { if (active) setData(value) }, () => { if (active) setLoadFailed(true) })
+    void loadJourneyData().then(value => { if (active) setData(value) }, () => { if (active) setLoadFailed(true) })
     return () => { active = false }
   }, [attempt])
 
   const day = operatingDay(now)
   const clockMinute = Math.floor(now / minuteMs) * minuteMs
-  const railStatus = snapshot?.status
+  const railStatus = railFailed || isDisconnected(connection.status) || connection.epoch !== railEpoch
+    || disruptions.backendOffline ? 'stale' as const : snapshot?.status
   const railRefreshedAt = snapshot?.lastSuccessfulRefresh
   const railArrivals = snapshot?.arrivals
   const railEvidenceInput = useMemo(() => railStatus && railRefreshedAt && railArrivals
@@ -115,55 +109,35 @@ const YourWayBack = memo(function YourWayBack() {
   const origin = form.originId
   const destination = form.destinationId
   const journeyType = form.journeyType
-  const selection = origin && destination && origin !== destination
+  const selection = origin && destination && (journeyType === 'CONNECTING_BUS' || origin !== destination)
   const busNeeded = journeyType === 'CONNECTING_BUS' || journeyType === 'BUS_ONLY'
-  const busStopForBoard = journeyType === 'CONNECTING_BUS' || journeyType === 'BUS_ONLY' ? form.busBoardingStopId : ''
-  const busPath = busNeeded && busStopForBoard ? '/api/bus/stops/' + encodeURIComponent(busStopForBoard) : null
-  const board = useBusResource<BusBoard>(busPath, 30_000)
-
-  const busDepartures: BusDeparture[] = useMemo(() => {
-    if (!board?.data) return []
-    const serviceDate = timetable?.serviceDate ?? new Date(now).toISOString().slice(0, 10)
-    return mapBusDepartures({ departures: board.data.departures }, busStopForBoard || 'unknown', serviceDate)
-  }, [board?.data, busStopForBoard, now, timetable])
-
+  const request = useMemo(() => buildReturnJourneyRequest(form, stations, catalog.data), [form, catalog.data])
+  const busPath = returnJourneyPath(request, buffer, simulation.enabled ? { now, disruptions } : undefined)
+  const planned = useBusResource<MultimodalResult>(busPath, 30_000)
+  const planData = planned?.data
+  const planFailed = planned?.failed
   const inputs: ReturnJourneyInputs = useMemo(() => ({
-    railTimetable: timetable ?? null, railEvidence: evidence ?? null, busDepartures,
-    stationNames: stations, walkingDurationsMs: new Map(), transferBufferMinutes: buffer,
-    historicalReliability: null,
-  }), [timetable, evidence, busDepartures, buffer])
-
-  const request: ReturnJourneyRequest = useMemo(() => ({
-    originId: origin, originName: stationName(origin), originMode: 'rail',
-    endpointId: destination, endpointName: stationName(destination), endpointMode: 'rail',
-    journeyType,
-    segments: [{ originId: origin, originName: stationName(origin), destinationId: destination, destinationName: stationName(destination), mode: 'rail', required: true }],
-    ...(journeyType === 'CONNECTING_BUS' ? { busConnection: { routeId: form.busRoute, direction: form.busDirection, stopId: form.busBoardingStopId, stopName: form.busBoardingStopId, destinationStopId: form.busDestinationStopId, destinationStopName: form.busDestinationStopId } } : {}),
-    requestedDeparture: undefined,
-    transferPreferences: journeyType === 'WALKING' && form.walkingMinutes ? { maxWalkingMinutes: Number(form.walkingMinutes) || undefined } : undefined,
-    walkingDurationMs: journeyType === 'WALKING' && form.walkingMinutes ? (Number(form.walkingMinutes) || 0) * minuteMs : undefined,
-  }), [origin, destination, journeyType, form.busRoute, form.busDirection, form.busBoardingStopId, form.busDestinationStopId, form.walkingMinutes])
-
+    railTimetable: timetable ?? null, railEvidence: evidence ?? null,
+    multimodal: planData, multimodalFailed: planFailed,
+    stationNames: new Map([...stations, ...[...stations].map(([id, name]) => ['rail/' + id, name] as [string, string]), ...Object.entries(catalog.data?.stops ?? {}).flatMap(([id, stop]) =>
+      [[id, stop[0]], ['bus/' + id, stop[0]]] as [string, string][])]),
+    walkingDurationsMs: new Map(), transferBufferMinutes: buffer, historicalReliability: null,
+  }), [timetable, evidence, planData, planFailed, catalog.data, buffer])
+  const errors = validateReturnJourneyRequest(request)
   const evaluation: ReturnJourneyEvaluation | undefined = useMemo(() => {
-    if (!selection || !timetable || !evidence) return undefined
-    const errors = validateReturnJourneyRequest(request)
-    if (errors.length) return undefined
-    return evaluateReturnJourney(request, inputs, getSimulationNow())
-  }, [request, inputs, selection, timetable, evidence])
+    if (!selection || !busNeeded && (!timetable || !evidence)) return undefined
+    return evaluateReturnJourney(request, inputs, now)
+  }, [request, inputs, selection, timetable, evidence, now, busNeeded])
 
-  const handleTypeChange = useCallback((next: ReturnJourneyType) => {
-    setForm(current => ({
-      ...current, journeyType: next,
-      ...(next === 'CONNECTING_BUS' || next === 'BUS_ONLY' ? {} : { busRoute: '', busDirection: '', busStop: '' }),
-    }))
-  }, [])
-
+  const handleTypeChange = useCallback((next: ReturnJourneyType) => setForm(current => ({
+    ...emptyForm(), journeyType: next,
+    originId: (current.journeyType === 'BUS_ONLY') === (next === 'BUS_ONLY') ? current.originId : '',
+    destinationId: (current.journeyType === 'BUS_ONLY' || current.journeyType === 'CONNECTING_BUS')
+      === (next === 'BUS_ONLY' || next === 'CONNECTING_BUS') ? current.destinationId : '',
+  })), [])
   const handleOriginChange = useCallback((value: string) => setForm(current => ({ ...current, originId: value })), [])
   const handleDestinationChange = useCallback((value: string) => setForm(current => ({ ...current, destinationId: value })), [])
   const handleBusRouteChange = useCallback((value: string) => setForm(current => ({ ...current, busRoute: value })), [])
-  const handleBusDirectionChange = useCallback((value: string) => setForm(current => ({ ...current, busDirection: value })), [])
-  const handleBusBoardingStopChange = useCallback((value: string) => setForm(current => ({ ...current, busBoardingStopId: value })), [])
-  const handleBusDestinationStopChange = useCallback((value: string) => setForm(current => ({ ...current, busDestinationStopId: value })), [])
   const handleWalkingChange = useCallback((value: string) => setForm(current => ({ ...current, walkingMinutes: value })), [])
 
   const busRouteOptions = useMemo(() => {
@@ -171,7 +145,6 @@ const YourWayBack = memo(function YourWayBack() {
     return Object.entries(routes).map(([id, route]) => ({ id, name: route[0] + ' · ' + route[1] }))
   }, [catalog.data])
 
-  const busDirectionOptions = ['N', 'S', 'E', 'W']
   const busStopOptions = useMemo(() => {
     const stops = catalog.data?.stops ?? {}
     const route = form.busRoute
@@ -192,14 +165,14 @@ const YourWayBack = memo(function YourWayBack() {
     INSUFFICIENT_DATA: 'Insufficient data',
   }
 
-  if (!data && !loadFailed) {
+  if (!busNeeded && !data && !loadFailed) {
     return <section className="journey-panel" aria-label="Your Way Back"><p role="status">Loading MARTA timetable…</p></section>
   }
-  if (loadFailed) {
+  if (!busNeeded && loadFailed) {
     return <section className="journey-panel" aria-label="Your Way Back"><p role="status"><strong>UNVERIFIED</strong> · Timetable unavailable.
       <button type="button" onClick={() => { setLoadFailed(false); setAttempt(attempt + 1) }}>Retry</button></p></section>
   }
-  if (!timetable?.covered) {
+  if (!busNeeded && !timetable?.covered) {
     return <section className="journey-panel" aria-label="Your Way Back"><p role="status"><strong>UNVERIFIED</strong> · No published timetable covers this service night.</p></section>
   }
 
@@ -212,70 +185,56 @@ const YourWayBack = memo(function YourWayBack() {
 
       <div className="your-way-back-controls">
         <div className="your-way-back-field">
-          <label>Origin station<span aria-hidden="true">*</span></label>
-          <select value={origin} onChange={event => handleOriginChange(event.target.value)}>
-            <option value="">Choose a station</option>
-            {stationOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
-          </select>
-        </div>
-        <div className="your-way-back-field">
-          <label>Destination<span aria-hidden="true">*</span></label>
-          <select value={destination} onChange={event => handleDestinationChange(event.target.value)}>
-            <option value="">Choose a station or stop</option>
-            {stationOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
-          </select>
-        </div>
-        <div className="your-way-back-field">
-          <label>Return journey type</label>
-          <select value={journeyType} onChange={event => handleTypeChange(event.target.value as ReturnJourneyType)}>
+          <label htmlFor="return-type">Return journey type</label>
+          <select id="return-type" value={journeyType} onChange={event => handleTypeChange(event.target.value as ReturnJourneyType)}>
             {RETURN_JOURNEY_TYPES.map(type => <option key={type} value={type}>{typeLabels[type]}</option>)}
           </select>
         </div>
-        {busNeeded && <>
-          <div className="your-way-back-field your-way-back-field-bus">
-            <label>Connecting bus route</label>
-            <select value={form.busRoute} onChange={event => handleBusRouteChange(event.target.value)}>
-              <option value="">Choose a route</option>
-              {busRouteOptions.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}
+        {busNeeded && <div className="your-way-back-field">
+          <label htmlFor="return-stop-route">Find stops on route (optional)</label>
+          <select id="return-stop-route" value={form.busRoute} onChange={event => handleBusRouteChange(event.target.value)}>
+            <option value="">All routes</option>
+            {busRouteOptions.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}
+          </select>
+        </div>}
+        {journeyType === 'BUS_ONLY'
+          ? <BusStopPicker label="Origin bus stop" value={origin} onChange={handleOriginChange} options={busStopOptions} />
+          : <div className="your-way-back-field">
+            <label htmlFor="return-origin">Origin station</label>
+            <select id="return-origin" value={origin} onChange={event => handleOriginChange(event.target.value)}>
+              <option value="">Choose a station</option>
+              {stationOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
             </select>
-          </div>
-          <div className="your-way-back-field your-way-back-field-bus">
-            <label>Direction</label>
-            <select value={form.busDirection} onChange={event => handleBusDirectionChange(event.target.value)}>
-              <option value="">Any</option>
-              {busDirectionOptions.map(direction => <option key={direction} value={direction}>{direction}</option>)}
+          </div>}
+        {busNeeded
+          ? <BusStopPicker label="Final destination bus stop" value={destination} onChange={handleDestinationChange} options={busStopOptions} />
+          : <div className="your-way-back-field">
+            <label htmlFor="return-destination">Destination station</label>
+            <select id="return-destination" value={destination} onChange={event => handleDestinationChange(event.target.value)}>
+              <option value="">Choose a station</option>
+              {stationOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
             </select>
-          </div>
-          <div className="your-way-back-field your-way-back-field-bus">
-            <label>Boarding stop</label>
-            <select value={form.busBoardingStopId} onChange={event => handleBusBoardingStopChange(event.target.value)}>
-              <option value="">Choose a stop</option>
-              {busStopOptions.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}
-            </select>
-          </div>
-          <div className="your-way-back-field your-way-back-field-bus">
-            <label>Destination stop</label>
-            <select value={form.busDestinationStopId} onChange={event => handleBusDestinationStopChange(event.target.value)}>
-              <option value="">Choose a stop</option>
-              {busStopOptions.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}
-            </select>
-          </div>
-        </>}
+          </div>}
+        {busNeeded && <p>The planner selects the routes and transfer stops needed to reach your final stop.</p>}
+        {busNeeded && catalog.failed && <p role="status">Bus stop catalog unavailable.
+          <button type="button" onClick={catalog.retry}>Retry catalog</button></p>}
         <div className="your-way-back-field" style={{ display: journeyType === 'WALKING' ? '' : 'none' }}>
-          <label>Estimated walking time (minutes)</label>
-          <input type="number" min="0" value={form.walkingMinutes} onChange={event => handleWalkingChange(event.target.value)} />
+          <label htmlFor="return-walk">Estimated walking time (minutes)</label>
+          <input id="return-walk" type="number" min="0" value={form.walkingMinutes} onChange={event => handleWalkingChange(event.target.value)} />
         </div>
         <div className="your-way-back-field">
-          <label>Minimum transfer buffer (minutes)</label>
-          <select value={buffer} onChange={event => setBuffer(Number(event.target.value))}>
+          <label htmlFor="return-buffer">Minimum transfer buffer (minutes)</label>
+          <select id="return-buffer" value={buffer} onChange={event => setBuffer(Number(event.target.value))}>
             {Array.from({ length: 30 }, (_, index) => index + 1).map(value => <option key={value} value={value}>{value} min</option>)}
           </select>
         </div>
-        {selection && origin === destination && <p>Choose a different destination.</p>}
+        {origin && destination && origin === destination && journeyType !== 'CONNECTING_BUS' && <p>Choose a different destination.</p>}
         {!selection && <p role="status">Select an origin and destination to evaluate your return journey.</p>}
       </div>
 
-      {selection && origin !== destination && timetable && evidence && <>
+      {selection && errors.length > 0 && <ul role="status">{errors.map(error => <li key={error.field}>{error.message}</li>)}</ul>}
+      {busNeeded && busPath && !planned?.data && !planned?.failed && <p role="status">Planning your return journey…</p>}
+      {selection && !errors.length && (!busNeeded || !!planned?.data) && <>
         <div className="your-way-back-result">
           <h2>Can I still get back?</h2>
           {evaluation ? <>
@@ -331,7 +290,7 @@ const YourWayBack = memo(function YourWayBack() {
                     {segment.limiting && <span className="segment-limiting">LIMITING</span>}
                   </div>
                   <div className="segment-detail">
-                    {stationName(segment.originId)} → {stationName(segment.destinationId)}
+                    {segment.originName} → {segment.destinationName}
                     {segment.transfers.length > 0 && <span> · {segment.transfers.length} transfer(s)</span>}
                   </div>
                   {segment.transfers.map((transfer, index) => (
@@ -352,7 +311,7 @@ const YourWayBack = memo(function YourWayBack() {
 
       {railPending && <p role="status">Refreshing rail feed…</p>}
       {railFailed && <p role="status">Rail feed unavailable. Showing scheduled times only.</p>}
-      {busNeeded && board?.failed && <p role="status">Bus departures unavailable.</p>}
+      {busNeeded && planned?.failed && <p role="status">Bus departures unavailable.</p>}
     </section>
   )
 })

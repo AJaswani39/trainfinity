@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import ErrorBoundary from './ErrorBoundary.tsx'
+import ErrorBoundary from '../ErrorBoundary.tsx'
 
 const STORAGE_KEY = 'trainfinity:intelligence-dashboard:open-sections'
 

@@ -1,9 +1,11 @@
+import { AlertsPanel } from '../AlertsPanel.tsx'
+import { useServiceAlerts } from '../useServiceAlerts.ts'
 import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
 import { memo, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import type { CancellationReport } from '../shared/history.ts'
-import { androidBuild } from './transitApi.ts'
-import { atlantaDate, number } from './format.ts'
+import type { CancellationReport } from '../../shared/history.ts'
+import { androidBuild } from '../transitApi.ts'
+import { atlantaDate, number } from '../format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
@@ -34,7 +36,7 @@ const filterFields: HistoryFilterField[] = [
   { type: 'to' },
 ]
 
-export default memo(function CancellationDashboard() {
+const CancellationHistory = memo(function CancellationHistory() {
   const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
   const { data: report, error, isLoading } = useHistoryReport<CancellationReport>('/api/history/cancellations', applied)
 
@@ -315,3 +317,11 @@ export default memo(function CancellationDashboard() {
     </section>
   )
 })
+
+export default function KeenchhfinityDashboard() {
+  const { snapshot, unavailable, now } = useServiceAlerts()
+  return <>
+    <AlertsPanel snapshot={snapshot} unavailable={unavailable} now={now} />
+    <CancellationHistory />
+  </>
+}

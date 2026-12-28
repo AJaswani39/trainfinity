@@ -160,7 +160,7 @@ interface PredictionReport {
 - `server/history/routes.ts` — `GET /api/history/predictions` endpoint
 - `server/history/worker.ts` — Worker command handler
 - `server/history/prediction.test.ts` — 25 deterministic regression tests
-- `src/PredictionDashboard.tsx` — React dashboard component
+- `src/history/PredictionDashboard.tsx` — React dashboard component
 - `shared/history.ts` — TypeScript types (`PredictionReport`, `PredictionScope`, etc.)
 
 ## Running Tests

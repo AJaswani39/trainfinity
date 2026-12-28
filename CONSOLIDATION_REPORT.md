@@ -88,7 +88,7 @@ feature parity analysis between YOUR WAY BACK and the standalone LastTrainfinity
 ## Validation Results
 
 - **TypeScript**: Passes (`tsc --noEmit -p tsconfig.app.json`)
-- **Tests**: 38/38 pass (`node --import tsx --test src/returnJourney.test.ts`)
+- **Tests**: 38/38 pass (`node --import tsx --test src/journeys/returnJourney.test.ts`)
 - **Lint**: Clean (1 pre-existing warning: `set-state-in-effect`)
 - **History tests**: 202/204 pass (2 pre-existing failures in lifecycle.test.ts)
 - **Git**: All changes committed and pushed to `master`
@@ -101,10 +101,10 @@ feature parity analysis between YOUR WAY BACK and the standalone LastTrainfinity
 - `shared/alerts.ts` — empty periods return 'expired'
 - `src/App.tsx` — removed LastTrainfinity panel, consolidated dashboards, un-nested Intelligence Dashboard
 - `src/App.css` — removed desktop sidebar override
-- `src/YourWayBack.tsx` — alerts, separate bus stops, dropdown fix, no-op disabled fix
+- `src/journeys/YourWayBack.tsx` — alerts, separate bus stops, dropdown fix, no-op disabled fix
 - `src/MobileWorkspace.tsx` — label update
 - `src/location.ts` — findNearby accepts walking params
-- `src/returnJourney.ts` — optional direction, past-train filtering, BUS_ONLY fix
+- `src/journeys/returnJourney.ts` — optional direction, past-train filtering, BUS_ONLY fix
 - `src/simulation.ts` — DST ambiguous returns undefined
 - `src/useDisplayPreferences.ts` — added input types
 - `package.json` — removed 4 unused dependencies

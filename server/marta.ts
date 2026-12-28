@@ -124,6 +124,6 @@ export async function fetchMartaRail(): Promise<RailData> {
     return normalizeArrivals(payload)
   } catch (error) { console.error(error)
     logFailure('JSON contained no usable rail data')
-    throw new Error('Invalid MARTA payload')
+    throw new Error('Invalid MARTA payload', { cause: error })
   }
 }

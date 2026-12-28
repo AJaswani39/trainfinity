@@ -7,7 +7,7 @@ import { stationKey } from '../shared/stationNames.ts'
 import { railStations } from './railNetwork.ts'
 import { useDisplayPreference } from './useDisplayPreferences.ts'
 import { atlantaDate } from './format.ts'
-import { useHistoryReport } from './useHistory.ts'
+import { useHistoryReport } from './history/useHistory.ts'
 
 const cancellationParams = { mode: 'rail' }
 

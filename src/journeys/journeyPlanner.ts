@@ -1,4 +1,4 @@
-import type { RailAlert } from '../shared/alerts.ts'
+import type { RailAlert } from '../../shared/alerts.ts'
 import { minuteMs } from './journeyTimetable.ts'
 import type { JourneyCall, JourneyEvidence, JourneyTimetable, JourneyTrip, TimeBasis } from './journeyTimetable.ts'
 

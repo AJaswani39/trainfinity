@@ -2,18 +2,18 @@ import { useMemo, useState } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, Clock, Minus } from 'lucide-react'
 import type {
   RecurringPattern, TrendReport,
-} from '../shared/history.ts'
-import { isDisconnected, useConnectivity } from './connectivity.ts'
+} from '../../shared/history.ts'
+import { isDisconnected, useConnectivity } from '../connectivity.ts'
 import {
   classificationLabel, formatTrendValue,
   insufficientReasons, resolveTrendState,
 } from './trendState.ts'
-import { atlantaDate, number } from './format.ts'
+import { atlantaDate, number } from '../format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
 import { ExportButton } from './components/ExportButton.tsx'
-import { railLines, railStations } from './railNetwork.ts'
-import { stationKey } from '../shared/stationNames.ts'
+import { railLines, railStations } from '../railNetwork.ts'
+import { stationKey } from '../../shared/stationNames.ts'
 import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {

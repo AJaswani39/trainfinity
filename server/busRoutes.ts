@@ -166,19 +166,9 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
 
   app.get('/api/bus/catalog', (_request, response) => response.sendFile(catalogPath, { maxAge: 3_600_000 }))
 
-  app.post('/api/bus/cancellations', async (request, response) => {
-    try {
-      const body = request.body
-      if (!Array.isArray(body)) {
-        response.status(400).json({ message: 'Expected an array of cancellations.' })
-        return
-      }
-      const at = Date.now()
-      history?.recordClientBusCancellations(at, body)
-      response.status(202).json({ accepted: body.length })
-    } catch (error) { console.error(error)
-      response.status(503).json({ message: 'Bus cancellation ingestion unavailable.' })
-    }
+  // Retire old clients' uploads: only server-observed feed evidence enters history.
+  app.post('/api/bus/cancellations', (_request, response) => {
+    response.status(410).json({ message: 'Client cancellation ingestion has been retired.' })
   })
 
   app.get('/api/bus', async (_request, response) => {
@@ -259,6 +249,10 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
   app.get('/api/bus/journeys', async (request, response) => {
     const { origin, destination } = request.query
     const buffer = Number(request.query.buffer ?? 5)
+    const busOnly = request.query.mode === 'bus-only'
+    if (request.query.mode !== undefined && !busOnly) {
+      response.status(400).json({ message: 'Invalid journey mode.' }); return
+    }
     const simulated = request.query.simulation === '1'
     const now = simulated && typeof request.query.now === 'string' ? Number(request.query.now) : undefined
     if (simulated && !disruptionSimulationAllowed) {
@@ -281,7 +275,8 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
         return
       }
     }
-    if (!validStop(origin) || !validStop(destination) || origin === destination || !Number.isInteger(buffer) || buffer < 1 || buffer > 30) {
+    if (!validStop(origin) || !validStop(destination) || origin === destination
+      || busOnly && (!origin.startsWith('bus/') || !destination.startsWith('bus/')) || !Number.isInteger(buffer) || buffer < 1 || buffer > 30) {
       response.status(400).json({ message: 'Choose two different stops and a buffer from 1 to 30 minutes.' })
       return
     }
@@ -294,11 +289,11 @@ export function installBusRoutes(app: Express, ttl: number, alertsTtl: number,
       const bucket = Math.floor(data.now / 20_000)
       if (bucket !== planBucket || cachedPlans.size >= 12) { planBucket = bucket; cachedPlans.clear() }
       const key = JSON.stringify([origin, destination, buffer, data.predictions, data.websiteAlerts, data.gtfsAlerts,
-        currentRail?.lastSuccessfulRefresh, currentRail?.status, currentAlerts?.sources, origins,
+        currentRail?.lastSuccessfulRefresh, currentRail?.status, currentAlerts?.sources, origins, busOnly,
         data.updates, disruption])
       let plan = cachedPlans.get(key)
       if (!plan) {
-        plan = router.request<MultimodalResult>({ kind: 'journeys', origin, destination, buffer, origins, evidence: data,
+        plan = router.request<MultimodalResult>({ kind: 'journeys', origin, destination, buffer, origins, busOnly, evidence: data,
           disruptions: disruption, rail: currentRail, railAlerts: currentAlerts, busAlertsFresh }).catch(error => { cachedPlans.delete(key); throw error })
         cachedPlans.set(key, plan)
       }

@@ -283,7 +283,7 @@ interface ReliabilityReport {
 - `server/history/routes.ts` — `GET /api/history/reliability` endpoint
 - `server/history/worker.ts` — Worker command handler
 - `server/history/reliability.test.ts` — 30 deterministic regression tests
-- `src/ReliabilityDashboard.tsx` — React dashboard component
+- `src/history/ReliabilityDashboard.tsx` — React dashboard component
 - `shared/history.ts` — TypeScript types (`ReliabilityReport`, `ReliabilityScope`, etc.)
 
 ## Running Tests

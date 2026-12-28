@@ -181,7 +181,7 @@ test('history alert-document probe uses the events_alert_data partial index', as
 })
 
 test('service-day rollover benchmark invariants: 03:00 boundary and DST parsing', async () => {
-  const { operatingDay } = await import('../src/journeyTimetable.ts')
+  const { operatingDay } = await import('../src/journeys/journeyTimetable.ts')
   const { parseAtlantaDateTime } = await import('../src/simulation.ts')
   const before = parseAtlantaDateTime('2026-12-14T02:59')
   const after = parseAtlantaDateTime('2026-12-14T03:00')

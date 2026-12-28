@@ -1,4 +1,4 @@
-import type { TrendClassification, TrendMetric, TrendReport } from '../shared/history.ts'
+import type { TrendClassification, TrendMetric, TrendReport } from '../../shared/history.ts'
 
 export type TrendLoadState<T> =
   | { status: 'loading' }

@@ -7,9 +7,9 @@ import { atlantaDay } from '../shared/atlantaTime.ts'
 import type { RailArrival, RailSnapshot } from '../shared/rail.ts'
 import type { RailTripIndex } from '../shared/railTrips.ts'
 import type { RailSchedule } from '../src/departures.ts'
-import { planJourneys, transferMargins } from '../src/journeyPlanner.ts'
-import { journeyEvidence, materializeJourneys, minuteMs, operatingDay } from '../src/journeyTimetable.ts'
-import type { JourneyTimetable, JourneyTrip } from '../src/journeyTimetable.ts'
+import { planJourneys, transferMargins } from '../src/journeys/journeyPlanner.ts'
+import { journeyEvidence, materializeJourneys, minuteMs, operatingDay } from '../src/journeys/journeyTimetable.ts'
+import type { JourneyTimetable, JourneyTrip } from '../src/journeys/journeyTimetable.ts'
 import { railStations } from '../src/railNetwork.ts'
 
 const base = Date.parse('2026-12-13T04:50:00Z')

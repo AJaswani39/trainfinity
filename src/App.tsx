@@ -29,7 +29,7 @@ import { ToastContainer } from './Toast.tsx'
 import './App.css'
 import { useSimulationClock } from './simulation.ts'
 import RenderProfiler from './RenderProfiler.tsx'
-import { WatchfinityPanel } from './WatchfinityPanel.tsx'
+import { WatchfinityPanel } from './journeys/WatchfinityPanel.tsx'
 declare const __SIMULATION_AVAILABLE__: boolean
 
 const emptyTrains: Train[] = []
@@ -38,11 +38,11 @@ const stationOptions = [...railStations].sort((first, second) => first.name.loca
 const isLineSelection = (value: unknown): value is RailLine[] =>
   Array.isArray(value) && value.length <= defaultLines.length && value.every(line => defaultLines.includes(line))
 const DepartureBoard = lazy(() => import('./DepartureBoard.tsx'))
-const HistoryPanel = lazy(() => import('./HistoryPanel.tsx'))
-const IntelligenceDashboard = lazy(() => import('./IntelligenceDashboard.tsx'))
-const TTLPanel = lazy(() => import('./TTLPanel.tsx'))
+const HistoryPanel = lazy(() => import('./history/HistoryPanel.tsx'))
+const IntelligenceDashboard = lazy(() => import('./history/IntelligenceDashboard.tsx'))
+const TTLPanel = lazy(() => import('./history/TTLPanel.tsx'))
 
-const YourWayBack = lazy(() => import('./YourWayBack.tsx'))
+const YourWayBack = lazy(() => import('./journeys/YourWayBack.tsx'))
 const BusPanel = lazy(() => import('./BusPanel.tsx'))
 const BusStopBoard = lazy(() => import('./BusPanel.tsx').then(module => ({ default: module.StopBoard })))
 const LocationPanel = lazy(() => import('./LocationPanel.tsx').then(module => ({ default: module.LocationPanel })))

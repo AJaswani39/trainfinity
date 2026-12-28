@@ -2,18 +2,6 @@ import type { RailSnapshot } from '../shared/rail.ts'
 import type { BusSnapshot } from '../shared/bus.ts'
 import type { AlertSnapshot } from '../shared/alerts.ts'
 import type { HistoryEvent } from '../shared/history.ts'
-import { fetchApi } from './transitApi.ts'
-
-interface BusCancellation {
-  id: string
-  route: string
-  stopId: string
-  scheduled: number
-  expected: number
-  status: 'canceled' | 'skipped' | 'alert-affected'
-  alertText?: string
-  savedAt: number
-}
 
 const DB_NAME = 'trainfinity'
 const DB_VERSION = 1
@@ -141,44 +129,4 @@ export async function getHistoryEvents(id?: number): Promise<HistoryEvent[] | nu
       request.onerror = () => reject(request.error)
     })
   } catch (error) { console.error('Failed to read history events', error); return null }
-}
-
-export async function saveBusCancellations(cancellations: BusCancellation[]): Promise<void> {
-  try {
-    await transact(STORE_BUS_CANCELLATIONS, 'readwrite', store => {
-      for (const c of cancellations) {
-        store.put(c)
-      }
-    })
-  } catch (error) { console.error('Failed to persist bus cancellations', error) }
-}
-
-export async function getBusCancellations(): Promise<BusCancellation[]> {
-  try {
-    const db = await openDB()
-    const tx = db.transaction(STORE_BUS_CANCELLATIONS, 'readonly')
-    const store = tx.objectStore(STORE_BUS_CANCELLATIONS)
-    const cancellations: BusCancellation[] = []
-    return new Promise((resolve, reject) => {
-      const request = store.openCursor()
-      request.onsuccess = (event) => {
-        const cursor = (event.target as IDBRequest<IDBCursorWithValue>).result
-        if (cursor) { cancellations.push(cursor.value); cursor.continue() }
-        else resolve(cancellations)
-      }
-      request.onerror = () => reject(request.error)
-    })
-  } catch (error) { console.error('Failed to read bus cancellations', error); return [] }
-}
-
-export async function syncBusCancellations(): Promise<void> {
-  try {
-    const cancellations = await getBusCancellations()
-    if (!cancellations.length) return
-    await fetchApi('/api/bus/cancellations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cancellations),
-    })
-  } catch (error) { console.error('Failed to sync bus cancellations to server', error) }
 }

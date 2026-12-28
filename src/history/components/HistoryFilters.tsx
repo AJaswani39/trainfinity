@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { stationKey } from '../../shared/stationNames.ts'
-import { railLines, railStations } from '../railNetwork.ts'
+import { useState, type FormEvent } from 'react'
+import { stationKey } from '../../../shared/stationNames.ts'
+import { railLines, railStations } from '../../railNetwork.ts'
 
 export type HistoryFilterField =
   | { type: 'mode' }
@@ -26,11 +26,15 @@ export function HistoryFilters({ fields, initialFilters, appliedFilters, onApply
   const [filters, setFilters] = useState<Record<string, string>>({ ...startingFilters })
   const [applied, setApplied] = useState<Record<string, string>>({ ...startingFilters })
 
-  useEffect(() => {
-    if (!appliedFilters) return
-    setFilters({ ...appliedFilters })
-    setApplied({ ...appliedFilters })
-  }, [appliedFilters])
+  const [previousAppliedFilters, setPreviousAppliedFilters] = useState(appliedFilters)
+  // Synchronize external changes before committing a render with stale filter values.
+  if (previousAppliedFilters !== appliedFilters) {
+    setPreviousAppliedFilters(appliedFilters)
+    if (appliedFilters) {
+      setFilters({ ...appliedFilters })
+      setApplied({ ...appliedFilters })
+    }
+  }
 
   const isDirty = JSON.stringify(applied) !== JSON.stringify(filters)
 
@@ -73,7 +77,7 @@ export function HistoryFilters({ fields, initialFilters, appliedFilters, onApply
                 Line / route
                 <select value={filters.line ?? ''} onChange={event => setFilters({ ...filters, line: event.target.value })}>
                   <option value="">All</option>
-                  {railLines.map((line: any) => <option key={line.code} value={line.code}>{line.name} ({line.code})</option>)}
+                  {railLines.map(line => <option key={line.code} value={line.code}>{line.name} ({line.code})</option>)}
                 </select>
               </label>
             )

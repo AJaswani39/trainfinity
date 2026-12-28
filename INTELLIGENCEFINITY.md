@@ -75,7 +75,7 @@ deterministic test suite (204 history tests + 97 other tests).
 - server/history/cancellations.ts (ScheduledInput extended with predictedTargetAt/observedTargetAt)
 - server/history/database.ts (reliabilityReport gathers predicted/observed per departure)
 - server/history/reliability.ts (buildTransferConnections populates predicted/observed margins)
-- src/IntelligenceDashboard.tsx (ErrorBoundary isolation + conditional rendering)
+- src/history/IntelligenceDashboard.tsx (ErrorBoundary isolation + conditional rendering)
 - src/renderDiagnostics.ts (publish on recordCalculation/recordProfilerRender)
 - ROADMAP.md, DATA_QUALITY.md, BENCHMARKS.md, INTELLIGENCE_DASHBOARD.md (documentation updates)
 

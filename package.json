@@ -26,7 +26,8 @@
     "preview": "vite preview",
     "dev:server": "node --watch --import tsx server/index.ts",
     "dev:client": "vite",
-    "start": "tsx server/index.ts"
+    "start": "tsx server/index.ts",
+    "test:return": "node --import tsx --test --test-concurrency=1 src/journeys/returnJourney.test.ts src/journeys/returnJourneyForm.test.ts server/returnJourney.integration.test.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.7.1",
