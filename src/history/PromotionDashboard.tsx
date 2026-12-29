@@ -60,8 +60,8 @@ export default memo(function PromotionDashboard() {
   const { summary, byRoute, byStation, byDirection, byDestination, byHour, byDayOfWeek, chainedSequences, retroactiveDeathGates, cascadingTransferFailures, deathGateReversals, records, warnings, metricSupport, observationCoverage, serviceRange } = report
 
   return (
-    <section className="promotion-dashboard" aria-label="Promotionfinity Dashboard">
-      <h2>Promotionfinity</h2>
+    <section className="promotion-dashboard" aria-label="Final service changes Dashboard">
+      <h2>Final service changes</h2>
       {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}</p>}
       <ExportButton kind="promotions" params={applied} />
 
@@ -81,9 +81,9 @@ export default memo(function PromotionDashboard() {
             </>
           } />
           <HistoryMetric variant="promotion" label="Chained promotions" value={summary.chainedPromotions} />
-          <HistoryMetric variant="promotion" label="Retroactive Death Gates" value={summary.retroactiveDeathGates} />
+          <HistoryMetric variant="promotion" label="Retroactive final-departure changes" value={summary.retroactiveDeathGates} />
           <HistoryMetric variant="promotion" label="Cascading transfer failures" value={summary.cascadingTransferFailures} />
-          <HistoryMetric variant="promotion" label="Death Gate reversals" value={summary.deathGateReversals} />
+          <HistoryMetric variant="promotion" label="final-departure change reversals" value={summary.deathGateReversals} />
           <HistoryMetric variant="promotion" label="Historical reconstructions" value={summary.historicalReconstructions} />
           <HistoryMetric variant="promotion" label="Observed in real time" value={summary.observedInRealTime} />
           <HistoryMetric variant="promotion" label="Average service window reduction" value={formatMs(summary.averageServiceWindowReductionMs)} />
@@ -111,7 +111,7 @@ export default memo(function PromotionDashboard() {
                 <th>Destination</th>
                 <th>Journey</th>
                 <th>Chained</th>
-                <th>Retro. Death Gates</th>
+                <th>Retro. final-departure changes</th>
                 <th>Cascade Failures</th>
                 <th>Reversals</th>
                 <th>Median Reduction</th>
@@ -152,7 +152,7 @@ export default memo(function PromotionDashboard() {
                 <th>Destination</th>
                 <th>Journey</th>
                 <th>Chained</th>
-                <th>Retro. Death Gates</th>
+                <th>Retro. final-departure changes</th>
                 <th>Cascade Failures</th>
                 <th>Reversals</th>
                 <th>Median Reduction</th>
@@ -193,7 +193,7 @@ export default memo(function PromotionDashboard() {
                 <th>Destination</th>
                 <th>Journey</th>
                 <th>Chained</th>
-                <th>Retro. Death Gates</th>
+                <th>Retro. final-departure changes</th>
                 <th>Cascade Failures</th>
                 <th>Reversals</th>
                 <th>Median Reduction</th>
@@ -234,7 +234,7 @@ export default memo(function PromotionDashboard() {
                 <th>Destination</th>
                 <th>Journey</th>
                 <th>Chained</th>
-                <th>Retro. Death Gates</th>
+                <th>Retro. final-departure changes</th>
                 <th>Cascade Failures</th>
                 <th>Reversals</th>
                 <th>Median Reduction</th>
@@ -275,7 +275,7 @@ export default memo(function PromotionDashboard() {
                 <th>Destination</th>
                 <th>Journey</th>
                 <th>Chained</th>
-                <th>Retro. Death Gates</th>
+                <th>Retro. final-departure changes</th>
                 <th>Cascade Failures</th>
                 <th>Reversals</th>
                 <th>Median Reduction</th>
@@ -316,7 +316,7 @@ export default memo(function PromotionDashboard() {
                 <th>Destination</th>
                 <th>Journey</th>
                 <th>Chained</th>
-                <th>Retro. Death Gates</th>
+                <th>Retro. final-departure changes</th>
                 <th>Cascade Failures</th>
                 <th>Reversals</th>
                 <th>Median Reduction</th>
@@ -381,7 +381,7 @@ export default memo(function PromotionDashboard() {
       )}
 
       {retroactiveDeathGates.length > 0 && (
-        <HistorySection className="promotion-section" title={<>Retroactive Death Gates ({retroactiveDeathGates.length})</>}>
+        <HistorySection className="promotion-section" title={<>Retroactive final-departure changes ({retroactiveDeathGates.length})</>}>
           <HistoryTable className="promotion-table">
             <thead>
               <tr>
@@ -453,7 +453,7 @@ export default memo(function PromotionDashboard() {
       )}
 
       {deathGateReversals.length > 0 && (
-        <HistorySection className="promotion-section" title={<>Death Gate Reversals ({deathGateReversals.length})</>}>
+        <HistorySection className="promotion-section" title={<>final-departure change Reversals ({deathGateReversals.length})</>}>
           <HistoryTable className="promotion-table">
             <thead>
               <tr>
@@ -503,9 +503,9 @@ export default memo(function PromotionDashboard() {
                 <th>Reduction</th>
                 <th>Cancellations</th>
                 <th>Short-Turn</th>
-                <th>Retro. Death Gate</th>
+                <th>Retro. final-departure change</th>
                 <th>Cascade Failure</th>
-                <th>Death Gate Reversal</th>
+                <th>final-departure change Reversal</th>
                 <th>Historical</th>
                 <th>Reason</th>
                 <th>Detected At</th>

@@ -1,3 +1,4 @@
+import { usePanelActive } from './panelActivity.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { BusCatalog, BusSnapshot } from '../shared/bus.ts'
 import busCatalogUrl from './data/martaBusCatalog.json?url'
@@ -106,13 +107,14 @@ export function useBusCatalog(enabled: boolean) {
  * @returns an object containing the bus resource data, a boolean indicating if the fetch failed, and the current epoch timestamp, or undefined if no path is provided
  */
 export function useBusResource<T>(path: string | null, interval?: number, failureBaseMs?: number) {
+  const active = usePanelActive()
   const { status, epoch } = useConnectivity()
   const disconnected = isDisconnected(status)
   const epochRef = useRef(epoch)
   useEffect(() => { epochRef.current = epoch }, [epoch])
   const [result, setResult] = useState<{ path: string; data?: T; failed: boolean; epoch: number }>()
   useEffect(() => {
-    if (!path || disconnected) return
+    if (!path || disconnected || !active) return
     return subscribePoll(path, {
       intervalMs: interval ?? 0,
       failureBaseMs,
@@ -131,7 +133,7 @@ export function useBusResource<T>(path: string | null, interval?: number, failur
         }
       },
     })
-  }, [path, interval, failureBaseMs, disconnected])
+  }, [path, interval, failureBaseMs, disconnected, active])
   if (!path) return undefined
   const current = result?.path === path ? result : undefined
   if (disconnected || current && current.epoch !== epoch) return { ...current, failed: true }

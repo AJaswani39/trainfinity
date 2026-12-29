@@ -17,7 +17,7 @@ export function AndroidBackendPanel() {
   }[connection.status]
 
   return <section className="panel" data-panel="more" aria-label="Android backend">
-    <h2>Backendfinity</h2>
+    <h2>Backend connection</h2>
     <form className="journey-controls" onSubmit={event => {
       event.preventDefault()
       const saved = setBackend(draft)

@@ -58,7 +58,7 @@ export default memo(function CoverageDashboard() {
 
   return (
     <section className="coverage-dashboard" aria-label="Data coverage and integrity">
-      <h2><Database size={20} /> Coveragefinity — Historical Data Integrity and Coverage</h2>
+      <h2><Database size={20} /> Data coverage — Historical Data Integrity and Coverage</h2>
       <p className="coverage-generated">Report generated <Time at={report.generatedAt} /></p>
       <ExportButton kind="coverage" params={{}} />
 

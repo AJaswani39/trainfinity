@@ -1,3 +1,4 @@
+import { usePanelActive } from '../panelActivity.ts'
 import { useEffect, useState } from 'react'
 import { isDisconnected, useConnectivity } from '../connectivity.ts'
 import { fetchJson } from '../transitApi.ts'
@@ -22,6 +23,7 @@ export function useHistoryReport<T>(
   options: { intervalMs?: number; enabled?: boolean } = {}
 ): HistoryReportState<T> {
   const { intervalMs, enabled = true } = options
+  const active = usePanelActive()
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
   const [data, setData] = useState<T | undefined>()
@@ -31,7 +33,7 @@ export function useHistoryReport<T>(
   const url = path + (query ? '?' + query : '')
 
   useEffect(() => {
-    if (!enabled || disconnected) return
+    if (!enabled || disconnected || !active) return
     let unsubscribe: (() => void) | undefined
     // Defer the initial state update; subsequent requests are scheduled after completion.
     const timer = window.setTimeout(() => {
@@ -51,7 +53,7 @@ export function useHistoryReport<T>(
       })
     }, 0)
     return () => { window.clearTimeout(timer); unsubscribe?.() }
-  }, [url, enabled, disconnected, intervalMs])
+  }, [url, enabled, disconnected, intervalMs, active])
 
   return { data, error, isLoading }
 }

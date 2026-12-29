@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { BusCatalog } from '../../shared/bus.ts'
-import { buildReturnJourneyRequest, returnJourneyPath } from './returnJourneyForm.ts'
+import { buildReturnJourneyRequest, returnJourneyPath, isReturnJourneyForm } from './returnJourneyForm.ts'
 import type { ReturnJourneyForm } from './returnJourneyForm.ts'
 import { initialDisruptionState } from '../disruptionSimulator.ts'
 const names = new Map([['rail-station', 'Rail Station']])
@@ -49,4 +49,10 @@ test('simulation metadata reaches the planning endpoint without a history upload
   assert.equal(params.get('simulation'), '1')
   assert.equal(params.get('now'), '1234')
   assert.deepEqual(JSON.parse(params.get('disruptionState')!), initialDisruptionState)
+})
+
+test('saved planner intent survives JSON serialization and rejects malformed stored data', () => {
+  assert.equal(isReturnJourneyForm(JSON.parse(JSON.stringify(form))), true)
+  for (const value of [null, [], {}, { ...form, journeyType: 'unknown' }, { ...form, originId: 42 },
+    { ...form, destinationId: 'x'.repeat(101) }]) assert.equal(isReturnJourneyForm(value), false)
 })

@@ -84,7 +84,7 @@ export default memo(function DelayDashboard() {
   return (
     <section className="delay-dashboard" aria-label="Historical delay analysis">
       <h2>
-        <Clock size={20} aria-hidden="true" /> Delayfinity — Historical Delay Analysis
+        <Clock size={20} aria-hidden="true" /> Delays — Historical Delay Analysis
       </h2>
       <p className="delay-generated">Report generated <Time at={report.generatedAt} /></p>
       <ExportButton kind="delay" params={applied} />

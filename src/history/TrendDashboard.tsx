@@ -647,8 +647,8 @@ export default function TrendDashboard() {
   })
 
   return (
-    <section className="trend-dashboard" aria-label="Trendfinity historical trend analysis">
-      <h2><Clock size={20} aria-hidden="true" /> Trendfinity — Historical Trend Analysis</h2>
+    <section className="trend-dashboard" aria-label="Trends historical trend analysis">
+      <h2><Clock size={20} aria-hidden="true" /> Trends — Historical Trend Analysis</h2>
       <p className="panel-note">
         Bounded comparisons of retained historical observations. This is not forecasting; classifications are threshold-based and no statistical significance is claimed.
       </p>
@@ -661,7 +661,7 @@ export default function TrendDashboard() {
         className="trend-filters"
       />
 
-      {disconnected && <p role="alert" className="trend-error">The backend is disconnected. Trendfinity cannot load historical trends right now.</p>}
+      {disconnected && <p role="alert" className="trend-error">The backend is disconnected. Trends cannot load historical trends right now.</p>}
 
       {state.status === 'loading' && <p role="status">Loading trend report…</p>}
       {state.status === 'error' && <p role="alert" className="trend-error">{state.message}</p>}

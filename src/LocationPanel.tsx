@@ -69,8 +69,8 @@ export const LocationPanel = memo(function LocationPanel({ location, nearby, rad
     }
     return assessments
   }, [nearby, walkEstimates, boardingBuffer, now, railTimes, displayFix])
-  return <section className="panel" data-panel="more stops" aria-label="Nearbyfinity">
-    <h2>Nearbyfinity</h2>
+  return <section className="panel" data-panel="more stops" aria-label="Nearby stops">
+    <h2>Nearby stops</h2>
     <div className="journey-controls">
       <button type="button" className="board-button" disabled={location.busy} onClick={() => void location.locate()}>
         {location.busy ? 'Getting location…' : location.fix ? 'Refresh location' : 'Use my location'}
@@ -83,7 +83,7 @@ export const LocationPanel = memo(function LocationPanel({ location, nearby, rad
         {nearbyRadii.map(meters => <option key={meters} value={meters}>{shortDistance(meters)}</option>)}
       </select></label>
       <fieldset className="motion-settings">
-        <legend>Walkfinity</legend>
+        <legend>Walking preferences</legend>
         <label>Walking pace<select value={walkingSpeed} onChange={event => setWalkingSpeed(Number(event.target.value) as WalkingSpeedKmh)}>
           {walkingSpeedOptions.map(option => <option key={option.kmh} value={option.kmh}>{option.label} · {option.kmh} km/h</option>)}
         </select></label>

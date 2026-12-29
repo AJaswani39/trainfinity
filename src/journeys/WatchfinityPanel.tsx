@@ -7,6 +7,8 @@ import { useNowTick } from '../useNow.ts'
 import { isDisconnected, useConnectivityStatus } from '../connectivity.ts'
 import { useRescue, watchJourney as watchJourneyAction } from '../store.ts'
 import { time } from '../format.ts'
+import type { WatchedJourney } from './watchfinity.ts'
+import { useJourneyWatch } from './useJourneyWatch.ts'
 
 function minutes(milliseconds: number) {
   return Math.max(0, Math.ceil(milliseconds / 60_000))
@@ -14,6 +16,12 @@ function minutes(milliseconds: number) {
 
 export function WatchfinityPanel() {
   const journey = useWatchedJourney()
+  if (!journey) return null
+  return <ActiveJourneyWatch journey={journey} />
+}
+
+function ActiveJourneyWatch({ journey }: { journey: WatchedJourney }) {
+  useJourneyWatch(journey)
   const rescue = useRescue()
   const disruptions = useDisruptions()
   const dispatch = useAppDispatch()
@@ -21,7 +29,6 @@ export function WatchfinityPanel() {
   const simulation = useSimulationClock()
   const now = useNowTick(1_000)
   const [expanded, setExpanded] = useState(false)
-  if (!journey) return null
   const connected = !disruptions.backendOffline && !isDisconnected(connectionStatus)
   const state = assessWatchState(journey, now, connected, simulation.enabled)
   const next = nextWatchedDeparture(journey, now)
@@ -45,22 +52,22 @@ export function WatchfinityPanel() {
       <button type="button" className="watchfinity-toggle" aria-expanded={expanded}
         aria-controls="watchfinity-details" onClick={() => setExpanded(value => !value)}>
         <span>
-          <strong>Watchfinity</strong>
-          <span className={'watch-state watch-' + state.toLowerCase().replaceAll(' ', '-')} role="status">{state}</span>
+          <strong>Journey watch</strong>
+          <span className={'watch-state watch-' + state.toLowerCase().replaceAll(' ', '-')} role="status">{{ VIABLE: 'Journey available', IDM: 'Connection at risk', 'DEATH GATE': 'Board soon', STRANDFINITY: 'Selected journey unavailable', 'COSMIC SILENCE': 'No remaining journey', UNVERIFIED: 'Status unverified' }[state]}</span>
         </span>
         <span aria-hidden="true">{expanded ? '−' : '+'}</span>
       </button>
     </header>
     <div className="watchfinity-compact" aria-live="polite">
-      <div><strong>{countdownState}</strong><span className="journey-countdown">{formatCountdown(countdownRemaining)}</span></div>
+      <div><strong>{{ NORMAL: 'Time to boarding', CAUTION: 'Final departure approaching', IDM: 'Leave soon', CRITICAL: 'Final minutes', 'DEATH GATE CLOSED': 'Selected boarding unavailable', UNVERIFIED: 'Departure status unverified' }[countdownState]}</strong><span className="journey-countdown">{formatCountdown(countdownRemaining)}</span></div>
       <div><span>{action.label}</span><strong>{action.at === undefined ? 'None' : time.format(action.at)}</strong></div>
-      <div><span>Rescue</span><strong>{rescue.searching ? 'SEARCHING' : rescue.state}</strong></div>
+      <div><span>Alternatives</span><strong>{rescue.searching ? 'Checking alternatives' : rescue.state.toLowerCase()}</strong></div>
     </div>
     <div id="watchfinity-details" className="watchfinity-details" hidden={!expanded}>
     <p>{journey.origin} → {journey.destination}</p>
     <section className="rescuefinity-panel" aria-label="Rescue alternatives">
       <div className="watchfinity-heading">
-        <h3>Rescuefinity</h3>
+        <h3>Alternative journeys</h3>
         <strong>{rescue.searching ? 'SEARCHING FOR ALTERNATIVES' : rescue.state}</strong>
       </div>
       {rescue.reason && <p>{rescue.reason}</p>}
@@ -69,12 +76,13 @@ export function WatchfinityPanel() {
         return <article key={alternative.signature} className="rescue-alternative">
           <strong>{alternative.journey.origin} → {alternative.journey.destination}</strong>
           <div>Arrival <time>{time.format(alternative.journey.arrive)}</time></div>
-          <div>Walking estimate: {minutes(alternative.walkMs)} min · minimum margin: {minutes(alternative.minimumMarginMs)} min</div>
-          <div>Alternative Death Gate: {time.format(deadGate)} · {formatCountdown(deadGate - now)}</div>
+          <div>Walking estimate: {minutes(alternative.walkMs)} min · minimum margin: {alternative.journey.transfers.length ? minutes(alternative.minimumMarginMs) + ' min' : 'No transfers'}</div>
+          <div>Alternative latest start: {time.format(deadGate)} · {formatCountdown(deadGate - now)}</div>
           <div>Freshness: {alternative.liveFresh && alternative.alertsFresh ? 'Fresh live and alert data'
             : 'Unavailable or stale live data'}</div>
           <button type="button" className="board-button"
-            onClick={() => dispatch(watchJourneyAction(alternative.journey))}>Watch This Journey</button>
+            disabled={!alternative.liveFresh || !alternative.alertsFresh || alternative.journey.depart <= now}
+            onClick={() => dispatch(watchJourneyAction(alternative.journey))}>Watch this alternative</button>
         </article>
       })}
     </section>
@@ -90,12 +98,12 @@ export function WatchfinityPanel() {
         <dd>{minutes(minimumMargin)} min</dd>
       </>}
       {journey.departureDeadlineChangeMs !== 0 && <>
-        <dt>Ultimate Promotion</dt>
+        <dt>Final departure change</dt>
         <dd>{journey.promotionReason}</dd>
       </>}
-      <dt>Original final scheduled departure</dt>
+      <dt>Original scheduled departure</dt>
       <dd>{time.format(journey.originalScheduledDepart)}</dd>
-      <dt>Revised final viable departure</dt>
+      <dt>Updated departure</dt>
       <dd>{time.format(journey.revisedFinalDepart)}</dd>
       <dt>Departure deadline change</dt>
       <dd>{journey.departureDeadlineChangeMs === 0

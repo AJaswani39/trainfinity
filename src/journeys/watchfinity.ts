@@ -1,3 +1,5 @@
+import type { ReturnJourneyRequest } from './returnJourney.ts'
+
 export type WatchState = 'VIABLE' | 'IDM' | 'DEATH GATE' | 'STRANDFINITY' | 'COSMIC SILENCE' | 'UNVERIFIED'
 
 export interface WatchedTransfer {
@@ -8,6 +10,7 @@ export interface WatchedTransfer {
 }
 
 export interface WatchedLeg {
+  walkMs?: number
   tripKey: string
   mode: 'rail' | 'bus'
   route: string
@@ -22,6 +25,7 @@ export interface WatchedLeg {
 }
 
 export interface WatchedJourney {
+  request?: ReturnJourneyRequest
   mode: 'rail' | 'multimodal'
   signature: string
   origin: string
@@ -194,9 +198,9 @@ export function assessWatchState(journey: WatchedJourney, now: number,
   connected: boolean, simulation = false): WatchState {
   if (simulation) return 'UNVERIFIED'
   if (!connected) return 'UNVERIFIED'
+  if (!journey.liveFresh || !journey.alertsFresh) return 'UNVERIFIED'
   if (!journey.feasible) return journey.cosmicSilence ? 'COSMIC SILENCE' : 'STRANDFINITY'
   if (journey.revisedFinalDepart <= now) return 'STRANDFINITY'
-  if (!journey.liveFresh || !journey.alertsFresh) return 'UNVERIFIED'
   if (journey.transfers.some(transfer => transfer.threatened || transfer.marginMs <= 2 * 60_000)) return 'IDM'
   const next = nextWatchedDeparture(journey, now)
   if (next !== undefined) {

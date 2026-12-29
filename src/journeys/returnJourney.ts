@@ -255,6 +255,7 @@ export interface ReturnJourneyEvaluation {
   status: ReturnJourneyStatus;
   deathGate: DeathGateState;
   segments: JourneySegment[];
+  itineraries: TransitJourney[];
   viable: boolean;
   limitingSegment: JourneySegment | null;
   limitingFactor: string | null;
@@ -415,7 +416,7 @@ export function evaluateReturnJourney(request: ReturnJourneyRequest, inputs: Ret
   const promotions = operationalFresh && scheduledFinal !== null && departure !== null
     && departure < scheduledFinal && removedLater > 0
     ? [ultimatePromotion(scheduledFinal, departure, now, request.endpointName, removedLater)] : []
-  return { request, now, serviceDate, status, deathGate, segments, viable,
+  return { request, now, serviceDate, status, deathGate, segments, itineraries: choices, viable,
     limitingSegment: segments[0] ?? null,
     limitingFactor: errors.length ? errors.map(error => error.message).join(' ')
       : selected ? 'Final ' + (selected.legs[0].mode === 'rail' ? 'rail' : 'bus') + ' departure to ' + request.endpointName + '.'

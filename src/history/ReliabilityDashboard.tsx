@@ -193,9 +193,9 @@ export default memo(function ReliabilityDashboard() {
   } = report
 
   return (
-    <section className="reliability-dashboard" aria-label="Reliabilityfinity Dashboard">
+    <section className="reliability-dashboard" aria-label="Connection reliability Dashboard">
       <h2>
-        <Clock size={20} aria-hidden="true" /> Reliabilityfinity — Historical Connection Reliability
+        <Clock size={20} aria-hidden="true" /> Connection reliability — Historical Connection Reliability
       </h2>
       <p className="reliability-generated">Report generated <Time at={report.generatedAt} /></p>
       <ExportButton kind="reliability" params={applied} />
@@ -638,8 +638,8 @@ export default memo(function ReliabilityDashboard() {
                 <th>Reduction</th>
                 <th>Promotions</th>
                 <th>Chained</th>
-                <th>Retro. Death Gate</th>
-                <th>Death Gate Reversal</th>
+                <th>Retro. final-departure change</th>
+                <th>final-departure change Reversal</th>
               </tr>
             </thead>
             <tbody>

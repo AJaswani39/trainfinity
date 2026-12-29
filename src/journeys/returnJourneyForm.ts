@@ -1,5 +1,6 @@
 import type { BusCatalog } from '../../shared/bus.ts'
 import type { DisruptionState } from '../disruptionSimulator.ts'
+import { RETURN_JOURNEY_TYPES } from './returnJourney.ts'
 import type { ReturnJourneyRequest, ReturnJourneyType } from './returnJourney.ts'
 
 export interface ReturnJourneyForm {
@@ -40,4 +41,12 @@ export function returnJourneyPath(request: ReturnJourneyRequest, buffer: number,
     params.set('disruptionState', JSON.stringify(simulation.disruptions))
   }
   return '/api/bus/journeys?' + params
+}
+
+export function isReturnJourneyForm(value: unknown): value is ReturnJourneyForm {
+  if (!value || typeof value !== 'object') return false
+  const form = value as Record<string, unknown>
+  return ['originId', 'destinationId', 'busRoute', 'walkingMinutes'].every(key =>
+    typeof form[key] === 'string' && form[key].length <= 100)
+    && RETURN_JOURNEY_TYPES.includes(form.journeyType as ReturnJourneyType)
 }

@@ -1,3 +1,4 @@
+import { PanelActivity } from './panelActivity.ts'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ErrorBoundary from './ErrorBoundary.tsx'
 import { AlertTriangle, MapPin, Monitor, Moon, Radio, RefreshCw, Sun, TrainFront } from 'lucide-react'
@@ -90,6 +91,8 @@ export default function App() {
   const [stopFocus, setStopFocus] = useState<{ point: Point }>()
   const [historyOpen, setHistoryOpen] = useState(false)
   const [ttlOpen, setTTLOpen] = useState(false)
+  const [intelligenceOpen, setIntelligenceOpen] = useState(false)
+  const [intelligenceLoaded, setIntelligenceLoaded] = useState(false)
 
   const [yourWayBackOpen, setYourWayBackOpen] = useState(false)
   const [busEnabled, setBusEnabled] = useDisplayPreference('bus-enabled', false, isBoolean)
@@ -102,6 +105,10 @@ export default function App() {
   const [mobileView, setMobileView] = useState<MobileView>('map')
   const [sheetExpanded, setSheetExpanded] = useState(false)
   const [stopMode, setStopMode] = useState<'rail' | 'bus'>('rail')
+  const planVisible = !compact || mobileView === 'plan'
+  const moreVisible = !compact || mobileView === 'more'
+  const railBoardVisible = !compact || mobileView === 'stops' && stopMode === 'rail'
+  const busBoardVisible = !compact || mobileView === 'stops' && stopMode === 'bus'
   const sheetContent = useRef<HTMLDivElement>(null)
   const location = useDeviceLocation()
   const { locate } = location
@@ -279,7 +286,7 @@ export default function App() {
       <main>
         <div className="intro">
           <div>
-            <h1>Mapfinity</h1>
+            <h1>Live map</h1>
             <p>Track MARTA rail and buses across Atlanta.</p>
           </div>
           <RailRefreshButton disabled={disconnected || simulation.enabled} onRefresh={refreshRailNow} />
@@ -316,14 +323,14 @@ export default function App() {
               </select>
             </label>
             {station && <div className="sheet-group rail-board-group" data-panel="stops"><Suspense fallback={<p className="panel">Loading departures…</p>}>
-              <RenderProfiler id="departures"><DepartureBoard key={station.id} station={station} snapshot={simulation.enabled ? null : snapshot} failed={simulation.enabled ? true : failed} alerts={simulation.enabled ? undefined : alerts}
-                onClose={closeBoard} onLocate={locateBoard} onPath={showRun} /></RenderProfiler>
+              <PanelActivity.Provider value={railBoardVisible}><RenderProfiler id="departures"><DepartureBoard key={station.id} station={station} snapshot={simulation.enabled ? null : snapshot} failed={simulation.enabled ? true : failed} alerts={simulation.enabled ? undefined : alerts}
+                onClose={closeBoard} onLocate={locateBoard} onPath={showRun} /></RenderProfiler></PanelActivity.Provider>
             </Suspense></div>}
             {!(stopMode === 'bus' ? busStop : station) &&
               <p className="panel mobile-stops-empty" data-panel="stops">Choose a station above or select a bus stop on the map.</p>}
             {!busEnabled && !showBusStops && busStop && busCatalog.data && <div className="panel" data-panel="stops">
               <Suspense fallback={<p>Loading bus departures…</p>}>
-                <BusStopBoard key={busStop} id={busStop} catalog={busCatalog.data} close={closeBusStop} walk={selectedBusWalk} />
+                <PanelActivity.Provider value={busBoardVisible}><BusStopBoard key={busStop} id={busStop} catalog={busCatalog.data} close={closeBusStop} walk={selectedBusWalk} /></PanelActivity.Provider>
               </Suspense>
             </div>}
             <Suspense fallback={null}>
@@ -349,29 +356,29 @@ export default function App() {
                 ? <time dateTime={positionsRefreshedAt}>{atlantaClock.format(new Date(positionsRefreshedAt))}</time>
                 : 'Awaiting data'}</dd></dl>
             </section>
-            <section className="panel bus-sheet-panel" data-panel={(busEnabled || showBusStops) && busStop ? 'more stops' : 'more'} aria-label="Busfinity">
+            <section className="panel bus-sheet-panel" data-panel={(busEnabled || showBusStops) && busStop ? 'more stops' : 'more'} aria-label="Buses">
               <div className="bus-sheet-controls">
-              <h2>Busfinity</h2>
+              <h2>Buses</h2>
               <label className="bus-toggle"><input type="checkbox" checked={busEnabled}
                 onChange={event => setBusEnabled(event.target.checked)} /> Show live buses</label>
               <label className="bus-toggle"><input type="checkbox" checked={showBusStops}
                 onChange={event => setShowBusStops(event.target.checked)} /> Show bus stops</label>
               </div>
-              {(busEnabled || showBusStops) && <Suspense fallback={<p>Loading Busfinity…</p>}>
-                <RenderProfiler id="bus"><BusPanel catalog={busCatalog.data} snapshot={bus?.data} route={busRoute} setRoute={setBusRoute}
+              {(busEnabled || showBusStops) && <Suspense fallback={<p>Loading Buses…</p>}>
+                <PanelActivity.Provider value={busBoardVisible}><RenderProfiler id="bus"><BusPanel catalog={busCatalog.data} snapshot={bus?.data} route={busRoute} setRoute={setBusRoute}
                   geometry={busGeometry?.data} stop={busStop} setStop={selectBusStop} failed={!!bus?.failed}
                   catalogFailed={busCatalog.failed} retryCatalog={busCatalog.retry} live={busEnabled && !simulation.enabled}
                   showStops={showBusStops} stopsRouteOnly={busStopsRouteOnly} setStopsRouteOnly={setBusStopsRouteOnly}
-                  stopWalk={selectedBusWalk} /></RenderProfiler>
+                  stopWalk={selectedBusWalk} /></RenderProfiler></PanelActivity.Provider>
                 {busGeometry?.failed && <p role="status">Bus route geometry could not be refreshed.</p>}
               </Suspense>}
             </section>
 
             <details className="panel history-section" data-panel="plan" open={yourWayBackOpen}
               onToggle={event => setYourWayBackOpen(event.currentTarget.open)}>
-              <summary>Your Way Back</summary>
+              <summary>Journey planner</summary>
               {yourWayBackOpen && <Suspense fallback={<p>Loading return journey…</p>}>
-                <RenderProfiler id="your-way-back"><YourWayBack /></RenderProfiler>
+                <PanelActivity.Provider value={planVisible}><RenderProfiler id="your-way-back"><YourWayBack /></RenderProfiler></PanelActivity.Provider>
               </Suspense>}
             </details>
             {DevelopmentSimulationClock && <details className="panel history-section simulation-section" data-panel="more">
@@ -379,23 +386,28 @@ export default function App() {
               <Suspense fallback={<p>Loading simulator settings…</p>}><DevelopmentSimulationClock /></Suspense>
             </details>}
             <details className="panel history-section ttl-section" data-panel="more" onToggle={event => setTTLOpen(event.currentTarget.open)}>
-              <summary>TTLfinity</summary>
-              {ttlOpen && <Suspense fallback={<p>Loading alert lifecycle…</p>}><TTLPanel /></Suspense>}
+              <summary>Alert history</summary>
+              {ttlOpen && <Suspense fallback={<p>Loading alert lifecycle…</p>}><PanelActivity.Provider value={moreVisible}><TTLPanel /></PanelActivity.Provider></Suspense>}
             </details>
             <details className="panel history-section" data-panel="more" onToggle={event => setHistoryOpen(event.currentTarget.open)}>
-              <summary>Historyfinity</summary>
+              <summary>Service history</summary>
               {historyOpen && (simulation.enabled
-                ? <p role="status"><strong>Historyfinity unavailable in simulation mode.</strong> Simulated events are never recorded.</p>
-                : <Suspense fallback={<p>Loading history…</p>}><HistoryPanel onPath={showRun} /></Suspense>)}
+                ? <p role="status"><strong>Service history unavailable in simulation mode.</strong> Simulated events are never recorded.</p>
+                : <Suspense fallback={<p>Loading history…</p>}><PanelActivity.Provider value={moreVisible}><HistoryPanel onPath={showRun} /></PanelActivity.Provider></Suspense>)}
             </details>
-            <details className="panel history-section" data-panel="more">
+            <details className="panel history-section" data-panel="more" onToggle={event => {
+              const open = event.currentTarget.open
+              setIntelligenceOpen(open)
+              if (open) setIntelligenceLoaded(true)
+            }}>
               <summary>Intelligence Dashboard</summary>
-              <Suspense fallback={<p>Loading intelligence dashboard…</p>}><IntelligenceDashboard /></Suspense>
+              {intelligenceLoaded && <Suspense fallback={<p>Loading intelligence dashboard…</p>}>
+                <IntelligenceDashboard active={intelligenceOpen && moreVisible} /></Suspense>}
             </details>
             {PollfinityDiagnosticsPanel && <Suspense fallback={null}><PollfinityDiagnosticsPanel /></Suspense>}
             <section className="panel" data-panel="more">
               <fieldset className="motion-settings">
-                <legend>Motionfinity</legend>
+                <legend>Vehicle animation</legend>
                 <label><input type="radio" name="motion" checked={smooth} onChange={() => setSmooth(true)} /> Smooth movement</label>
                 <label><input type="radio" name="motion" checked={!smooth} onChange={() => setSmooth(false)} /> Raw reported positions</label>
               </fieldset>

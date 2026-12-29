@@ -1,3 +1,4 @@
+import { usePanelActive } from '../panelActivity.ts'
 import { memo, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { stationKey } from '../../shared/stationNames.ts'
@@ -67,6 +68,7 @@ function EventDescription({ event }: { event: HistoryEvent }) {
  * @returns a JSX element displaying the list of events for the departure record
  */
 function DepartureEvents({ id }: { id: number }) {
+  const active = usePanelActive()
   const [events, setEvents] = useState<HistoryEvent[]>([])
   const [next, setNext] = useState<number | null>(null)
   const [cursor, setCursor] = useState<number>()
@@ -75,6 +77,7 @@ function DepartureEvents({ id }: { id: number }) {
   const path = useMemo(() => '/api/history?departure=' + id + (cursor ? '&before=' + cursor : ''), [id, cursor])
 
   useEffect(() => {
+    if (!active) return
     return subscribePoll(path, {
       intervalMs: 0,
       run: signal => historyJson<HistoryPage>(path, signal),
@@ -92,7 +95,7 @@ function DepartureEvents({ id }: { id: number }) {
         }
       },
     })
-  }, [path, cursor])
+  }, [path, cursor, active])
 
   return <>
     <ol className="history-record-events">
@@ -153,7 +156,8 @@ function StorageOverview() {
   const [report, setReport] = useState<StorageReport>()
   const [failed, setFailed] = useState(false)
   const { status } = useConnectivity()
-  const disconnected = isDisconnected(status)
+  const active = usePanelActive()
+  const disconnected = isDisconnected(status) || !active
   useEffect(() => {
     if (disconnected) return
     return subscribePoll('/api/history/storage', {
@@ -175,7 +179,7 @@ function StorageOverview() {
   const utilization = report.budgetUtilization === null ? null : Math.round(report.budgetUtilization * 100)
   return (
     <details className="storage-overview" open>
-      <summary>Storagefinity</summary>
+      <summary>Storage</summary>
       <p>Total database size {formatBytes(report.totalBytes)} ({formatBytes(report.databaseBytes)} database
         {report.walBytes > 0 && <> · {formatBytes(report.walBytes)} WAL</>}
         {report.shmBytes > 0 && <> · {formatBytes(report.shmBytes)} shared memory</>})</p>
@@ -223,7 +227,8 @@ function HistoryOverview() {
   const [stats, setStats] = useState<HistoryStats>()
   const [failed, setFailed] = useState(false)
   const { status } = useConnectivity()
-  const disconnected = isDisconnected(status)
+  const active = usePanelActive()
+  const disconnected = isDisconnected(status) || !active
   useEffect(() => {
     if (disconnected) return
     return subscribePoll('/api/history/stats', {
@@ -272,8 +277,10 @@ export default memo(function HistoryPanel({ station, onPath }: { station?: strin
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const query = search(filters).toString()
+  const active = usePanelActive()
 
   useEffect(() => {
+    if (!active) return
     const abort = new AbortController()
     void historyJson<HistoryPage>('/api/history?' + query, abort.signal).then(page => {
       if (abort.signal.aborted) return
@@ -287,7 +294,7 @@ export default memo(function HistoryPanel({ station, onPath }: { station?: strin
       setLoading(false)
     })
     return () => abort.abort()
-  }, [query])
+  }, [query, active])
 
   function apply(event: FormEvent) {
     event.preventDefault()

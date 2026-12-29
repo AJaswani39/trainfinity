@@ -1,3 +1,4 @@
+import { usePanelActive } from '../panelActivity.ts'
 import { useEffect, useState } from 'react'
 import { Timer } from 'lucide-react'
 import { alertStatus } from '../../shared/alerts.ts'
@@ -47,7 +48,8 @@ function NoticeTiming({ notice }: { notice: LifecycleNotice }) {
 
 function Timeline({ incident }: { incident: number }) {
   const { status } = useConnectivity()
-  const disconnected = isDisconnected(status)
+  const active = usePanelActive()
+  const disconnected = isDisconnected(status) || !active
   const [before, setBefore] = useState<number>()
   const [page, setPage] = useState<{ events: LifecycleEvent[]; next: number | null }>()
   const [error, setError] = useState(false)
@@ -120,7 +122,8 @@ function Incident({ incident }: { incident: LifecycleIncident }) {
 
 export default function TTLPanel() {
   const { status: connection } = useConnectivity()
-  const disconnected = isDisconnected(connection)
+  const active = usePanelActive()
+  const disconnected = isDisconnected(connection) || !active
   const [line, setLine] = useDisplayPreference('ttl-line', '', isSmallString)
   const [status, setStatus] = useDisplayPreference('ttl-status', '', (value): value is LifecycleStatus | '' =>
     value === '' || lifecycleStatuses.some(status => status === value))

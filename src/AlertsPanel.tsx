@@ -82,8 +82,8 @@ export const AlertsPanel = memo(function AlertsPanel({ snapshot, unavailable, no
     b.cancellations - a.cancellations || a.label.localeCompare(b.label))[0]
 
   return (
-    <section className="panel alerts-panel" aria-label="Keenchhfinity">
-      <h2><AlertTriangle size={17} /> Keenchhfinity
+    <section className="panel alerts-panel" aria-label="Service alerts">
+      <h2><AlertTriangle size={17} /> Service alerts
         <span className="alert-cancellation-count" aria-label={`${snapshot ? activeCancellations : 0} active cancellation notices`}>
           {snapshot ? activeCancellations : '—'} active cancellations
         </span>

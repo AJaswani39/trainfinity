@@ -13,9 +13,9 @@ export default function PollfinityDiagnostics() {
     return () => window.clearInterval(timer)
   }, [])
   return (
-    <section className="panel pollfinity-diagnostics" aria-label="Pollfinity diagnostics (development only)">
-      <h2>Pollfinity diagnostics</h2>
-      <p role="status">Development only. Polling rows count Pollfinity-managed polls; API rows count every fetchApi request including the health probe and retries.</p>
+    <section className="panel pollfinity-diagnostics" aria-label="Update diagnostics (development only)">
+      <h2>Update diagnostics</h2>
+      <p role="status">Development only. Polling rows count Update diagnostics-managed polls; API rows count every fetchApi request including the health probe and retries.</p>
       <dl>
         <dt>Requests per minute</dt><dd>{diagnostics.requestsPerMinute}</dd>
         <dt>API requests per minute</dt><dd>{diagnostics.apiRequestsPerMinute}</dd>
@@ -34,7 +34,7 @@ export default function PollfinityDiagnostics() {
         <li key={entry.key}>{entry.key} · {entry.inFlight ? 'in flight' : entry.timerActive ? 'scheduled' : 'idle'}
           {entry.failures ? ' · ' + entry.failures + ' consecutive failures' : ''}</li>
       ))}</ul>}
-      <h3>Renderfinity diagnostics</h3>
+      <h3>Rendering diagnostics</h3>
       {!!renders.sections.length && <ul className="pollfinity-entries">{renders.sections.map(section => (
         <li key={section.id}>{section.id} · {section.renders} renders · {section.totalMs} ms total · {section.maxMs} ms max</li>
       ))}</ul>}
@@ -44,7 +44,7 @@ export default function PollfinityDiagnostics() {
       {!!renders.selectors.length && <ul className="pollfinity-entries">{renders.selectors.map(item => (
         <li key={item.name}>{item.name} · {item.recomputations} recomputations</li>
       ))}</ul>}
-      <h3>Mapfinity diagnostics</h3>
+      <h3>Live map diagnostics</h3>
       <dl>
         <dt>Total vehicles in enabled layers</dt><dd>{mapMetrics.totalTrains + mapMetrics.totalBuses}</dd>
         <dt>Rendered vehicle markers and clusters</dt><dd>{mapMetrics.renderedTrains + mapMetrics.renderedBuses + mapMetrics.renderedBusClusters}</dd>

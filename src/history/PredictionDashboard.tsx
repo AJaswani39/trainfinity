@@ -193,7 +193,7 @@ export default memo(function PredictionDashboard() {
   return (
     <section className="prediction-dashboard" aria-label="Historical prediction analysis">
       <h2>
-        <AlertTriangle size={20} aria-hidden="true" /> Predictionfinity — Historical Prediction Analysis
+        <AlertTriangle size={20} aria-hidden="true" /> Prediction accuracy — Historical Prediction Analysis
       </h2>
       <p className="prediction-generated">Report generated <Time at={report.generatedAt} /></p>
       <ExportButton kind="predictions" params={applied} />
@@ -245,11 +245,11 @@ export default memo(function PredictionDashboard() {
           <HistoryMetric variant="prediction" label="Original final scheduled departures" value={number(finalTripPredictions.originalFinalDepartures)} />
           <HistoryMetric variant="prediction" label="Promoted ultimate departures" value={number(finalTripPredictions.promotedUltimateDepartures)} />
           <HistoryMetric variant="prediction" label="Final viable journey predictions" value={number(finalTripPredictions.finalViableJourneyPredictions)} />
-          <HistoryMetric variant="prediction" label="Instability near Death Gates" value={number(finalTripPredictions.instabilityNearDeathGates)} />
+          <HistoryMetric variant="prediction" label="Instability near final-departure changes" value={number(finalTripPredictions.instabilityNearDeathGates)} />
           <HistoryMetric variant="prediction" label="Predictions persisting for cancelled ultimate trips" value={number(finalTripPredictions.predictionsPersistingForCancelledUltimateTrips)} />
           <HistoryMetric variant="prediction" label="Prediction changes affecting final connections" value={number(finalTripPredictions.predictionChangesAffectingFinalConnections)} />
         </div>
-        <p className="prediction-note">Integrates with LastTrainfinity (original final departures) and Promotionfinity (promoted ultimate departures). Death Gate = promotion of a final scheduled departure due to confirmed cancellation. Distinction preserved between scheduled, predicted, observed, and confirmed cancelled events.</p>
+        <p className="prediction-note">Integrates with Journey planner (original final departures) and Final service changes (promoted ultimate departures). Final departure changes require confirmed cancellation evidence. Distinction preserved between scheduled, predicted, observed, and confirmed cancelled events.</p>
       </HistorySection>
 
       <HistorySection className="prediction-section" title={<>Observation Coverage</>}>
