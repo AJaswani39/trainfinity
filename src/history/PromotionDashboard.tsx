@@ -41,7 +41,7 @@ const filterFields: HistoryFilterField[] = [
 
 export default memo(function PromotionDashboard() {
   const [applied, setApplied] = useReportFilters(initialFilters, 'promotions')
-  const { data: report, error, isLoading } = useHistoryReport<PromotionReport>('/api/history/promotions', applied)
+  const { data: report, error, isLoading, stale } = useHistoryReport<PromotionReport>('/api/history/promotions', applied)
 
   const filters = <HistoryFilters
     fields={filterFields}
@@ -53,13 +53,13 @@ export default memo(function PromotionDashboard() {
     showReset={false}
     className="promotion-filters"
   />
-  if (!report) return <>{filters}<ReportStatus label="Final service changes" error={error} isLoading={isLoading} /></>
+  if (!report) return <>{filters}<ReportStatus label="Final service changes" error={error} isLoading={isLoading} stale={stale} /></>
 
   const { summary, byRoute, byStation, byDirection, byDestination, byHour, byDayOfWeek, chainedSequences, retroactiveDeathGates, cascadingTransferFailures, deathGateReversals, records, warnings, metricSupport, observationCoverage, serviceRange } = report
 
   return (
     <section className="promotion-dashboard" aria-label="Final service changes Dashboard">
-      <h2>Final service changes</h2><ReportStatus label="Final service changes" error={error} generatedAt={report.generatedAt} />
+      <h2>Final service changes</h2><ReportStatus label="Final service changes" error={error} generatedAt={report.generatedAt} stale={stale} />
       {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}</p>}
       <ExportButton kind="promotions" params={applied} />
 

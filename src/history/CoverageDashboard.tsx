@@ -49,9 +49,9 @@ function CoverageMetric({ icon: Icon, label, value, note }: { icon: React.Compon
 const coverageParams: Record<string, string> = {}
 
 export default memo(function CoverageDashboard() {
-  const { data: report, error, isLoading } = useHistoryReport<CoverageReport>('/api/history/coverage', coverageParams, { intervalMs: 30_000 })
+  const { data: report, error, isLoading, stale } = useHistoryReport<CoverageReport>('/api/history/coverage', coverageParams, { intervalMs: 30_000 })
 
-  if (!report) return <ReportStatus label="Coverage report" error={error} isLoading={isLoading} />
+  if (!report) return <ReportStatus label="Coverage report" error={error} isLoading={isLoading} stale={stale} />
 
   const completeDays = report.coverageByDate.filter(day => day.complete).length
   const incompleteDays = report.coverageByDate.filter(day => !day.complete).length
@@ -60,7 +60,7 @@ export default memo(function CoverageDashboard() {
   return (
     <section className="coverage-dashboard" aria-label="Data coverage and integrity">
       <h2><Database size={20} /> Data coverage — Historical Data Integrity and Coverage</h2>
-      <ReportStatus label="Coverage report" error={error} generatedAt={report.generatedAt} />
+      <ReportStatus label="Coverage report" error={error} generatedAt={report.generatedAt} stale={stale} />
       <ExportButton kind="coverage" params={{}} />
 
       <div className="coverage-grid">

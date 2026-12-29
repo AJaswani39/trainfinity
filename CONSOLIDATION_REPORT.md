@@ -23,7 +23,7 @@ See [the dashboard guide](INTELLIGENCE_DASHBOARD.md), [Phase 9.3.1](PHASE_9_3_1.
 ## Latest validation
 
 - 349 source regression tests passed, zero failures, including lifecycle, history, journeys, return integration and script tests.
-- 14 Chromium interaction/timer checks passed; desktop, 390 px and 320 px mobile viewports used retained-report replay with explicit delayed/error/empty fixtures.
+- 15 Chromium interaction/timer checks passed; desktop, 390 px and 320 px mobile viewports used retained-report replay with explicit delayed/error/empty fixtures.
 - Focused intelligence tests, lint (no warnings), app/server TypeScript and web/PWA/mobile asset builds passed.
 - Benchmarkfinity: 14 areas, 10 stress scenarios, zero failed leak checks. Cold retained SQL was measured independently on isolated read-only snapshots.
 

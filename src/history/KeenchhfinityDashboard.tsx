@@ -41,7 +41,7 @@ const filterFields: HistoryFilterField[] = [
 
 const CancellationHistory = memo(function CancellationHistory() {
   const [applied, setApplied] = useReportFilters(initialFilters, 'cancellations')
-  const { data: report, error, isLoading } = useHistoryReport<CancellationReport>('/api/history/cancellations', applied)
+  const { data: report, error, isLoading, stale } = useHistoryReport<CancellationReport>('/api/history/cancellations', applied)
 
   const filters = <HistoryFilters
     fields={filterFields}
@@ -52,7 +52,7 @@ const CancellationHistory = memo(function CancellationHistory() {
     }}
     className="cancellation-filters"
   />
-  if (!report) return <>{filters}<ReportStatus label="Cancellation report" error={error} isLoading={isLoading} /></>
+  if (!report) return <>{filters}<ReportStatus label="Cancellation report" error={error} isLoading={isLoading} stale={stale} /></>
 
   const { summary, byRoute, byStation, byDirection, byHour, byDayOfWeek, finalTrips, consecutiveSequences, reinstatements, records, warnings, serviceRange } = report
 
@@ -61,7 +61,7 @@ const CancellationHistory = memo(function CancellationHistory() {
       <h2>
         <AlertTriangle size={20} aria-hidden="true" /> Cancellation history
       </h2>
-      <ReportStatus label="Cancellation report" error={error} generatedAt={report.generatedAt} />
+      <ReportStatus label="Cancellation report" error={error} generatedAt={report.generatedAt} stale={stale} />
       <ExportButton kind="cancellations" params={applied} />
 
       {filters}

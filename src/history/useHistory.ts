@@ -9,6 +9,7 @@ export interface HistoryReportState<T> {
   data: T | undefined
   error: Error | undefined
   isLoading: boolean
+  stale?: boolean
 }
 
 /** History reports use bounded, single-flight polling instead of refreshing on every feed event. */
@@ -57,6 +58,8 @@ export function useHistoryReport<T>(
   }, [url, enabled, disconnected, intervalMs, active])
 
   // A changed scope must never expose the previous scope's rows or export controls.
-  return sample.url === url ? { ...sample, isLoading: sample.isLoading && enabled && active && !disconnected }
-    : { data: undefined, error: undefined, isLoading: enabled && active && !disconnected }
+  const sameScope = sample.url === url
+  const showingStale = sameScope && disconnected && sample.data !== undefined && sample.error === undefined
+  return sameScope ? { ...sample, isLoading: sample.isLoading && enabled && active && !disconnected, stale: showingStale }
+    : { data: undefined, error: undefined, isLoading: enabled && active && !disconnected, stale: false }
 }

@@ -175,7 +175,7 @@ function StabilityTable({ groups, title }: { groups: { label: string; stats: { t
 
 export default memo(function PredictionDashboard() {
   const [applied, setApplied] = useReportFilters(initialFilters, 'predictions')
-  const { data: report, error, isLoading } = useHistoryReport<PredictionReport>('/api/history/predictions', applied)
+  const { data: report, error, isLoading, stale } = useHistoryReport<PredictionReport>('/api/history/predictions', applied)
 
   const filters = <HistoryFilters
     fields={filterFields}
@@ -186,7 +186,7 @@ export default memo(function PredictionDashboard() {
     }}
     className="prediction-filters"
   />
-  if (!report) return <>{filters}<ReportStatus label="Prediction report" error={error} isLoading={isLoading} /></>
+  if (!report) return <>{filters}<ReportStatus label="Prediction report" error={error} isLoading={isLoading} stale={stale} /></>
 
   const { summary, accuracyByHorizon, accuracyByRoute, accuracyByStation, accuracyByDirection, accuracyByHour, accuracyByDayOfWeek, stabilityByRoute, stabilityByStation, cancellationPredictions, finalTripPredictions, observationCoverage, warnings, metricSupport, serviceRange } = report
 
@@ -195,7 +195,7 @@ export default memo(function PredictionDashboard() {
       <h2>
         <AlertTriangle size={20} aria-hidden="true" /> Prediction accuracy — Historical Prediction Analysis
       </h2>
-      <ReportStatus label="Prediction report" error={error} generatedAt={report.generatedAt} />
+      <ReportStatus label="Prediction report" error={error} generatedAt={report.generatedAt} stale={stale} />
       <ExportButton kind="predictions" params={applied} />
 
       {filters}

@@ -64,7 +64,7 @@ const filterFields: HistoryFilterField[] = [
 
 export default memo(function DelayDashboard() {
   const [applied, setApplied] = useReportFilters(initialFilters, 'delay')
-  const { data: report, error, isLoading } = useHistoryReport<DelayReport>('/api/history/delay', applied)
+  const { data: report, error, isLoading, stale } = useHistoryReport<DelayReport>('/api/history/delay', applied)
 
   const filters = <HistoryFilters
     fields={filterFields}
@@ -75,7 +75,7 @@ export default memo(function DelayDashboard() {
     }}
     className="delay-filters"
   />
-  if (!report) return <>{filters}<ReportStatus label="Delay report" error={error} isLoading={isLoading} /></>
+  if (!report) return <>{filters}<ReportStatus label="Delay report" error={error} isLoading={isLoading} stale={stale} /></>
 
   const { summary, byLine, byDirection, byStation, byHour, byDayOfWeek, delayDistribution, coverage, warnings, serviceRange } = report
   const observed = summary.observed
@@ -86,7 +86,7 @@ export default memo(function DelayDashboard() {
       <h2>
         <Clock size={20} aria-hidden="true" /> Delays — Historical Delay Analysis
       </h2>
-      <ReportStatus label="Delay report" error={error} generatedAt={report.generatedAt} />
+      <ReportStatus label="Delay report" error={error} generatedAt={report.generatedAt} stale={stale} />
       <ExportButton kind="delay" params={applied} />
 
       {filters}

@@ -186,6 +186,22 @@ try {
     assert.equal(latest('/api/history/delay').line, undefined)
     assert.equal(latest('/api/history/delay').station, undefined)
   })
+  await check('bus evidence quality remains selectable and reaches the reliability report', async () => {
+    await shared().locator('select').nth(0).selectOption('bus')
+    await shared().getByLabel('Bus route', { exact: true }).fill('84')
+    await shared().getByLabel('Bus stop ID', { exact: true }).fill('123')
+    await apply(); await settle()
+    assert.equal(latest('/api/history/reliability').mode, 'bus')
+    const evidence = page.locator('#connection').getByLabel('Evidence Quality')
+    await evidence.selectOption('all')
+    assert.equal(await page.locator('#connection').getByLabel('Transfer Mode').locator('option[value=rail-to-rail]').isDisabled(), true)
+    await page.locator('#connection').getByRole('button', { name: 'Apply filters', exact: true }).click()
+    await settle()
+    assert.equal(latest('/api/history/reliability').evidenceQuality, 'all')
+    assert.match(await page.locator('#connection').innerText(), /No observed feasibility data available/)
+    await shared().locator('select').nth(0).selectOption('rail')
+    await apply(); await settle()
+  })
   await check('old delayed report never replaces a newer scope and old data disappears during loading', async () => {
     delayOld = true
     const oldRequest = page.waitForRequest(request => request.url().includes('/api/history/delay?') && new URL(request.url()).searchParams.get('line') === 'RED')

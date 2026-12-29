@@ -131,7 +131,7 @@ const filterFields: HistoryFilterField[] = [
       <label>
         Evidence Quality
         <select value={filters.evidenceQuality ?? ''} onChange={event => setFilters({ ...filters, evidenceQuality: event.target.value })}>
-          {evidenceQualityOptions.map(opt => <option key={opt.value} value={opt.value} disabled={filters.mode === 'bus' && opt.value !== 'bus-to-bus'}>{opt.label}</option>)}
+          {evidenceQualityOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
         </select>
       </label>
     ),
@@ -176,7 +176,7 @@ const filterFields: HistoryFilterField[] = [
 
 export default memo(function ReliabilityDashboard() {
   const [applied, setApplied] = useReportFilters(initialFilters, 'reliability')
-  const { data: report, error, isLoading } = useHistoryReport<ReliabilityReport>('/api/history/reliability', applied)
+  const { data: report, error, isLoading, stale } = useHistoryReport<ReliabilityReport>('/api/history/reliability', applied)
 
   const filters = <HistoryFilters
     fields={filterFields}
@@ -185,7 +185,7 @@ export default memo(function ReliabilityDashboard() {
     onApply={next => setApplied(next)}
     className="reliability-filters"
   />
-  if (!report) return <>{filters}<ReportStatus label="Reliability report" error={error} isLoading={isLoading} /></>
+  if (!report) return <>{filters}<ReportStatus label="Reliability report" error={error} isLoading={isLoading} stale={stale} /></>
 
   const {
     summary, connectionsByTransferStation, connectionsByIncomingRoute, connectionsByConnectingRoute,
@@ -200,7 +200,7 @@ export default memo(function ReliabilityDashboard() {
       <h2>
         <Clock size={20} aria-hidden="true" /> Connection reliability — Historical Connection Reliability
       </h2>
-      <ReportStatus label="Reliability report" error={error} generatedAt={report.generatedAt} />
+      <ReportStatus label="Reliability report" error={error} generatedAt={report.generatedAt} stale={stale} />
       <ExportButton kind="reliability" params={applied} />
       {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}</p>}
       {busEvidence && <p className="panel-note">Bus reliability uses modeled bus-to-bus connections and prediction-based margins. Sample quality describes modeled samples; coverage describes service days with connections. These are not observed boarding outcomes or confidence scores.</p>}

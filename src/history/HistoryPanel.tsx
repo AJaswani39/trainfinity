@@ -156,7 +156,7 @@ function formatBytes(bytes: number) {
  */
 function StorageOverview() {
   const [expanded, setExpanded] = useState(true)
-  const { data: report, error } = useHistoryReport<StorageReport>('/api/history/storage', {}, { enabled: expanded })
+  const { data: report, error, stale } = useHistoryReport<StorageReport>('/api/history/storage', {}, { enabled: expanded })
   const failed = !!error
 
   const toggleStorage = (event: React.SyntheticEvent<HTMLDetailsElement>) => {
@@ -208,7 +208,7 @@ function StorageOverview() {
             {row.kind} · {row.certainty} · {row.source}: {row.records.toLocaleString()}</li>)}
         </ul>
       </details>
-      <ReportStatus label="Storage report" generatedAt={report.generatedAt} error={error} />
+      <ReportStatus label="Storage report" generatedAt={report.generatedAt} error={error} stale={stale} />
     </details>
   )
 }
@@ -217,7 +217,7 @@ function StorageOverview() {
  * @returns a JSX element displaying an overview of the history statistics, including total size, retention, event counts, and monitoring gaps
  */
 function HistoryOverview() {
-  const { data: stats, error } = useHistoryReport<HistoryStats>('/api/history/stats', {})
+  const { data: stats, error, stale } = useHistoryReport<HistoryStats>('/api/history/stats', {})
   const failed = !!error
 
   if (failed && !stats) return <p>Database statistics unavailable.</p>
@@ -225,6 +225,7 @@ function HistoryOverview() {
   return (
     <div className="history-overview">
       {error && <p role="alert">Database statistics refresh failed. Showing the last successful values.</p>}
+      {stale && !error && <p role="status">Database statistics may be stale — backend unavailable, showing the last successful values.</p>}
       <p>{(stats.bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 0 })} KB on disk · {stats.retentionDays}-day retention</p>
       <p>{stats.departures.toLocaleString()} departure records · {stats.events.toLocaleString()} events</p>
       <p>{stats.positions.toLocaleString()} position observations across {stats.runs.toLocaleString()} train runs</p>
