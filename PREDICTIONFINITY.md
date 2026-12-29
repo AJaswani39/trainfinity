@@ -1,12 +1,14 @@
 # Predictionfinity — Historical MARTA Departure Prediction Analysis
 
+Current through Phase 9.3.2 (2026-12-29). [Dashboard guide](INTELLIGENCE_DASHBOARD.md) and [validation/evidence limits](PHASE_9_3_2.md) supersede old standalone-panel and empty-bus descriptions.
+
 ## Overview
 
-Predictionfinity evaluates the accuracy, stability, and reliability of historical MARTA rail and bus departure predictions using the retained history database. It provides a comprehensive dashboard (`GET /api/history/predictions`, **Predictionfinity** panel) for analyzing how well MARTA's real-time predictions match actual outcomes, how stable predictions are over time, and how predictions behave during service disruptions.
+Predictionfinity evaluates the accuracy, stability, and reliability of historical MARTA rail and bus departure predictions using the retained history database. It provides a comprehensive dashboard (`GET /api/history/predictions`, **Prediction accuracy** section of the Intelligence Dashboard) for analyzing how well MARTA's real-time predictions match actual outcomes, how stable predictions are over time, and how predictions behave during service disruptions.
 
 **Endpoint:** `GET /api/history/predictions`
-**Panel:** More → Predictionfinity
-**Data source:** Retained SQLite history (`.trainfinity/history.sqlite`)
+**Panel:** More → Intelligence Dashboard → Prediction accuracy
+**Data source:** Rail history (`.trainfinity/history.sqlite`) and the separate matched-update bus archive (`.bus.sqlite` suffix)
 
 ## Features
 
@@ -87,7 +89,7 @@ Correlates predictions with explicitly confirmed cancellations:
 | `to` | `YYYY-MM-DD` | End of date range (GTFS service day) |
 | `mode` | `rail` \| `bus` | Transit mode (default: rail) |
 | `line` | string | Rail line code (GOLD, RED, BLUE, GREEN) or bus route |
-| `direction` | `N` \| `S` \| `E` \| `W` | Direction |
+| `direction` | `N` \| `S` \| `E` \| `W` | Rail direction; ignored with a warning for bus predictions |
 | `station` | string | Station name (normalized to station key) |
 | `finalTripsOnly` | boolean | Analyze only final trips (default: false) |
 
@@ -100,7 +102,7 @@ Correlates predictions with explicitly confirmed cancellations:
 | `service-days-missing` | warning | N service days in range lack scheduled departures; prediction analysis may be incomplete |
 | `no-prediction-data` | info | No predictions match the selected range and filters |
 | `no-verified-observations` | warning | No verified observations available; accuracy metrics unavailable |
-| `no-bus-prediction-data` | info | No bus prediction data available; bus schedule and position history not collected |
+| `no-bus-prediction-data` | info | No usable bus prediction data for this report; archive availability and metric support must be checked |
 
 ### 8. Metric Support Matrix
 
@@ -123,35 +125,9 @@ Correlates predictions with explicitly confirmed cancellations:
 
 ## API Response Structure
 
-```typescript
-interface PredictionReport {
-  generatedAt: number
-  schemaVersion: number
-  scope: PredictionScope
-  serviceRange: { from: string | null; to: string | null; days: number }
-  summary: {
-    totalPredictionsAnalyzed: number
-    totalTripStopEvents: number
-    accuracyAvailable: boolean
-    stabilityAvailable: boolean
-    cancellationIntegrationAvailable: boolean
-    finalTripIntegrationAvailable: boolean
-  }
-  accuracyByHorizon: { label: string; horizons: Record<PredictionHorizon, PredictionAccuracyStats> }[]
-  accuracyByRoute: PredictionAccuracyGroup[]
-  accuracyByStation: PredictionAccuracyGroup[]
-  accuracyByDirection: PredictionAccuracyGroup[]
-  accuracyByHour: PredictionAccuracyGroup[]
-  accuracyByDayOfWeek: PredictionAccuracyGroup[]
-  stabilityByRoute: PredictionStabilityGroup[]
-  stabilityByStation: PredictionStabilityGroup[]
-  cancellationPredictions: CancellationPredictionStats
-  finalTripPredictions: FinalTripPredictionStats
-  observationCoverage: ObservationCoverage
-  warnings: DataQualityWarning[]
-  metricSupport: MetricSupport[]
-}
-```
+The authoritative `PredictionReport`, `PredictionScope`, horizon, group and warning types live in [shared/history.ts](shared/history.ts); avoid maintaining a second copied interface here. Responses include `generatedAt`, `lastCollectedAt`, `schemaVersion`, scope/service range, summary availability flags, horizon/route/station/direction/hour/weekday groups, stability groups, cancellation/final-trip integration, observation coverage, warnings and metric support.
+
+Dates are inclusive service-day labels. Report/export requests share validation. Blank dates use the latest retained day where requested; invalid calendar dates and combined mode are rejected. See the [shared-filter contract](INTELLIGENCE_DASHBOARD.md#filters-and-evidence).
 
 ## Related Files
 
@@ -159,7 +135,7 @@ interface PredictionReport {
 - `server/history/database.ts` — `HistoryDatabase.predictionReport()` method
 - `server/history/routes.ts` — `GET /api/history/predictions` endpoint
 - `server/history/worker.ts` — Worker command handler
-- `server/history/prediction.test.ts` — 25 deterministic regression tests
+- `server/history/prediction.test.ts` — deterministic rail/prediction regressions; bus archive cases also run in `server/bus.test.ts`
 - `src/history/PredictionDashboard.tsx` — React dashboard component
 - `shared/history.ts` — TypeScript types (`PredictionReport`, `PredictionScope`, etc.)
 
@@ -179,4 +155,4 @@ node --import tsx --test server/history/prediction.test.ts
 - **Deduplication:** Within each horizon, duplicate snapshots for the same trip-stop-event are collapsed by keeping the latest prediction (`at` timestamp).
 - **Attribution:** Trip-stop-event identity uses `departureId` when present; otherwise composite key of line/direction/destination/station/serviceDate/targetAt.
 - **Service day:** GTFS service day uses 3:00 AM Atlanta cutoff (normalized via `normalizeServiceDate`).
-- **Bus mode:** Returns empty report with `no-bus-prediction-data` warning; bus position/prediction history not yet collected.
+- **Bus mode:** Reads retained matched updates/schedules through `BusReportArchive.prediction()`. Prediction stability and cancellation/final-trip evidence are available where retained. Bus delay-versus-schedule fields are not forecast-versus-realized error; independently observed arrival outcomes remain unavailable. Read `metricSupport`, warnings and sample sizes rather than treating bus and rail horizon values as interchangeable accuracy evidence.

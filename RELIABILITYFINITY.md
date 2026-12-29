@@ -1,18 +1,20 @@
 # Reliabilityfinity — Historical Transit Connection Reliability Analysis
 
+Current through Phase 9.3.2 (2026-12-29). [Mode-aware field catalog and retained evidence](PHASE_9_3_2.md#reliability-fields-and-future-journey-specific-use) is the current contract reference. Historical builder scenarios below do not establish that all transfer modes have collected production evidence.
+
 ## Overview
 
-Reliabilityfinity evaluates the historical reliability of transit connections, transfer feasibility, and end-to-end journey vulnerability using the retained history database. It provides a comprehensive dashboard (`GET /api/history/reliability`, **Reliabilityfinity** panel) for analyzing how reliably passengers could make connections across the MARTA rail and bus network, integrating data from all previous Intelligencefinity phases.
+Reliabilityfinity evaluates the historical reliability of transit connections, transfer feasibility, and end-to-end journey vulnerability using the retained history database. It provides a comprehensive dashboard (`GET /api/history/reliability`, **Connection reliability** section of the Intelligence Dashboard) for analyzing how reliably passengers could make connections across the MARTA rail and bus network, integrating data from all previous Intelligencefinity phases.
 
 **Endpoint:** `GET /api/history/reliability`
-**Panel:** More → Reliabilityfinity
-**Data source:** Retained SQLite history (`.trainfinity/history.sqlite`)
+**Panel:** More → Intelligence Dashboard → Connection reliability
+**Data source:** Rail history (`.trainfinity/history.sqlite`) and the separate matched-update bus archive (`.bus.sqlite` suffix)
 
 ## Features
 
 ### 1. Transfer Analysis
 
-Supports historical analysis of four transfer types:
+The shared types and deterministic builder fixtures represent four transfer types. The production rail reader reconstructs its rail cohort; Bus mode derives bus-to-bus connections. Mixed-mode historical collection/aggregation is not established by these enum values:
 
 | Transfer Type | Description |
 |---------------|-------------|
@@ -57,7 +59,7 @@ Statistics computed:
 
 ### 3. Historical Reliability Metrics
 
-Where sufficient verified observations exist:
+For the Rail historical-reliability object, where observed evidence exists (see the Bus distinction immediately below):
 
 | Metric | Definition |
 |--------|------------|
@@ -72,7 +74,11 @@ Where sufficient verified observations exist:
 | Observation coverage | Observed connections / total reconstructed connections |
 | Evidence quality | **Insufficient** (<10), **Sparse** (10–29), **Sufficient** (≥30) |
 
-**Denominators are explicit.** Incomplete observations are never treated as successful or failed connections. Percentages are not calculated when evidence is insufficient. Predicted feasibility is kept strictly separate from observed feasibility.
+**Denominators are explicit.** Incomplete observations are never treated as successful or failed connections. Rates are null with zero observed samples. Nonzero sparse/insufficient samples can still yield rates accompanied by evidence-quality warnings; the count thresholds are not calibrated confidence. Predicted feasibility is kept strictly separate from observed feasibility.
+
+### Mode-dependent legacy fields
+
+In Bus mode, the same `historicalReliability` shape uses modeled connection counts, prediction-based median/P10 margins and service-day coverage. Observed feasibility counts remain zero and rates null. A `sufficient` modeled sample label is not sufficient observed evidence. The current UI names these bases explicitly. Never pass the bare bus object to a journey evaluator as observed reliability; retain `scope.mode`, freshness, warnings and metric support. No automatic historical adapter currently supplies `useReturnJourney`.
 
 ### 4. Final Journey Reliability
 
@@ -147,9 +153,9 @@ Supported filters:
 |-----------|------|-------------|
 | `from`, `to` | `YYYY-MM-DD` | Date range (GTFS service day) |
 | `line` | string | Rail line code or bus route |
-| `direction` | `N`\|`S`\|`E`\|`W` | Direction |
-| `station` | string | Transfer station |
-| `destination` | string | Destination |
+| `direction` | `N`\|`S`\|`E`\|`W` | Rail direction; unavailable for bus reliability |
+| `station` | string | Rail station key or bus stop ID |
+| `destination` | string | Rail destination; unavailable for bus reliability |
 | `transferStation` | string | Specific transfer station |
 | `incomingRoute` | string | Incoming route filter |
 | `connectingRoute` | string | Connecting route filter |
@@ -160,7 +166,7 @@ Supported filters:
 | `evidenceQuality` | string | `all`\|`scheduled`\|`predicted`\|`observed` |
 | `mode` | `rail`\|`bus` | Transit mode |
 
-Handles incomplete datasets and unsupported queries gracefully.
+Unsupported combined mode and invalid dates are rejected. A requested transfer mode does not create missing source evidence; inspect warnings and metric support. Shared dates/hour and local transfer/evidence controls are described in the [dashboard guide](INTELLIGENCE_DASHBOARD.md).
 
 ### 8. Reliabilityfinity Dashboard
 
@@ -194,87 +200,23 @@ Descriptive classifications based on transfer margin:
 | Classification | Threshold | Meaning |
 |----------------|-----------|---------|
 | Comfortable | ≥ 10 min | Ample transfer time |
-| Narrow | 5–10 min | Adequate but tight |
-| Critical | 2–5 min | High risk of miss |
+| Narrow | 2 min ≤ margin < 10 min | Tight margin |
+| Critical | 0 ≤ margin < 2 min | Very small nonnegative margin |
 | Infeasible | < 0 min | Cannot make connection |
-| Unknown | No observed data | Evidence insufficient |
+| Unknown | No usable margin | No scheduled/predicted/observed margin |
 
-**Thresholds are configurable and documented** (see `RISK_THRESHOLDS` in `server/history/reliability.ts`).
+**These are code constants, not a confidence model or a dashboard configuration control.** `classifyRisk` uses the observed margin when available, otherwise predicted, otherwise scheduled. See `RISK_THRESHOLDS` in `server/history/reliability.ts`.
 
 **Constraints:**
 - Historical classifications never override live journey feasibility
 - Historical observations never converted to unsupported individual journey probabilities
 - Does not automatically modify Journey Watch, Death Gate thresholds, or transfer safety buffers
 
-### 10. Backend Performance
+### 10. Backend Performance and API contract
 
-- Aggregation performed efficiently on the backend
-- Reuses existing indexes (`events_date`, `events_station`, `events_line`, `events_departure`)
-- Avoids:
-  - Unbounded historical queries
-  - Combinatorial journey reconstruction
-  - Loading entire tables into frontend memory
-  - Blocking live vehicle tracking
-  - Increasing MARTA API polling frequency
-  - Recalculating unchanged analytics unnecessarily
-- Applies bounded search limits to historical alternative journey reconstruction
-- Preserves existing Batteryfinity optimizations
-- No schema migrations required (uses existing tables)
-- Database backed up before any migration (if needed in future)
+The endpoint preserves existing read workers, indexes, cache/coalescing and queue/deadline budgets. Responses are assembled on demand; server report caches have a 60-second TTL. Frontend active reports refresh at most once a minute with backoff and scope coalescing. Retained ranges can be expensive; no universal sub-50-ms latency or absence of combinatorial work is guaranteed.
 
-## API Response Structure
-
-```typescript
-interface ReliabilityReport {
-  generatedAt: number
-  schemaVersion: number
-  scope: ReliabilityScope
-  serviceRange: { from: string | null; to: string | null; days: number }
-  summary: {
-    totalConnectionsAnalyzed: number
-    scheduledFeasible: number
-    predictedFeasible: number
-    observedFeasible: number
-    observedInfeasible: number
-    medianScheduledMarginMs: number | null
-    medianPredictedMarginMs: number | null
-    medianObservedMarginMs: number | null
-    p10ScheduledMarginMs: number | null
-    p10PredictedMarginMs: number | null
-    p10ObservedMarginMs: number | null
-    negativeScheduledMargins: number
-    negativePredictedMargins: number
-    negativeObservedMargins: number
-    cancellationRelatedFailures: number
-    delayRelatedFailures: number
-    finalConnectionVulnerabilities: number
-    cascadingJourneyFailures: number
-    historicalRescues: number
-    serviceWindowReductions: number
-    observationCoverage: number
-  }
-  connectionsByTransferStation: TransferStationGroup[]
-  connectionsByIncomingRoute: TransferRouteGroup[]
-  connectionsByConnectingRoute: TransferRouteGroup[]
-  connectionsByTransferMode: TransferModeGroup[]
-  connectionsByHour: TransferHourGroup[]
-  connectionsByDayOfWeek: TransferDayGroup[]
-  historicalReliability: HistoricalReliability
-  cascadingStrandEvents: CascadingStrandEvent[]
-  historicalRescues: HistoricalRescue[]
-  serviceWindowReductions: ServiceWindowReduction[]
-  riskClassificationCounts: Record<RiskClassification, number>
-  transferMarginDistribution: MarginDistributionBucket[]
-  warnings: DataQualityWarning[]
-  metricSupport: MetricSupport[]
-  observationCoverage: {
-    totalServiceDays: number
-    daysWithConnections: number
-    sampleSize: number
-    completeness: number
-  }
-}
-```
+The authoritative `ReliabilityReport`, `HistoricalReliability` and cohort types are in [shared/history.ts](shared/history.ts). Responses carry generated/collected timestamps, schema/scope/service range, summary and grouped margins/feasibility, mode-dependent historical fields, reconstructed events/rescues/reductions, distributions, warnings, metric support and coverage. See [the current field catalog](PHASE_9_3_2.md#reliability-fields-and-future-journey-specific-use) for denominator and evidence differences.
 
 ## Related Files
 
@@ -282,7 +224,7 @@ interface ReliabilityReport {
 - `server/history/database.ts` — `HistoryDatabase.reliabilityReport()` method
 - `server/history/routes.ts` — `GET /api/history/reliability` endpoint
 - `server/history/worker.ts` — Worker command handler
-- `server/history/reliability.test.ts` — 30 deterministic regression tests
+- `server/history/reliability.test.ts` — deterministic reliability regressions; bus archive cases also run in `server/bus.test.ts`
 - `src/history/ReliabilityDashboard.tsx` — React dashboard component
 - `shared/history.ts` — TypeScript types (`ReliabilityReport`, `ReliabilityScope`, etc.)
 
@@ -331,19 +273,7 @@ All rates use explicit denominators:
 
 ### Risk Classification Thresholds
 
-```typescript
-const RISK_THRESHOLDS = {
-  comfortableMs: 10 * 60_000,  // 10 minutes
-  narrowMs: 5 * 60_000,        // 5 minutes
-  criticalMs: 2 * 60_000,      // 2 minutes
-}
-```
-
-- **Comfortable:** margin ≥ 10 min
-- **Narrow:** 5 min ≤ margin < 10 min
-- **Critical:** 2 min ≤ margin < 5 min
-- **Infeasible:** margin < 0
-- **Unknown:** no observed margin available
+See the classification table above and `classifyRisk` for the exact intervals. Zero-to-two-minute margins are critical; two-to-ten-minute margins are narrow; ten minutes or more is comfortable; negative margins are infeasible; null is unknown. This remains descriptive, not a probability of completing a journey.
 
 ### Cascading Failure Methodology
 
@@ -367,12 +297,7 @@ Rescues are reconstructed by:
 
 ### Performance Considerations
 
-- All aggregation runs in the history worker thread (off HTTP path)
-- Uses existing SQLite indexes — no new indexes required
-- Typical query time: < 50 ms at current data volumes
-- Connections reconstructed from schedule — no combinatorial explosion
-- Bounded by number of stations × trips per station per day
-- Caching: reports generated on-demand, no persistent caching needed
+[Phase 9.3.2](PHASE_9_3_2.md#retained-historical-database-measurements) measured the cold read-only rail reliability report at about 10.1 seconds on its retained snapshot, while other cold reports were slower. These are separate from small deterministic fixture timings and are not production HTTP latency guarantees. Worker isolation, cache/coalescing and bounded queues remain important; filters alone do not guarantee inexpensive reconstruction.
 
 ### Known Limitations
 
@@ -387,7 +312,7 @@ Rescues are reconstructed by:
 
 ## Test Coverage
 
-30 deterministic regression tests covering:
+The original Phase 8.6 fixture coverage included the following scenarios (not claims of production evidence availability). Current validation runs `npm run test:history`, `npm run test:bus` and `npm run test:intelligence`; the combined Phase 9.3.2 source run passed 349 tests:
 
 1. Successful scheduled rail transfer
 2. Successful scheduled bus transfer

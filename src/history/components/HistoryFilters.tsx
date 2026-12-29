@@ -1,6 +1,12 @@
+import { useContext } from 'react'
+import { UnifiedFilters } from '../unifiedFilters.ts'
 import { useState, type FormEvent } from 'react'
 import { stationKey } from '../../../shared/stationNames.ts'
 import { railLines, railStations } from '../../railNetwork.ts'
+import { sameFilters } from '../filterState.ts'
+import { historyRangeError } from '../../../shared/historyDate.ts'
+
+const stationOptions = [...railStations].sort((a, b) => a.name.localeCompare(b.name))
 
 export type HistoryFilterField =
   | { type: 'mode' }
@@ -10,7 +16,7 @@ export type HistoryFilterField =
   | { type: 'from' }
   | { type: 'to' }
   | { type: 'dateRange' }
-  | { type: 'custom'; render: (ctx: { filters: Record<string, string>; setFilters: (next: Record<string, string>) => void }) => React.ReactNode }
+  | { type: 'custom'; shared?: boolean; render: (ctx: { filters: Record<string, string>; setFilters: (next: Record<string, string>) => void }) => React.ReactNode }
 
 interface HistoryFiltersProps {
   fields: HistoryFilterField[]
@@ -18,10 +24,15 @@ interface HistoryFiltersProps {
   appliedFilters?: Record<string, string>
   onApply: (filters: Record<string, string>) => void
   showReset?: boolean
+  id?: string
+  ariaLabel?: string
   className?: string
+  unifiedControls?: boolean
 }
 
-export function HistoryFilters({ fields, initialFilters, appliedFilters, onApply, showReset = true, className }: HistoryFiltersProps) {
+export function HistoryFilters({ fields, initialFilters, appliedFilters, onApply, showReset = true, className, unifiedControls = false, id, ariaLabel }: HistoryFiltersProps) {
+  const shared = useContext(UnifiedFilters)
+  const visibleFields = shared && !unifiedControls ? fields.filter(field => !(field.type === 'custom' && field.shared) && !['mode', 'line', 'station', 'direction', 'from', 'to', 'dateRange'].includes(field.type)) : fields
   const startingFilters = appliedFilters ?? initialFilters
   const [filters, setFilters] = useState<Record<string, string>>({ ...startingFilters })
   const [applied, setApplied] = useState<Record<string, string>>({ ...startingFilters })
@@ -36,10 +47,12 @@ export function HistoryFilters({ fields, initialFilters, appliedFilters, onApply
     }
   }
 
-  const isDirty = JSON.stringify(applied) !== JSON.stringify(filters)
+  const isDirty = !sameFilters(applied, filters)
+  const rangeError = historyRangeError(filters.from, filters.to)
 
   const handleApply = (event: FormEvent) => {
     event.preventDefault()
+    if (!isDirty || rangeError) return
     onApply({ ...filters })
     setApplied({ ...filters })
   }
@@ -56,22 +69,26 @@ export function HistoryFilters({ fields, initialFilters, appliedFilters, onApply
     { value: 'E', label: 'Eastbound' },
     { value: 'W', label: 'Westbound' },
   ]
-  const stationOptions = [...railStations].sort((first, second) => first.name.localeCompare(second.name))
+
+
+  if (visibleFields.length === 0) return null
 
   return (
-    <form className={className} onSubmit={handleApply}>
-      {fields.map((field, index) => {
+    <form id={id} aria-label={ariaLabel} className={className} onSubmit={handleApply}>
+      {visibleFields.map((field, index) => {
         switch (field.type) {
           case 'mode':
             return (
               <label key={index}>
                 Mode
-                <select value={filters.mode ?? ''} onChange={event => setFilters({ ...filters, mode: event.target.value })}>
+                <select value={filters.mode ?? ''} onChange={event => setFilters({ ...filters, mode: event.target.value, line: '', station: '', direction: '' })}>
+                  {unifiedControls && <option value="combined" disabled>Rail + bus (view separately)</option>}
                   {modeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
             )
           case 'line':
+            if (filters.mode === 'bus') return <label key={index}>Bus route<input value={filters.line ?? ''} onChange={event => setFilters({ ...filters, line: event.target.value })} /></label>
             return (
               <label key={index}>
                 Line / route
@@ -82,6 +99,7 @@ export function HistoryFilters({ fields, initialFilters, appliedFilters, onApply
               </label>
             )
           case 'direction':
+            if (filters.mode === 'bus') return null
             return (
               <label key={index}>
                 Direction
@@ -92,6 +110,7 @@ export function HistoryFilters({ fields, initialFilters, appliedFilters, onApply
               </label>
             )
           case 'station':
+            if (filters.mode === 'bus') return <label key={index}>Bus stop ID<input value={filters.station ?? ''} onChange={event => setFilters({ ...filters, station: event.target.value })} /></label>
             return (
               <label key={index}>
                 Station / stop
@@ -132,7 +151,8 @@ export function HistoryFilters({ fields, initialFilters, appliedFilters, onApply
             return <div key={index} className="filter-custom">{field.render({ filters, setFilters })}</div>
         }
       })}
-      <button className="board-button" type="submit">Apply filters</button>
+      {rangeError && <p role="alert">{rangeError}</p>}
+      <button className="board-button" type="submit" disabled={!!rangeError}>Apply filters</button>
       {showReset && isDirty && <button className="board-button" type="button" onClick={handleReset}>Reset</button>}
     </form>
   )

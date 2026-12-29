@@ -1,15 +1,19 @@
 # Phase 9 Readiness — Multi-Agency Expansion Assessment
 
+## Status (2026-12-29)
+
+This is a historical **multi-agency proposal**, not the current Phase 9 implementation tracker. Return planning and dashboard Phases 9.3.1/9.3.2 are implemented; see [ROADMAP.md](ROADMAP.md) and [PHASE_9_3_2.md](PHASE_9_3_2.md). Multi-agency expansion itself remains unimplemented. The recommendations below are proposals, not approved schema changes or current guarantees.
+
 ## Scope
 
-Analysis and documentation only. No Phase 9 implementation. No additional
+The multi-agency assessment was documentation only. No multi-agency implementation. No additional
 transit agencies integrated. No GTFS ingestion engines added.
 
 ## MARTA-Specific Dependency Inventory
 
 ### A. Already agency-independent
 - Intelligence analytics algorithms (coverage, delay, cancellation, promotion, prediction, reliability, trend) operate on normalized transit data (ScheduledInput, CancellationInput, etc.).
-- GTFS service-date attribution (3:00 AM Atlanta cutoff) — rule is configurable per agency.
+- GTFS service-date arithmetic is reusable; the current 03:00 Atlanta history cutoff is hardcoded and still needs per-agency configuration.
 - Transfer margin calculation (3 min required + 2 min boarding buffer) — configurable.
 - Risk classification thresholds (comfortable/narrow/critical/infeasible) — configurable.
 - Evidence quality classification (insufficient/sparse/sufficient) — generic.
@@ -37,7 +41,7 @@ transit agencies integrated. No GTFS ingestion engines added.
 - Service-day boundary (3 AM cutoff) hardcoded; multi-timezone needs per-agency config.
 - Cancellation semantics tied to MARTA alert format (RailAlert.calls).
 - Prediction format tied to MARTA's NEXT_ARR/DELAY fields.
-- Historical storage not agency-isolated (single SQLite file).
+- Historical storage is not agency-isolated: rail/events use `history.sqlite`, and bus positions/trip updates use `history.sqlite.bus.sqlite`.
 - Agency selection UI and multi-backend routing.
 
 ### E. Requires further investigation
@@ -49,7 +53,7 @@ transit agencies integrated. No GTFS ingestion engines added.
 
 ## Agency-Independent Components
 
-- All `server/history/*.ts` analytics builders (coverage, delay, cancellation, promotion, prediction, reliability, trend) operate on normalized inputs and are agency-independent given normalized data.
+- Pure analytics builders accept normalized inputs, but the history package as a whole is not agency-independent: database integration, timetable access and Atlanta time handling remain MARTA-specific.
 - `shared/history.ts` type definitions are generic.
 - Frontend dashboards are data-driven from API responses.
 - `watchfinity.ts` Ultimate Promotion and Death Gate logic is agency-independent given schedule/cancellation inputs.
@@ -73,7 +77,7 @@ transit agencies integrated. No GTFS ingestion engines added.
 
 ## Historical Storage Considerations
 
-- Single `.trainfinity/history.sqlite` file; needs agency partitioning.
+- Rail/event history uses `.trainfinity/history.sqlite`; the dedicated bus archive uses the `.bus.sqlite` suffix. Neither is agency-partitioned.
 - Retention policies (30 days default) apply per agency.
 - Storage budget (128 MiB) per agency or shared with quotas.
 - Migrations must handle agency column addition (schema version bump).
@@ -104,6 +108,4 @@ transit agencies integrated. No GTFS ingestion engines added.
 4. Agency-specific vs. shared alert/cancellation semantics?
 5. How to version GTFS caches across agencies?
 
-## Phase 9 Implementation: NOT STARTED
-EOF
-echo "written"
+## Multi-agency implementation: NOT STARTED

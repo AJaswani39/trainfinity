@@ -14,7 +14,7 @@
     "lint": "eslint .",
     "test:benchmarks": "node --import tsx --test scripts/benchmarkfinity.test.mjs",
     "bench": "node --import tsx --expose-gc scripts/benchmarkfinity.mjs",
-    "test:history": "node --import tsx --test server/history/database.test.ts server/history/service.test.ts server/history/lifecycle.test.ts server/history/storage.test.ts server/history/cancellation.test.ts server/history/prediction.test.ts server/history/coverage.test.ts server/history/delay.test.ts server/history/promotion.test.ts server/history/reliability.test.ts server/history/trends.test.ts",
+    "test:history": "node --import tsx --test server/history/database.test.ts server/history/service.test.ts server/history/lifecycle.test.ts server/history/storage.test.ts server/history/cancellation.test.ts server/history/prediction.test.ts server/history/coverage.test.ts server/history/delay.test.ts server/history/promotion.test.ts server/history/reliability.test.ts server/history/trends.test.ts server/history/routes.test.ts",
     "test:storage": "node --import tsx --test server/history/storage.test.ts",
     "test:alerts": "node --import tsx --test server/alerts/alerts.test.ts",
     "test:journeys": "node --import tsx --test server/journeyPlanner.test.ts",
@@ -27,7 +27,9 @@
     "dev:server": "node --watch --import tsx server/index.ts",
     "dev:client": "vite",
     "start": "tsx server/index.ts",
-    "test:return": "node --import tsx --test --test-concurrency=1 src/journeys/returnJourney.test.ts src/journeys/returnJourneyForm.test.ts src/journeys/journeyWatch.test.ts server/returnJourney.integration.test.ts"
+    "test:return": "node --import tsx --test --test-concurrency=1 src/journeys/returnJourney.test.ts src/journeys/returnJourneyForm.test.ts src/journeys/journeyWatch.test.ts server/returnJourney.integration.test.ts",
+    "test:intelligence": "node --import tsx --test server/history/routes.test.ts scripts/unifiedIntelligence.test.mjs scripts/intelligence-hardening.test.mjs",
+    "test:intelligence:browser": "node scripts/intelligence-browser.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.7.1",

@@ -7,10 +7,10 @@ import { fetchJson } from './transitApi.ts'
 import { saveAlerts } from './persistence.ts'
 import { useDisruptions } from './store.ts'
 
-export function useServiceAlerts() {
+export function useServiceAlerts(enabled = true) {
   const { status, epoch } = useConnectivity()
   const disruptions = useDisruptions()
-  const disconnected = isDisconnected(status) || disruptions.backendOffline
+  const disconnected = isDisconnected(status) || disruptions.backendOffline || !enabled
   const epochRef = useRef(epoch)
   useEffect(() => { epochRef.current = epoch }, [epoch])
   const [sample, setSample] = useState<{ snapshot?: AlertSnapshot; epoch: number; failed: boolean }>()

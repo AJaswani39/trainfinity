@@ -741,6 +741,9 @@ export interface TransferMarginStats {
 }
 
 export interface HistoricalReliability {
+  // Interpret with ReliabilityReport.scope.mode. The legacy bus report uses modeled
+  // connection counts, predicted margins and service-day coverage in these fields;
+  // it does not supply observed feasibility outcomes. Rail uses observed connections.
   observedFeasibleCount: number
   observedInfeasibleCount: number
   observedFeasibleRate: number | null

@@ -39,9 +39,7 @@ const stationOptions = [...railStations].sort((first, second) => first.name.loca
 const isLineSelection = (value: unknown): value is RailLine[] =>
   Array.isArray(value) && value.length <= defaultLines.length && value.every(line => defaultLines.includes(line))
 const DepartureBoard = lazy(() => import('./DepartureBoard.tsx'))
-const HistoryPanel = lazy(() => import('./history/HistoryPanel.tsx'))
 const IntelligenceDashboard = lazy(() => import('./history/IntelligenceDashboard.tsx'))
-const TTLPanel = lazy(() => import('./history/TTLPanel.tsx'))
 
 const YourWayBack = lazy(() => import('./journeys/YourWayBack.tsx'))
 const BusPanel = lazy(() => import('./BusPanel.tsx'))
@@ -89,8 +87,6 @@ export default function App() {
   const [stationId, setStationId] = useState<string | null>(null)
   const [locateRequest, setLocateRequest] = useState<{ id: string }>()
   const [stopFocus, setStopFocus] = useState<{ point: Point }>()
-  const [historyOpen, setHistoryOpen] = useState(false)
-  const [ttlOpen, setTTLOpen] = useState(false)
   const [intelligenceOpen, setIntelligenceOpen] = useState(false)
   const [intelligenceLoaded, setIntelligenceLoaded] = useState(false)
 
@@ -385,16 +381,6 @@ export default function App() {
               <summary>Development simulator</summary>
               <Suspense fallback={<p>Loading simulator settings…</p>}><DevelopmentSimulationClock /></Suspense>
             </details>}
-            <details className="panel history-section ttl-section" data-panel="more" onToggle={event => setTTLOpen(event.currentTarget.open)}>
-              <summary>Alert history</summary>
-              {ttlOpen && <Suspense fallback={<p>Loading alert lifecycle…</p>}><PanelActivity.Provider value={moreVisible}><TTLPanel /></PanelActivity.Provider></Suspense>}
-            </details>
-            <details className="panel history-section" data-panel="more" onToggle={event => setHistoryOpen(event.currentTarget.open)}>
-              <summary>Service history</summary>
-              {historyOpen && (simulation.enabled
-                ? <p role="status"><strong>Service history unavailable in simulation mode.</strong> Simulated events are never recorded.</p>
-                : <Suspense fallback={<p>Loading history…</p>}><PanelActivity.Provider value={moreVisible}><HistoryPanel onPath={showRun} /></PanelActivity.Provider></Suspense>)}
-            </details>
             <details className="panel history-section" data-panel="more" onToggle={event => {
               const open = event.currentTarget.open
               setIntelligenceOpen(open)
@@ -402,7 +388,7 @@ export default function App() {
             }}>
               <summary>Intelligence Dashboard</summary>
               {intelligenceLoaded && <Suspense fallback={<p>Loading intelligence dashboard…</p>}>
-                <IntelligenceDashboard active={intelligenceOpen && moreVisible} /></Suspense>}
+                <IntelligenceDashboard active={intelligenceOpen && moreVisible} onPath={showRun} simulation={simulation.enabled} /></Suspense>}
             </details>
             {PollfinityDiagnosticsPanel && <Suspense fallback={null}><PollfinityDiagnosticsPanel /></Suspense>}
             <section className="panel" data-panel="more">

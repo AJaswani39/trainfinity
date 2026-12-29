@@ -1,17 +1,17 @@
+import { ReportStatus } from './components/ReportStatus.tsx'
+import { useReportFilters } from './unifiedFilters.ts'
 import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import { Clock } from 'lucide-react'
 import type { DelayReport } from '../../shared/history.ts'
-import { atlantaDate, number } from '../format.ts'
+import { number } from '../format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
 import { ExportButton } from './components/ExportButton.tsx'
 import { useHistoryReport } from './useHistory.ts'
 
-function Time({ at }: { at: number }) {
-  return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
-}
+
 
 function secondsToMinutes(seconds: number | null) {
   return seconds === null ? '—' : (seconds / 60).toFixed(1) + ' min'
@@ -63,7 +63,7 @@ const filterFields: HistoryFilterField[] = [
 ]
 
 export default memo(function DelayDashboard() {
-  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
+  const [applied, setApplied] = useReportFilters(initialFilters, 'delay')
   const { data: report, error, isLoading } = useHistoryReport<DelayReport>('/api/history/delay', applied)
 
   const filters = <HistoryFilters
@@ -75,7 +75,7 @@ export default memo(function DelayDashboard() {
     }}
     className="delay-filters"
   />
-  if (!report) return <>{filters}<p role="status">{error ? 'Delay report unavailable.' : isLoading ? 'Loading delay report…' : 'Delay report unavailable.'}</p></>
+  if (!report) return <>{filters}<ReportStatus label="Delay report" error={error} isLoading={isLoading} /></>
 
   const { summary, byLine, byDirection, byStation, byHour, byDayOfWeek, delayDistribution, coverage, warnings, serviceRange } = report
   const observed = summary.observed
@@ -86,7 +86,7 @@ export default memo(function DelayDashboard() {
       <h2>
         <Clock size={20} aria-hidden="true" /> Delays — Historical Delay Analysis
       </h2>
-      <p className="delay-generated">Report generated <Time at={report.generatedAt} /></p>
+      <ReportStatus label="Delay report" error={error} generatedAt={report.generatedAt} />
       <ExportButton kind="delay" params={applied} />
 
       {filters}

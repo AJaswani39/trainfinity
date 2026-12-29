@@ -1,5 +1,7 @@
+import { ReportStatus } from './components/ReportStatus.tsx'
+import { useReportFilters } from './unifiedFilters.ts'
 import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import type { PromotionReport } from '../../shared/history.ts'
 import { formatMs, time } from '../format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
@@ -19,11 +21,7 @@ const destinationOptions = ['DORAVILLE', 'NORTH SPRINGS', 'AIRPORT', 'HAMILTON E
 const filterFields: HistoryFilterField[] = [
   { type: 'mode' },
   { type: 'line' },
-  { type: 'custom', render: ({ filters, setFilters }) => filters.mode === 'bus'
-    ? <label>Direction (terminal-bound)<input value={filters.direction ?? ''} placeholder="All directions" onChange={event => setFilters({ ...filters, direction: event.target.value })} /></label>
-    : <label>Direction<select value={filters.direction ?? ''} onChange={event => setFilters({ ...filters, direction: event.target.value })}>
-      <option value="">All</option>{[['N', 'Northbound'], ['S', 'Southbound'], ['E', 'Eastbound'], ['W', 'Westbound']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-    </select></label> },
+  { type: 'direction' },
   { type: 'station' },
   {
     type: 'custom',
@@ -42,7 +40,7 @@ const filterFields: HistoryFilterField[] = [
 ]
 
 export default memo(function PromotionDashboard() {
-  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
+  const [applied, setApplied] = useReportFilters(initialFilters, 'promotions')
   const { data: report, error, isLoading } = useHistoryReport<PromotionReport>('/api/history/promotions', applied)
 
   const filters = <HistoryFilters
@@ -55,13 +53,13 @@ export default memo(function PromotionDashboard() {
     showReset={false}
     className="promotion-filters"
   />
-  if (!report) return <>{filters}<p role="status">{error ? 'Promotion report unavailable.' : isLoading ? 'Loading promotion report…' : 'Promotion report unavailable.'}</p></>
+  if (!report) return <>{filters}<ReportStatus label="Final service changes" error={error} isLoading={isLoading} /></>
 
   const { summary, byRoute, byStation, byDirection, byDestination, byHour, byDayOfWeek, chainedSequences, retroactiveDeathGates, cascadingTransferFailures, deathGateReversals, records, warnings, metricSupport, observationCoverage, serviceRange } = report
 
   return (
     <section className="promotion-dashboard" aria-label="Final service changes Dashboard">
-      <h2>Final service changes</h2>
+      <h2>Final service changes</h2><ReportStatus label="Final service changes" error={error} generatedAt={report.generatedAt} />
       {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}</p>}
       <ExportButton kind="promotions" params={applied} />
 

@@ -860,3 +860,28 @@ figcaption { color: #7a8fa8; font-size: 10.5px; }
 .toast-warning { background: #4a3a12; border-color: #7a5a1c; }
 .toast-error { background: #402124; border-color: #7a3a41; }
 @keyframes slideIn { from { transform: translateX(100%); opacity: 0 } to { transform: translateX(0); opacity: 1 } }
+
+/* Intelligence uses the existing panel layout; keep shared controls usable in the mobile sheet. */
+.intelligence-dashboard { min-width: 0; overflow-wrap: anywhere; }
+aside:has(.intelligence-dashboard) { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.history-section:has(> .intelligence-dashboard), .intelligence-dashboard > .history-section { min-width: 0; }
+.intelligence-dashboard .trend-metric-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.intelligence-dashboard .trend-promotion-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.intelligence-dashboard .coverage-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.intelligence-nav { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 12px 0; }
+.intelligence-nav a, .intelligence-back { color: #6bcabc; display: inline-flex; align-items: center; min-height: 36px; }
+.intelligence-back { margin-top: 12px; }
+.intelligence-dashboard :is(a, summary, button, input, select):focus-visible { outline: 2px solid #46b6a6; outline-offset: 3px; }
+.history-filters.intelligence-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.intelligence-filters label { display: flex; flex-direction: column; align-items: stretch; gap: 5px; min-width: 0; font-size: 12px; }
+.intelligence-filters .filter-date-range, .intelligence-filters .filter-custom { display: contents; }
+.intelligence-filters :is(input, select, button) { min-height: 40px; }
+.intelligence-filters [role="alert"] { grid-column: 1 / -1; }
+:root[data-theme="light"] :is(.intelligence-nav a, .intelligence-back) { color: #176c62; }
+@media (max-width: 1024px) {
+  .intelligence-dashboard :is(summary, button, input, select), .intelligence-nav a, .intelligence-back { min-height: 44px; }
+  main:has(.transit-sheet[data-expanded="true"]) .intro .refresh { z-index: 1100; }
+}
+@media (max-width: 360px) {
+  .history-filters.intelligence-filters { grid-template-columns: minmax(0, 1fr); }
+}

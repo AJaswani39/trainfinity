@@ -1,6 +1,6 @@
-# trainFinity v0.10 — Buses
+# trainFinity v0.10 — MARTA Transit Intelligence
 
-Live map displays MARTA rail coordinates on an interactive map of Atlanta. Select a marker to see the train ID, direction, and destination.
+Live MARTA rail/bus tracking, return-journey planning and retained transit analytics for Atlanta. Select a vehicle marker for its reported details; open the Intelligence Dashboard for historical reports.
 
 ## Run locally
 
@@ -45,11 +45,21 @@ The same GTFS cache generator also builds the station timetable from `stop_times
 
 An elapsed time is removed from the board without assigning a service outcome.
 
+## Intelligence Dashboard
+
+Open **Intelligence Dashboard** in the desktop sidebar or **More** on mobile for nine navigable, expandable sections: Coverage, Prediction accuracy, Connection reliability, Delays, Service alerts, Final service changes, Trends, Archive (service history/storage), and Alert lifecycle.
+
+Supported sections share Rail/Bus, route/line, station/stop, direction and inclusive Atlanta service-date filters. Combined historical aggregation is unavailable. Reliability uses an exact hour; Trends uses a time category and a bounded date window. Coverage and the retained-history rail cancellation summary retain their network-wide scope. Archive/Lifecycle keep endpoint-specific filters and pagination. JSON/CSV report exports use the same validated report handler as the screen.
+
+Closed/inactive sections detach polling; active history reports/diagnostics refresh at most once per minute with backoff. Storage collapse also suspends its subscription. Scope changes are coalesced inside 150 ms, old-scope rows are hidden, and failed same-scope refreshes display stale warnings. Evidence classifications remain separate, including modeled/predicted bus reliability fields.
+
+[Dashboard guide](INTELLIGENCE_DASHBOARD.md) · [Unified transit intelligence](PHASE_9_3_1.md) · [Hardening, measurements and limitations](PHASE_9_3_2.md). The latter records 349 passing source tests, 14 browser checks, successful builds and conditional readiness for Phase 9.3.3. Cold retained queries remain expensive and measured observed connection samples were absent; no confidence or ranking improvement is claimed.
+
 ## Service history
 
 History recording starts when the backend starts, even with no browser open. It uses the shared rail refresh and cache. A worker writes SQLite batches, runs schema migrations, and serves indexed queries. Node 22.13 or later provides the built-in SQLite module. The database defaults to `.trainfinity/history.sqlite`. Set `HISTORY_DB_PATH` to change it and `HISTORY_RETENTION_DAYS` to change the 30-day retention window. Retention removes old records and SQLite can reuse those pages for later writes. The displayed disk size includes SQLite's journal files.
 
-Open **Service history** for the timeline, monitoring gaps, and storage counts. Station boards have **Upcoming** and **History** views. Timeline filters apply to CSV and JSON exports, which contain events in recording order with UTC millisecond timestamps. A train popup or a linked historical event opens a path for one recorded run. Map dots show reported coordinates and dashed lines connect nearby samples. The app only writes reported coordinates from the upstream response and skips identical consecutive positions.
+Open **Intelligence Dashboard → Archive** for the service timeline, monitoring gaps, and storage counts. Station boards have **Upcoming** and **History** views. Timeline filters apply to CSV and JSON exports, which contain events in recording order with UTC millisecond timestamps. A train popup or a linked historical event opens a path for one recorded run. Map dots show reported coordinates and dashed lines connect nearby samples. The app only writes reported coordinates from the upstream response and skips identical consecutive positions.
 
 Each event identifies its source and whether it was observed or inferred. Withdrawal means an upcoming prediction was missing from two consecutive successful samples. Expiry means its listed time elapsed. Arrival inference requires a matching reported train position near the station and close to the ETA. MARTA does not provide explicit arrival confirmations or a unique trip ID, so the app records no confirmed arrivals. Restarts and failed or missing samples produce visible gaps without replaying missed events.
 
@@ -73,7 +83,7 @@ The GTFS generator also writes a trip index used by the alert backend and journe
 
 ### Alert history
 
-Open **Alert history** next to Service alerts to browse retained disruption incidents, filter by line, status or observed span, and expand the notice and revision timeline. Countdown updates run in the browser. The panel reads SQLite history once per minute while open and shares the existing upstream alert polling. The observed span runs from the first to last recorded sighting and may include gaps.
+Open **Intelligence Dashboard → Alert lifecycle** to browse retained disruption incidents, filter by line, status or observed span, and expand the notice and revision timeline. Countdown updates run in the browser. The panel reads SQLite history once per minute while open and shares the existing upstream alert polling. The observed span runs from the first to last recorded sighting and may include gaps.
 
 `MARTA_ALERT_RENEWAL_WINDOW_SECONDS` sets the maximum gap from a known expiration to a possible renewal. The default is 1800 seconds and the supported range is 1–86400. Matching requires exact normalized notice text and affected scope. Different IDs need matching effective windows to be grouped as duplicates. Renewals require a station or dated trip, nearby effective windows, a unique incident match, and sufficient monitoring coverage. Both links are shown as inferred. Confirmed extensions require later published deadlines for the same identifiable notice. Listing expiry and GTFS Trip Updates tracking windows are identified separately from published service windows.
 
@@ -81,21 +91,13 @@ The existing SQLite migration and retention machinery handles lifecycle revision
 
 ### Journey planner
 
-Choose any two rail stations in **Journey planner**. The planner shows the fastest complete itinerary per viable first train, the last viable boarding time, alternatives, and transfer margins after deducting the selected minimum buffer. The **Reverse** button swaps the stations and recalculates. **Destination Cosmic Silence** counts down to the route's final viable boarding time. **Strandfinity** indicates that trains still depart even though the remaining departures cannot complete the selected trip.
-
-The planner groups the service night from 03:00 to 03:00 Atlanta time and keeps each train on its published GTFS service date, including 24+ hour calls. Transfers are between trains serving the same parent station. The published archive has no transfer or pathway table, so the configurable buffer defaults to five minutes and applies equally at every station.
-
-The planner uses existing fresh rail and alert snapshots. Uniquely matched arrival predictions adjust feasibility. A matched arrival plus scheduled dwell estimates departure at that stop. A carried delay can make an onward connection less feasible without creating extra boarding time at stops lacking their own prediction. Fresh, dated trip cancellations and precise skipped stops can remove affected legs. Broader notices and incomplete feeds leave the route unverified. Journey planning and countdowns run locally without additional feed requests or history writes.
-
-### Journey planner
-
 The Plan panel evaluates parked-car, pickup, walking, connecting-bus and bus-only returns. Rail transfers apply the selected minimum buffer during route selection. Cancellation of an alternative does not invalidate a surviving complete itinerary. The timeline shows the latest complete itinerary; supported earlier departures are listed separately. Missing or stale required feed evidence leaves operational status unknown even when a scheduled itinerary exists.
 
-For bus-only returns, search for an origin and final destination bus stop. For rail-to-bus returns, select an origin station and search for the final bus stop; the existing multimodal planner chooses the routes and transfer stops. The optional route selector only narrows stop search. Searches cover the operating day rather than the two-hour stop-board window, and bus-only searches exclude rail legs.
+For bus-only returns, search for an origin and final destination bus stop. For rail-to-bus returns, select an origin station and search for the final bus stop; the existing multimodal planner chooses routes and transfers. The optional route selector narrows stop search. Searches cover the operating day rather than the two-hour board window, and bus-only searches exclude rail legs. Walking requests accept an estimated walking duration.
 
-Only backend-observed official feed evidence enters cancellation history. Legacy client cancellation uploads return HTTP 410; opening a departure board no longer writes or uploads advisory rows as cancellations. Existing history and browser stores are left intact.
+Rail planning preserves published GTFS service dates and 24+ hour calls. Uniquely matched fresh predictions and precise dated cancellation/skipped-stop evidence adjust feasibility; broader notices remain warnings. Transfers use the selected buffer rather than measured station pathways. **Watch this journey** is available for viable evaluations with fresh predictions. Supported earlier-departure rescue options are shown without substituting a different destination. Historical reliability is not automatically supplied to this evaluator.
 
-Run `npm run test:return` for return evaluation, form/API contracts, final-bus timing, the real bus worker and retired ingestion endpoint regressions.
+Only backend-observed official feed evidence enters cancellation history. Legacy client cancellation uploads return HTTP 410; opening a board no longer uploads advisory rows as cancellations. Run `npm run test:return` and `npm run test:bus` for current return/planner regressions.
 
 ### Buses
 
@@ -106,7 +108,7 @@ The public MARTA GTFS-Realtime bus endpoints require no separate registration or
 Refresh the bus cache with `python scripts/build_bus_cache.py` or pass the downloaded MARTA archive path. It includes 81 bus routes and 6,896 stops, with service calendar dates matching the rail cache. The compact bus timetable stays on the backend. `MARTA_BUS_TTL_SECONDS` defaults to 30 seconds. Map and journey queries use separate workers, and the bus and rail integrations share overlapping upstream downloads.
 When history storage is enabled, live bus vehicle positions and matched trip-update evidence are retained under `.trainfinity/history.sqlite.bus.sqlite`, independently of rail collection; `/api/history/stats` exposes the retained bus position count.
 
-In **Journey planner**, choose **Rail and bus** and search for two stations or stops. The planner calculates the fastest complete itinerary per viable first departure, including bus-to-bus journeys and transfers between modes. Transfers may use neighboring stops within 300 meters. Walking estimates use straight-line separation with a 1.3× distance factor at 4.5 km/h, rounded up, plus the selected transfer buffer. The GTFS archive supplies no pedestrian pathways or station-specific walking times. Confirm crossings and access on the ground. A delayed bus adds boarding time only when the specific boarding call has an explicit departure prediction. Connections never assume another vehicle will wait.
+Connecting-bus and bus-only requests in **Journey planner** use the existing rail/bus multimodal search internally. The planner calculates the fastest complete itinerary per viable first departure, including bus-to-bus journeys and transfers between modes. Transfers may use neighboring stops within 300 meters. Walking estimates use straight-line separation with a 1.3× distance factor at 4.5 km/h, rounded up, plus the selected transfer buffer. The GTFS archive supplies no pedestrian pathways or station-specific walking times. Confirm crossings and access on the ground. A delayed bus adds boarding time only when the specific boarding call has an explicit departure prediction. Connections never assume another vehicle will wait.
 
 Bus observations follow `HISTORY_RETENTION_DAYS` in the same SQLite history. Before storing new bus positions, `HISTORY_STORAGE_BUDGET_MB` limits occupied database pages and trims the oldest bus observations first. The default is 128 MiB. It preserves rail history and does not cap the physical database or WAL file size. If existing rail data occupies the budget, bus writes pause until space becomes available.
 
@@ -185,7 +187,7 @@ Tailscale handles certificate issuance and verification uses the device's normal
 
 Select the map location button to show your position and its reported accuracy circle, or open **Nearby stops** in More or Departures to find the nearest rail stations and bus stops within 250 m, 500 m, 1 km, or 2 km. Distances are straight-line (Haversine) distances calculated locally, sorted nearest first and grouped by mode with serving rail lines or bus routes; results refresh when your location moves at least 50 m (or its accuracy changes by at least 50 m). Select **Center on map** to center the map on a result or **Departures** to open its board — centering does not enable bus stop markers. **Walkfinity** estimates the walk to each nearby stop from the straight-line distance using your preferred pace (Relaxed 3 km/h, Normal 4.5 km/h, or Brisk 5.5 km/h, persisted), a distance adjustment factor (default 1.3×), your location accuracy, and a boarding safety buffer shared with the multimodal planner. Each result shows the estimated walking distance, duration, and arrival time at the stop; rail stations are also classified against upcoming departures (live feed reconciled with the static schedule, labelled “not live-verified” when the feed is stale or unavailable) as Likely reachable, Tight, or Unlikely to reach. Bus stops show Unverified in the panel to avoid polling every nearby stop, but opening a bus stop’s board adds the same reachability classification to each listed departure using that stop’s walk estimate (Unverified while the board data is stale). These are estimates, not pedestrian navigation, and never guarantee that a departure can be caught. Location requests start when you ask for them. Enable **Follow my location** for continuous updates while trainFinity is in the foreground. The browser and PWA need a secure origin (HTTPS or localhost). On Android, allow location while using the app. Approximate permission works, but can make close departures difficult to evaluate.
 
-In **Journey planner**, choose **Use my location as origin**, pick a nearby boarding stop, and choose your destination. Rail-only and rail-and-bus planning both account for the estimated walk before boarding. The estimate uses straight-line distance with a 30% route allowance, the reported accuracy radius, a 1.2 m/s pace and one minute for stop entry, rounded up. It does not use pedestrian routing, crossing times or elevator availability. The transfer safety buffer still applies between services. The wheelchair boarding filter uses published GTFS stop metadata. It does not establish that the pedestrian route or every leg is step-free.
+Nearby stops can center the map or open a departure board. The current Plan form uses the explicit stations/stops you select and a user-entered walking duration for walking requests; it has no **Use my location as origin** control. Nearby/board walking estimates do not imply that every return-planner mode automatically uses the current GPS fix. The wheelchair filter reflects published stop metadata, not verified pedestrian access.
 
 Location is kept in memory and expires after two minutes without a fresh fix. The app never sends coordinates to the backend or stores location history. Multimodal requests send the boarding stop and destination you select. Once a position is displayed, external map tiles are paused for that session so recentering cannot reveal your location through tile requests. Rail geometry and cached static rail schedules remain available. Bus departures and multimodal routing require the backend.
 
@@ -206,4 +208,4 @@ Choose **Watch this journey** on a supported itinerary to keep monitoring it whi
 
 Closed report sections and panels hidden by mobile navigation suspend their network subscriptions. The Intelligence Dashboard loads only after its first opening; closing it preserves the mounted filter state while polling is suspended. Shared base feed polling and active journey watches remain independent of panel visibility.
 
-The parser is pinned to parse5 8.1.1. Workbox remains on its supported 7.4.1 release, with scoped glob 15.0.18/minimatch 11.0.30 overrides to avoid the affected transitive versions. Validate changes to these overrides with both `npm run build` and `npm run mobile:build`, in addition to `npm audit`.
+The parser is pinned to parse5 8.1.1. `package.json` declares `workbox-build` as `^7.4.1`, with scoped glob 15.0.18/minimatch 11.0.30 overrides to avoid the affected transitive versions. Validate changes to these overrides with both `npm run build` and `npm run mobile:build`, in addition to `npm audit`.

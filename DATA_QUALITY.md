@@ -1,5 +1,12 @@
 # Data Quality — Historical Data Integrity and Coverage (Phase 8.1)
 
+## Current scope and measurement dates (2026-12-29)
+
+The Phase 8.1 observation totals below are preserved historical audit data. Current navigation is [Intelligence Dashboard](INTELLIGENCE_DASHBOARD.md), including Archive and Alert lifecycle. Bus positions, matched trip updates and schedules now feed historical bus reports through the dedicated bus archive; bus mode is not generally an empty placeholder.
+
+[Phase 9.3.2](PHASE_9_3_2.md#retained-historical-database-measurements) records the newer read-only snapshot (2,185,135 events) and exact evidence limitations. In that measured reliability cohort Rail had 32,002 modeled connections but zero observed samples; Bus had 42 modeled connections and no observed feasibility outcomes. Legacy bus sample/margin/coverage fields must be interpreted with `scope.mode`; they are not observed probabilities or confidence scores. Combined/mixed-mode historical aggregation is not established by the transfer-mode enum.
+
+
 This document records the findings of the Phase 8.1 historical data audit for trainFinity. It is grounded in the retained SQLite history (`.trainfinity/history.sqlite`) and the collection logic in `server/history/`. No records were fabricated, simulated, or inferred beyond what the database contains.
 
 ## Scope
@@ -133,11 +140,11 @@ Not supported (or only partially):
 
 ## Delay reporting (Phase 8.2)
 
-Delay statistics are served at `GET /api/history/delay` and displayed by the **Delay Dashboard** panel. Observed delay is derived from `Arrival inferred` events (`target_at − scheduled_at`); MARTA provides no confirmed arrival or departure times, so observed delays are inferred rather than confirmed. Predicted delay is taken from the latest prediction event per departure (`Prediction received|updated|Delay increased|Delay decreased`), deduplicated per trip. Departures with a `Confirmed cancellation` are excluded, as are simulated records.
+Delay statistics are served at `GET /api/history/delay` and displayed in **Intelligence Dashboard → Delays**. Observed delay is derived from `Arrival inferred` events (`target_at − scheduled_at`); MARTA provides no confirmed arrival or departure times, so observed delays are inferred rather than confirmed. Predicted delay is taken from the latest prediction event per departure (`Prediction received|updated|Delay increased|Delay decreased`), deduplicated per trip. Departures with a `Confirmed cancellation` are excluded, as are simulated records.
 
 - Missing observations are treated as unknown (null), never as on-time.
 - Cancellations are never counted as ordinary delays.
-- Bus mode has no historical observations; it returns an empty report with a `no-bus-delay-data` warning.
+- Bus mode uses retained matched trip updates/schedules for predicted delay relative to schedule. Observed bus delay outcomes remain unavailable and missing archives/ranges can produce empty reports.
 - Incomplete date-range coverage is reported as a `service-days-missing` warning; sparse observed coverage as `observed-delays-sparse`.
 - No delay values are fabricated; empty ranges return null medians/p90s and a `no-delay-data` warning.
 
@@ -153,7 +160,7 @@ Confirmed MARTA rail cancellations are served at `GET /api/history/cancellations
 - Full-trip vs partial-trip classification, short-turn detection, final-trip detection, and consecutive-cancelled-trip sequences are computed from retained schedule/position/alert history.
 - The cancellation rate is reported only when coverage supports it (scheduled departures > 0 and no missing service days); otherwise `rate` is `null` and `rateSupported` is `false`.
 - Aggregations are grouped by route, direction, station, hour of day, and day of week.
-- Bus mode returns an empty report (`no-bus-cancellation-data`); simulated records are reported as an error and excluded; ongoing backend gaps produce a warning.
+- Bus mode reads explicit retained trip/stop statuses through the bus archive; empty ranges are reported rather than fabricated. Rail-only classifications/coverage are not assumed to exist for buses. Simulated records and collection gaps retain their warning semantics.
 - Date-range filtering normalizes GTFS `YYYYMMDD` service dates against ISO `YYYY-MM-DD` query bounds.
 
 ## Promotion analysis (Phase 8.4)
@@ -254,7 +261,7 @@ Supported filters: date range (`from`, `to`), mode (`rail`/`bus`), line/route, d
 - `service-days-missing` (warning) — N service days in range lack scheduled departures; prediction analysis may be incomplete.
 - `no-prediction-data` (info) — no predictions match the selected range and filters.
 - `no-verified-observations` (warning) — no verified observations available; accuracy metrics unavailable.
-- `no-bus-prediction-data` (info) — no bus prediction data available; bus schedule and position history not collected.
+- `no-bus-prediction-data` (info) — no usable bus prediction data for the requested range; inspect archive availability and metric support.
 
 ### Constraints honored
 
@@ -267,19 +274,19 @@ Supported filters: date range (`from`, `to`), mode (`rail`/`bus`), line/route, d
 
 ## Tests
 
-Deterministic tests live in `server/history/coverage.test.ts` (11 tests) covering hour bucketing, event classification, gap/backend-downtime distinction, incomplete-day detection, confirmed-cancellation handling, duplicate/integrity warnings, metric support, and end-to-end `HistoryDatabase.coverageReport()`; `server/history/delay.test.ts` (11 tests) covering observed vs. predicted delay separation, prediction deduplication, early departures, cancellation exclusion, missing-observation handling, final-trip analysis, configurable date ranges, line/direction/station/hour/day-of-week aggregation, empty-report behavior, and bus-mode unsupported handling; `server/history/cancellation.test.ts` (20 tests) covering cancellation parsing, full-trip/partial-trip classification, deduplication, reinstatements, rate support, aggregations, bus-mode empty reports, simulated-record exclusion, and backend-gap warnings; `server/history/promotion.test.ts` (18 tests) covering empty reports, final-trip cancellation promotion, consecutive cancellations, short-turn detection, retroactive Death Gates with reinstatements, cascading transfer failures, promotion level classification, service window reduction statistics, deduplication, configurable date ranges, route/direction/station/destination/hour/day-of-week aggregation, empty bus report, simulated-record error, backend-gap warning, missing-service-day warning, observation coverage, historical vs real-time distinction, and database integration; and `server/history/prediction.test.ts` (25 tests) covering perfect/early/late accuracy, multiple horizons, duplicate deduplication, stability patterns (normal, sudden reset, frozen, disappearing, reappearing), cancellation correlation (persistence, reinstatement, deduplication), final-trip integration (original final, promoted ultimate, Death Gates), midnight rollover, missing observations, backend gaps, insufficient samples, ambiguous identifiers, date filtering, arrival vs departure attribution, cancellation persistence, bus mode, simulated exclusion, and signed error convention. All history tests pass (`npm run test:history`), alongside `eslint`, `tsc -b`, and `npm run build`.
+Current regression sources are `server/history/{coverage,delay,cancellation,promotion,prediction,reliability,trends}.test.ts`, database/service/lifecycle/storage tests, `server/bus.test.ts` and the focused intelligence tests. Run `npm run test:history`, `npm run test:bus` and `npm run test:intelligence`. The complete Phase 9.3.2 source run passed 349 tests with no failures; those are fixture/contract results, not live transit evidence. Detailed commands and browser/retained-data validation are in [PHASE_9_3_2.md](PHASE_9_3_2.md).
 
 ## Reliability analysis (Phase 8.6)
 
-Historical transit connection reliability, transfer feasibility, and end-to-end journey vulnerability are served at `GET /api/history/reliability` and displayed by the **Reliabilityfinity** panel.
+Historical transit connection reliability, transfer feasibility, and end-to-end journey vulnerability are served at `GET /api/history/reliability` and displayed in **Intelligence Dashboard → Connection reliability**.
 
 ### Transfer analysis
 
 Transfers are reconstructed from retained GTFS schedule and historical predictions/observations:
 
 - **Rail-to-rail transfers** — connecting rail lines at shared stations (e.g., Five Points, Peachtree Center).
-- **Rail-to-bus transfers** — rail arrival connecting to bus departure at same station/stop.
-- **Bus-to-rail transfers** — bus arrival connecting to rail departure.
+- **Rail-to-bus transfer type** — represented by shared builder fixtures; not proof of collected mixed-mode history.
+- **Bus-to-rail transfer type** — represented by shared builder fixtures; not proof of collected mixed-mode history.
 - **Bus-to-bus transfers** — connecting bus routes at shared stops.
 
 Connections are associated using trip identifiers, route identifiers, transfer stations/stops, direction, GTFS service day, scheduled/predicted/observed arrival and departure times, and applicable walking/boarding buffers. Scheduled, predicted, and observed transfer feasibility are distinguished. A feasible transfer does not imply a passenger completed it.
@@ -310,7 +317,7 @@ Where sufficient verified observations exist:
 - **Final-connection vulnerability** — final scheduled connections that became infeasible
 - **Sample sizes and observation coverage** — explicit denominators reported
 
-Denominators are explicit. Incomplete observations are **not** treated as successful or failed connections. Percentages are not calculated when historical evidence is insufficient (evidence quality: insufficient < 10 samples, sparse 10–29, sufficient ≥ 30). Predicted feasibility is kept separate from observed feasibility.
+Denominators are explicit. Incomplete observations are **not** treated as successful or failed connections. Rates are null with zero observed samples; nonzero sparse samples may still yield rates with warnings. Rail count labels are insufficient <10, sparse 10–29 and sufficient ≥30, not calibrated confidence. Bus uses modeled counts/predicted margins/service-day coverage in its legacy historical fields; see the mode-aware catalog in PHASE_9_3_2.md. Predicted feasibility is kept separate from observed feasibility.
 
 ### Final journey reliability
 
@@ -407,4 +414,4 @@ Handles incomplete datasets and unsupported queries gracefully.
 
 ## Tests
 
-Deterministic tests live in `server/history/coverage.test.ts` (11 tests) covering hour bucketing, event classification, gap/backend-downtime distinction, incomplete-day detection, confirmed-cancellation handling, duplicate/integrity warnings, metric support, and end-to-end `HistoryDatabase.coverageReport()`; `server/history/delay.test.ts` (11 tests) covering observed vs. predicted delay separation, prediction deduplication, early departures, cancellation exclusion, missing-observation handling, final-trip analysis, configurable date ranges, line/direction/station/hour/day-of-week aggregation, empty-report behavior, and bus-mode unsupported handling; `server/history/cancellation.test.ts` (20 tests) covering cancellation parsing, full-trip/partial-trip classification, deduplication, reinstatements, rate support, aggregations, bus-mode empty reports, simulated-record exclusion, and backend-gap warnings; `server/history/promotion.test.ts` (18 tests) covering empty reports, final-trip cancellation promotion, consecutive cancellations, short-turn detection, retroactive Death Gates with reinstatements, cascading transfer failures, promotion level classification, service window reduction statistics, deduplication, configurable date ranges, route/direction/station/destination/hour/day-of-week aggregation, empty bus report, simulated-record error, backend-gap warning, missing-service-day warning, observation coverage, historical vs real-time distinction, and database integration; `server/history/prediction.test.ts` (25 tests) covering perfect/early/late accuracy, multiple horizons, duplicate deduplication, stability patterns (normal, sudden reset, frozen, disappearing, reappearing), cancellation correlation (persistence, reinstatement, deduplication), final-trip integration (original final, promoted ultimate, Death Gates), midnight rollover, missing observations, backend gaps, insufficient samples, ambiguous identifiers, date filtering, arrival vs departure attribution, and more; `server/history/reliability.test.ts` (30 tests) covering median/percentile calculations, margin statistics, risk classification, transfer mode identification, rail-to-rail/rail-to-bus/bus-to-rail/bus-to-bus transfers, negative margins, final connection detection, ultimate promotion detection, cascading strand events, historical rescues (with and without alternatives), service window reductions, empty report behavior, filtering by transfer station/mode/final connections, simulated record errors, backend gap warnings, missing service day warnings, observation coverage, observed feasibility rates, evidence quality classification (insufficient/sparse/sufficient), risk classification counts, and database integration.
+Current regression sources are `server/history/{coverage,delay,cancellation,promotion,prediction,reliability,trends}.test.ts`, database/service/lifecycle/storage tests, `server/bus.test.ts` and the focused intelligence tests. Run `npm run test:history`, `npm run test:bus` and `npm run test:intelligence`. The complete Phase 9.3.2 source run passed 349 tests with no failures; those are fixture/contract results, not live transit evidence. Detailed commands and browser/retained-data validation are in [PHASE_9_3_2.md](PHASE_9_3_2.md).

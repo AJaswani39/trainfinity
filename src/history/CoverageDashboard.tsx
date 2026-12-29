@@ -1,3 +1,4 @@
+import { ReportStatus } from './components/ReportStatus.tsx'
 import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
 import { memo } from 'react'
 import { Database, Route, Train, Bus, Clock } from 'lucide-react'
@@ -50,7 +51,7 @@ const coverageParams: Record<string, string> = {}
 export default memo(function CoverageDashboard() {
   const { data: report, error, isLoading } = useHistoryReport<CoverageReport>('/api/history/coverage', coverageParams, { intervalMs: 30_000 })
 
-  if (!report) return <p>{error ? 'Coverage report unavailable.' : isLoading ? 'Loading coverage report…' : 'Coverage report unavailable.'}</p>
+  if (!report) return <ReportStatus label="Coverage report" error={error} isLoading={isLoading} />
 
   const completeDays = report.coverageByDate.filter(day => day.complete).length
   const incompleteDays = report.coverageByDate.filter(day => !day.complete).length
@@ -59,7 +60,7 @@ export default memo(function CoverageDashboard() {
   return (
     <section className="coverage-dashboard" aria-label="Data coverage and integrity">
       <h2><Database size={20} /> Data coverage — Historical Data Integrity and Coverage</h2>
-      <p className="coverage-generated">Report generated <Time at={report.generatedAt} /></p>
+      <ReportStatus label="Coverage report" error={error} generatedAt={report.generatedAt} />
       <ExportButton kind="coverage" params={{}} />
 
       <div className="coverage-grid">

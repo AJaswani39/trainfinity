@@ -1,6 +1,6 @@
 # trainFinity roadmap
 
-Phase history reconstructed from git history. Detail for the most recent phase
+Phase history reconstructed from Git history and the linked implementation reports. Current status checked 2026-12-29. Detail for the most recent phase
 lives in its linked document; earlier phases are summarized by their commit
 subjects.
 
@@ -45,7 +45,7 @@ subjects.
   and predicted delays (latest prediction per trip), distribution buckets,
   aggregations by line/direction/station/hour-of-day/day-of-week, final-trip
   analysis, configurable date ranges, data-quality warnings, and deterministic
-  regression tests. Bus mode returns empty with a `no-bus-delay-data` warning.
+  regression tests. The original phase shipped an empty bus placeholder; current bus archive reporting supersedes it.
   No missing observations are fabricated or treated as on-time.
 - **Phase 8.3 — Cancellationfinity** — confirmed MARTA rail cancellation
   tracking (`GET /api/history/cancellations`, CancellationDashboard panel):
@@ -53,7 +53,7 @@ subjects.
   renewed alerts; reinstatements; full-trip vs partial-trip classification;
   short-turn and final-trip detection; consecutive cancelled trips; rate only
   where coverage supports it; aggregations by route/direction/station/hour/day
-  of week; coverage and data-quality sections; empty bus mode; simulated-record
+  of week; coverage and data-quality sections; an initial empty bus placeholder (now superseded); simulated-record
   exclusion; backend-gap warnings; date-range filtering; deterministic tests.
   No missing observations are fabricated; backend downtime is not service
   downtime; no notifications; no paid dependencies.
@@ -129,19 +129,20 @@ subjects.
   preserved; live feasibility logic preserved; safety buffers preserved; no
   paid dependencies; no cloud; no notifications.
 
-## Outstanding (from BENCHMARKS.md)
+- **Phase 8.7 — Intelligence Dashboard** — initial lazy report consolidation; current guide: [INTELLIGENCE_DASHBOARD.md](INTELLIGENCE_DASHBOARD.md).
+- **Phase 8.8 — Trendfinity** — bounded retained-history comparisons and recurring-pattern analysis.
+- **Phase 8.9 — Intelligencefinity** — earlier stabilization checkpoint, superseded by the current [status](INTELLIGENCEFINITY.md).
+- **Phase 9.1 — YOUR WAY BACK** — unified rail/bus/walking return evaluation and supported earlier-departure alternatives.
+- **Phase 9.1.1 — Consolidation and stabilization** — retired duplicate panels, corrected journey integration and simplified shared code. See [CONSOLIDATION_REPORT.md](CONSOLIDATION_REPORT.md).
+- **Phase 9.3.1 — Unified Transit Intelligence** — nine existing analytics/history sections in one dashboard, shared supported filters, request identity and export parity. [Report](PHASE_9_3_1.md).
+- **Phase 9.3.2 — Intelligence Hardening** — filter compatibility/races, pagination, activity cleanup, diagnostics cadence, keyboard/mobile layout and mode-aware evidence labels. Validated with 349 source tests, 14 browser checks, lint, TypeScript, web/mobile builds and benchmark/retained-data profiling. [Report and limitations](PHASE_9_3_2.md).
 
-- Execute the physical Android checklist (cold start, frame times, GPS
-  battery, background behavior, backend recovery, soak, rollover) on a real
-  device and record measured device numbers alongside the desktop proxies.
-- Profile `journeyEvidence`/`planJourneys` on a low-end phone; desktop cost
-  was cut ~4.4× by the `stationKey` memo, grouped schedule matching, and the
-  empty-prediction skip, but device numbers remain unmeasured.
+The Phase 8 entries above describe their delivery checkpoints, not a promise that every builder/test fixture has corresponding production evidence today. Bus archive reports now supersede the early empty-bus placeholders. Production historical reliability remains mode-specific; a four-value transfer-mode enum does not establish mixed-mode evidence support.
 
-- **Phase 8.7 � Intelligence Dashboard** � consolidated intelligence dashboard section integrating existing capabilities. See INTELLIGENCE_DASHBOARD.md.
-- **Phase 8.8 � Trendfinity** � historical trend analysis, recurring pattern detection, promotion trends. See INTELLIGENCEFINITY.md.
-- **Phase 8.9 � Intelligencefinity** � final integration, stabilization, performance, and regression validation. See INTELLIGENCEFINITY.md.
+## Outstanding
 
-- **Phase 9.1 — YOUR WAY BACK** — unified return journey orchestration engine (`src/journeys/returnJourney.ts`, `src/journeys/YourWayBack.tsx`): deterministic return journey evaluation with rail/bus/walk modes, transfer feasibility, Death Gate countdown, rescue alternatives, past-train filtering, alert integration, bus direction filtering, and separate boarding/destination stops. 38 deterministic regression tests.
-
-- **Phase 9.1.1 — Consolidation and Stabilization** — consolidation audit and stabilization pass. P0: YOUR WAY BACK feature parity (alerts, bus direction, stop mapping, BUS_ONLY, dashboard nesting). P1: dead code removal (JourneyPanel, MultimodalPanel, LocationOrigin, useBoardingOrigin), dashboard consolidation, duplicate validation removal, empty-period alert fix, walking estimate consistency, desktop sidebar CSS fix, trend computation consolidation. P2: keyboard input types, DST docs, no-op disabled fix, README sync. P3: dependency cleanup (dotenv, concurrently, devtools), no-op disabled, README update. Fixed origin dropdown disabled bug. All 38 tests pass, typecheck clean, lint clean (1 pre-existing warning).
+- Phase 9.3.3 scope/readiness is conditional: cold retained queries can exceed existing budgets, the measured rail cohort lacked observed connection outcomes, and legacy bus reliability fields need a mode-aware adapter. No automatic historical confidence or journey-ranking integration has been added.
+- Combined historical Rail + Bus aggregation is unsupported. Multi-agency expansion remains a proposal in [PHASE_9_READINESS.md](PHASE_9_READINESS.md), separate from completed Phase 9 MARTA work.
+- Complete live warm-load/queue and screen-reader validation; browser replay and read-only snapshot measurements do not establish these results.
+- Execute the physical Android checklist in [BENCHMARKS.md](BENCHMARKS.md) and record device cold-start, frame/GPS/background/recovery/soak/rollover results.
+- Profile journey evidence/planning on a low-end phone; existing desktop benchmark numbers remain proxies, not device guarantees.

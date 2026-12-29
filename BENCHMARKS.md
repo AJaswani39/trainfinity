@@ -1,5 +1,10 @@
 # Benchmarkfinity — Phase 7.6 performance benchmarks
 
+## Current validation pointer (2026-12-29)
+
+The Phase 7.6 numbers below are a historical benchmark baseline, not measurements of the current dashboard or production/device guarantees. Phase 9.3.2 reran Benchmarkfinity (14 areas, 10 stress scenarios, zero failed leak checks), profiled one/three/nine dashboard sections in Chromium with retained-report replay, and measured retained SQL separately on isolated read-only snapshots. Those query costs differ substantially from the small-fixture timings below. See [PHASE_9_3_2.md](PHASE_9_3_2.md#browser-performance-measurements) for current trace methodology, results, cold-query limits and the still-outstanding device checks.
+
+
 Measurable performance benchmarks for desktop and Android usage of trainFinity,
 built on the existing diagnostics (Pollfinity, Renderfinity, Mapfinity,
 connectivity, Storagefinity) rather than new instrumentation.
@@ -442,7 +447,7 @@ Code-inspected bounds (not churn-timed): BusMap cluster-icon cache clears at
 
 ## Physical Android testing checklist
 
-Requires: a physical Android device, the debug APK (`npm run android:apk:debug`)
+Requires: a physical Android device, the debug APK (`npm run mobile:apk`)
 or a LAN-served dev build if dev panels are needed, `adb`, and ideally
 Chrome/WebView remote debugging (`chrome://inspect`). Record device model,
 Android version, WebView version, battery %, and network type for every run.

@@ -1,7 +1,10 @@
+import { usePanelActive } from '../panelActivity.ts'
+import { ReportStatus } from './components/ReportStatus.tsx'
+import { useReportFilters } from './unifiedFilters.ts'
 import { AlertsPanel } from '../AlertsPanel.tsx'
 import { useServiceAlerts } from '../useServiceAlerts.ts'
 import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import type { CancellationReport } from '../../shared/history.ts'
 import { androidBuild } from '../transitApi.ts'
@@ -37,7 +40,7 @@ const filterFields: HistoryFilterField[] = [
 ]
 
 const CancellationHistory = memo(function CancellationHistory() {
-  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
+  const [applied, setApplied] = useReportFilters(initialFilters, 'cancellations')
   const { data: report, error, isLoading } = useHistoryReport<CancellationReport>('/api/history/cancellations', applied)
 
   const filters = <HistoryFilters
@@ -49,7 +52,7 @@ const CancellationHistory = memo(function CancellationHistory() {
     }}
     className="cancellation-filters"
   />
-  if (!report) return <>{filters}<p role="status">{error ? 'Cancellation report unavailable.' : isLoading ? 'Loading cancellation report…' : 'Cancellation report unavailable.'}</p></>
+  if (!report) return <>{filters}<ReportStatus label="Cancellation report" error={error} isLoading={isLoading} /></>
 
   const { summary, byRoute, byStation, byDirection, byHour, byDayOfWeek, finalTrips, consecutiveSequences, reinstatements, records, warnings, serviceRange } = report
 
@@ -58,7 +61,7 @@ const CancellationHistory = memo(function CancellationHistory() {
       <h2>
         <AlertTriangle size={20} aria-hidden="true" /> Cancellation history
       </h2>
-      <p className="cancellation-generated">Report generated <Time at={report.generatedAt} /></p>
+      <ReportStatus label="Cancellation report" error={error} generatedAt={report.generatedAt} />
       <ExportButton kind="cancellations" params={applied} />
 
       {filters}
@@ -319,8 +322,10 @@ const CancellationHistory = memo(function CancellationHistory() {
 })
 
 export default function KeenchhfinityDashboard() {
-  const { snapshot, unavailable, now } = useServiceAlerts()
+  const active = usePanelActive()
+  const { snapshot, unavailable, now } = useServiceAlerts(active)
   return <>
+    <p className="panel-note">Live rail alerts and the retained-history rail cancellation summary keep their own network-wide scope. The cancellation analysis below uses the shared filters.</p>
     <AlertsPanel snapshot={snapshot} unavailable={unavailable} now={now} />
     <CancellationHistory />
   </>

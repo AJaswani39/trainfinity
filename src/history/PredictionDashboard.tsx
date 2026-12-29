@@ -1,17 +1,17 @@
+import { ReportStatus } from './components/ReportStatus.tsx'
+import { useReportFilters } from './unifiedFilters.ts'
 import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import type { PredictionReport, PredictionHorizon, PredictionAccuracyStats } from '../../shared/history.ts'
-import { atlantaDate, number } from '../format.ts'
+import { number } from '../format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
 import { ExportButton } from './components/ExportButton.tsx'
 import { useHistoryReport } from './useHistory.ts'
 
-function Time({ at }: { at: number }) {
-  return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
-}
+
 
 function seconds(value: number | null) {
   return value === null ? '—' : value.toFixed(1) + ' s'
@@ -174,7 +174,7 @@ function StabilityTable({ groups, title }: { groups: { label: string; stats: { t
 }
 
 export default memo(function PredictionDashboard() {
-  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
+  const [applied, setApplied] = useReportFilters(initialFilters, 'predictions')
   const { data: report, error, isLoading } = useHistoryReport<PredictionReport>('/api/history/predictions', applied)
 
   const filters = <HistoryFilters
@@ -186,7 +186,7 @@ export default memo(function PredictionDashboard() {
     }}
     className="prediction-filters"
   />
-  if (!report) return <>{filters}<p role="status">{error ? 'Prediction report unavailable.' : isLoading ? 'Loading prediction report…' : 'Prediction report unavailable.'}</p></>
+  if (!report) return <>{filters}<ReportStatus label="Prediction report" error={error} isLoading={isLoading} /></>
 
   const { summary, accuracyByHorizon, accuracyByRoute, accuracyByStation, accuracyByDirection, accuracyByHour, accuracyByDayOfWeek, stabilityByRoute, stabilityByStation, cancellationPredictions, finalTripPredictions, observationCoverage, warnings, metricSupport, serviceRange } = report
 
@@ -195,7 +195,7 @@ export default memo(function PredictionDashboard() {
       <h2>
         <AlertTriangle size={20} aria-hidden="true" /> Prediction accuracy — Historical Prediction Analysis
       </h2>
-      <p className="prediction-generated">Report generated <Time at={report.generatedAt} /></p>
+      <ReportStatus label="Prediction report" error={error} generatedAt={report.generatedAt} />
       <ExportButton kind="predictions" params={applied} />
 
       {filters}

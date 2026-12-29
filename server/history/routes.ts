@@ -1,5 +1,6 @@
+import { historyRangeError } from '../../shared/historyDate.ts'
 import { Readable } from 'node:stream'
-import type { Express, Request } from 'express'
+import type { Express, Request, Response } from 'express'
 import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport, TrainPath, CoverageReport, DelayReport, CancellationReport, PromotionReport, PredictionReport, ReliabilityReport, TrendReport, TrendPatternsResponse, TrendPromotionsResponse } from '../../shared/history.ts'
 import { stationKey } from '../../shared/stationNames.ts'
 import { lifecycleStatuses } from '../../shared/lifecycle.ts'
@@ -81,6 +82,25 @@ async function* exportEvents(history: HistoryService, query: HistoryFilter, thro
 }
 
 export function installHistoryRoutes(app: Express, history: HistoryService) {
+  // Exports execute the exact same validated report handler and worker command.
+  const reports = new Map<string, (request: Request, response: Response) => Promise<void>>()
+  function reportRoute(kind: string, handler: (request: Request, response: Response) => Promise<void>) {
+    const validated = async (request: Request, response: Response) => {
+      if (kind !== 'coverage') {
+        if (request.query.mode !== undefined && request.query.mode !== 'rail' && request.query.mode !== 'bus') {
+          response.status(400).json({ message: 'Choose rail or bus. Combined-mode reports are not available.' })
+          return
+        }
+        const from = text(request.query, 'from')
+        const to = text(request.query, 'to')
+        const error = historyRangeError(from, to)
+        if (error) { response.status(400).json({ message: error }); return }
+      }
+      await handler(request, response)
+    }
+    reports.set(kind, validated)
+    app.get('/api/history/' + kind, validated)
+  }
   app.get('/api/history/alert-lifecycle', async (request, response) => {
     const status = lifecycleStatuses.find(value => value === text(request.query, 'status'))
     const line = text(request.query, 'line', 12)?.toUpperCase() || undefined
@@ -138,7 +158,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     }
   })
 
-  app.get('/api/history/coverage', async (_request, response) => {
+  reportRoute('coverage', async (_request, response) => {
     try {
       response.set('Cache-Control', 'no-store').json(await history.request<CoverageReport>({ kind: 'coverage' }))
     } catch (error) { console.error(error)
@@ -146,17 +166,9 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     }
   })
 
-  app.get('/api/history/delay', async (request, response) => {
+  reportRoute('delay', async (request, response) => {
     const from = text(request.query, 'from', 10)
     const to = text(request.query, 'to', 10)
-    if ((from !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
-      response.status(400).json({ message: 'Date range must use YYYY-MM-DD.' })
-      return
-    }
-    if (from !== undefined && to !== undefined && to < from) {
-      response.status(400).json({ message: 'The end date must be on or after the start date.' })
-      return
-    }
     const line = text(request.query, 'line', 12)?.toUpperCase() || undefined
     const direction = text(request.query, 'direction', 4)?.toUpperCase() || undefined
     const stationQuery = text(request.query, 'station')
@@ -171,17 +183,9 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     }
   })
 
-  app.get('/api/history/cancellations', async (request, response) => {
+  reportRoute('cancellations', async (request, response) => {
     const from = text(request.query, 'from', 10)
     const to = text(request.query, 'to', 10)
-    if ((from !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
-      response.status(400).json({ message: 'Date range must use YYYY-MM-DD.' })
-      return
-    }
-    if (from !== undefined && to !== undefined && to < from) {
-      response.status(400).json({ message: 'The end date must be on or after the start date.' })
-      return
-    }
     const line = text(request.query, 'line', 12)?.toUpperCase() || undefined
     const direction = text(request.query, 'direction', 4)?.toUpperCase() || undefined
     const stationQuery = text(request.query, 'station')
@@ -196,17 +200,9 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     }
   })
 
-  app.get('/api/history/promotions', async (request, response) => {
+  reportRoute('promotions', async (request, response) => {
     const from = text(request.query, 'from', 10)
     const to = text(request.query, 'to', 10)
-    if ((from !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
-      response.status(400).json({ message: 'Date range must use YYYY-MM-DD.' })
-      return
-    }
-    if (from !== undefined && to !== undefined && to < from) {
-      response.status(400).json({ message: 'The end date must be on or after the start date.' })
-      return
-    }
     const line = text(request.query, 'line', 12)?.toUpperCase() || undefined
     const direction = text(request.query, 'direction', 4)?.toUpperCase() || undefined
     const stationQuery = text(request.query, 'station')
@@ -222,17 +218,9 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     }
   })
 
-  app.get('/api/history/predictions', async (request, response) => {
+  reportRoute('predictions', async (request, response) => {
     const from = text(request.query, 'from', 10)
     const to = text(request.query, 'to', 10)
-    if ((from !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
-      response.status(400).json({ message: 'Date range must use YYYY-MM-DD.' })
-      return
-    }
-    if (from !== undefined && to !== undefined && to < from) {
-      response.status(400).json({ message: 'The end date must be on or after the start date.' })
-      return
-    }
     const line = text(request.query, 'line', 12)?.toUpperCase() || undefined
     const direction = text(request.query, 'direction', 4)?.toUpperCase() || undefined
     const stationQuery = text(request.query, 'station')
@@ -248,17 +236,9 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     }
   })
 
-  app.get('/api/history/reliability', async (request, response) => {
+  reportRoute('reliability', async (request, response) => {
     const from = text(request.query, 'from', 10)
     const to = text(request.query, 'to', 10)
-    if ((from !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(from)) || (to !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
-      response.status(400).json({ message: 'Date range must use YYYY-MM-DD.' })
-      return
-    }
-    if (from !== undefined && to !== undefined && to < from) {
-      response.status(400).json({ message: 'The end date must be on or after the start date.' })
-      return
-    }
     const line = text(request.query, 'line', 12)?.toUpperCase() || undefined
     const direction = text(request.query, 'direction', 4)?.toUpperCase() || undefined
     const stationQuery = text(request.query, 'station')
@@ -289,7 +269,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     }
   })
 
-  app.get('/api/history/trends', async (request, response) => {
+  reportRoute('trends', async (request, response) => {
     const parsed = parseTrendQuery(request.query as unknown as Record<string, unknown>)
     if (!parsed.ok) {
       response.status(400).json({ message: parsed.message, code: 'invalid-trend-parameters' })
@@ -409,21 +389,19 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       response.status(400).json({ message: 'kind must be one of: ' + [...reportKinds].join(', ') })
       return
     }
-    const query = filter(request.query)
-    try {
-      const command = { kind, ...query } as never
-      const report = await history.request<unknown>(command)
+    const handler = reports.get(kind)!
+    const proxy = Object.create(response) as Response
+    proxy.set = ((...args: Parameters<Response['set']>) => { response.set(...args); return proxy }) as Response['set']
+    proxy.status = (code: number) => { response.status(code); return proxy }
+    proxy.json = (report: unknown) => {
+      if (response.statusCode >= 400) return response.json(report)
+      response.attachment('trainfinity-report.' + format)
       if (format === 'csv') {
         const flat = flattenForCsv(report)
-        response.attachment('trainfinity-report.csv')
-        response.type('text/csv')
-        response.send(Object.keys(flat).map(key => csvField(key) + ',' + csvField(flat[key])).join('\n'))
-      } else {
-        response.attachment('trainfinity-report.json')
-        response.json(report)
+        return response.type('text/csv').send(Object.keys(flat).map(key => csvField(key) + ',' + csvField(flat[key])).join('\n'))
       }
-    } catch (error) { console.error(error)
-      response.status(503).json({ message: 'Report export is unavailable.' })
+      return response.json(report)
     }
+    await handler(request, proxy)
   })
 }

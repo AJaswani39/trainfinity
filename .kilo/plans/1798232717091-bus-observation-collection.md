@@ -1,5 +1,9 @@
 # Plan: Collect bus position observations for intelligence dashboards
 
+## Status update (2026-12-29)
+
+Bus collection/reporting is implemented. This proposal is retained as historical planning, not outstanding work. Positions and matched trip updates/schedules use `server/history/busHistory.ts` and the dedicated `.bus.sqlite` archive; `busReports.ts` / `busTrend.ts` provide analytics. Reported positions/predictions do not establish confirmed arrivals or passenger outcomes. See [current evidence and limitations](../../PHASE_9_3_2.md).
+
 ## Goal
 Enable bus position observations to be collected and retained so coverage/reliability/prediction-style bus reports are populated, mirroring the existing rail observation pipeline.
 

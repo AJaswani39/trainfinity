@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useReportFilters } from './unifiedFilters.ts'
+import { trendRangeError } from './filterState.ts'
+import { useMemo } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, Clock, Minus } from 'lucide-react'
 import type {
   RecurringPattern, TrendReport,
@@ -12,8 +14,6 @@ import { atlantaDate, number } from '../format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
 import { ExportButton } from './components/ExportButton.tsx'
-import { railLines, railStations } from '../railNetwork.ts'
-import { stationKey } from '../../shared/stationNames.ts'
 import { useHistoryReport } from './useHistory.ts'
 
 function Time({ at }: { at: number }) {
@@ -42,16 +42,7 @@ const dayOptions = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Fri
 const timeOptions = ['morning', 'afternoon', 'evening', 'night']
 
 const filterFields: HistoryFilterField[] = [
-  {
-    type: 'custom',
-    render: ({ filters, setFilters }) => <label>Mode
-      <select value={filters.mode} onChange={event => setFilters({
-        ...filters, mode: event.target.value, line: '', station: '', direction: '',
-      })}>
-        <option value="rail">Rail</option><option value="bus">Bus</option>
-      </select>
-    </label>,
-  },
+  { type: 'mode' },
   {
     type: 'custom',
     render: ({ filters, setFilters }) => (
@@ -63,34 +54,9 @@ const filterFields: HistoryFilterField[] = [
       </label>
     ),
   },
-  {
-    type: 'custom',
-    render: ({ filters, setFilters }) => filters.mode === 'bus'
-      ? <label>Bus route<input value={filters.line} onChange={event => setFilters({ ...filters, line: event.target.value })} /></label>
-      : <label>Rail line<select value={filters.line} onChange={event => setFilters({ ...filters, line: event.target.value })}>
-        <option value="">All</option>
-        {railLines.map(line => <option key={line.code} value={line.code}>{line.name} ({line.code})</option>)}
-      </select></label>,
-  },
-  {
-    type: 'custom',
-    render: ({ filters, setFilters }) => filters.mode === 'bus' ? null
-      : <label>Direction<select value={filters.direction} onChange={event => setFilters({ ...filters, direction: event.target.value })}>
-        <option value="">All</option>
-        <option value="N">Northbound</option><option value="S">Southbound</option>
-        <option value="E">Eastbound</option><option value="W">Westbound</option>
-      </select></label>,
-  },
-  {
-    type: 'custom',
-    render: ({ filters, setFilters }) => filters.mode === 'bus'
-      ? <label>Bus stop ID<input value={filters.station} onChange={event => setFilters({ ...filters, station: event.target.value })} /></label>
-      : <label>Station<select value={filters.station} onChange={event => setFilters({ ...filters, station: event.target.value })}>
-        <option value="">All</option>
-        {[...railStations].sort((first, second) => first.name.localeCompare(second.name))
-          .map(station => <option key={station.id} value={stationKey(station.name)}>{station.name}</option>)}
-      </select></label>,
-  },
+  { type: 'line' },
+  { type: 'direction' },
+  { type: 'station' },
   {
     type: 'custom',
     render: ({ filters, setFilters }) => (
@@ -104,7 +70,7 @@ const filterFields: HistoryFilterField[] = [
     ),
   },
   {
-    type: 'custom',
+    type: 'custom', shared: true,
     render: ({ filters, setFilters }) => (
       <label>
         Time of day
@@ -623,7 +589,7 @@ function Visualizations({ report }: { report: TrendReport }) {
 }
 
 export default function TrendDashboard() {
-  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
+  const [applied, setApplied] = useReportFilters(initialFilters, 'trends')
   const { status } = useConnectivity()
   const disconnected = isDisconnected(status)
   const params = useMemo(() => ({
@@ -637,7 +603,9 @@ export default function TrendDashboard() {
     from: applied.from,
     to: applied.to,
   }), [applied.mode, applied.window, applied.line, applied.direction, applied.station, applied.dayOfWeek, applied.timeOfDay, applied.from, applied.to])
-  const { data: report, error, isLoading } = useHistoryReport<TrendReport>('/api/history/trends', params)
+  const incompatibleRange = trendRangeError(applied)
+  const { data, error, isLoading } = useHistoryReport<TrendReport>('/api/history/trends', params, { enabled: !incompatibleRange })
+  const report = incompatibleRange ? undefined : data
 
   const state = resolveTrendState({
     loading: isLoading,
@@ -661,11 +629,13 @@ export default function TrendDashboard() {
         className="trend-filters"
       />
 
+      {incompatibleRange && <p role="status">{incompatibleRange}</p>}
+
       {disconnected && <p role="alert" className="trend-error">The backend is disconnected. Trends cannot load historical trends right now.</p>}
 
       {state.status === 'loading' && <p role="status">Loading trend report…</p>}
       {state.status === 'error' && <p role="alert" className="trend-error">{state.message}</p>}
-      {state.status === 'empty' && <p role="status" className="trend-empty">{state.message}</p>}
+      {!incompatibleRange && state.status === 'empty' && <p role="status" className="trend-empty">{state.message}</p>}
       {state.status === 'ready' && (
         <>
           <p className="trend-generated">

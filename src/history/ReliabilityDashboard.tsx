@@ -1,5 +1,7 @@
+import { ReportStatus } from './components/ReportStatus.tsx'
+import { useReportFilters } from './unifiedFilters.ts'
 import { HistorySection, HistoryTable } from './components/HistorySection.tsx'
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import { Clock, AlertTriangle, TrendingDown, TrendingUp, AlertCircle, CheckCircle, XCircle, MinusCircle, HelpCircle } from 'lucide-react'
 import { stationKey } from '../../shared/stationNames.ts'
 import type { ReliabilityReport, TransferMode, RiskClassification } from '../../shared/history.ts'
@@ -68,10 +70,10 @@ const filterFields: HistoryFilterField[] = [
     render: ({ filters, setFilters }) => (
       <label>
         Transfer Station
-        <select value={filters.transferStation ?? ''} onChange={event => setFilters({ ...filters, transferStation: event.target.value })}>
+        {filters.mode === 'bus' ? <input aria-label="Transfer Station" value={filters.transferStation ?? ''} onChange={event => setFilters({ ...filters, transferStation: event.target.value })} /> : <select value={filters.transferStation ?? ''} onChange={event => setFilters({ ...filters, transferStation: event.target.value })}>
           <option value="">All stations</option>
           {railStations.map(station => <option key={station.id} value={stationKey(station.name)}>{station.name}</option>)}
-        </select>
+        </select>}
       </label>
     ),
   },
@@ -80,10 +82,10 @@ const filterFields: HistoryFilterField[] = [
     render: ({ filters, setFilters }) => (
       <label>
         Incoming Route
-        <select value={filters.incomingRoute ?? ''} onChange={event => setFilters({ ...filters, incomingRoute: event.target.value })}>
+        {filters.mode === 'bus' ? <input aria-label="Incoming Route" value={filters.incomingRoute ?? ''} onChange={event => setFilters({ ...filters, incomingRoute: event.target.value })} /> : <select value={filters.incomingRoute ?? ''} onChange={event => setFilters({ ...filters, incomingRoute: event.target.value })}>
           <option value="">All routes</option>
           {railLines.map(line => <option key={line.code} value={line.code}>{line.name}</option>)}
-        </select>
+        </select>}
       </label>
     ),
   },
@@ -92,16 +94,16 @@ const filterFields: HistoryFilterField[] = [
     render: ({ filters, setFilters }) => (
       <label>
         Connecting Route
-        <select value={filters.connectingRoute ?? ''} onChange={event => setFilters({ ...filters, connectingRoute: event.target.value })}>
+        {filters.mode === 'bus' ? <input aria-label="Connecting Route" value={filters.connectingRoute ?? ''} onChange={event => setFilters({ ...filters, connectingRoute: event.target.value })} /> : <select value={filters.connectingRoute ?? ''} onChange={event => setFilters({ ...filters, connectingRoute: event.target.value })}>
           <option value="">All routes</option>
           {railLines.map(line => <option key={line.code} value={line.code}>{line.name}</option>)}
-        </select>
+        </select>}
       </label>
     ),
   },
   {
     type: 'custom',
-    render: ({ filters, setFilters }) => (
+    render: ({ filters, setFilters }) => filters.mode === 'bus' ? null : (
       <label>
         Destination
         <select value={filters.destination ?? ''} onChange={event => setFilters({ ...filters, destination: event.target.value })}>
@@ -118,7 +120,7 @@ const filterFields: HistoryFilterField[] = [
         Transfer Mode
         <select value={filters.transferMode ?? ''} onChange={event => setFilters({ ...filters, transferMode: event.target.value })}>
           <option value="">All modes</option>
-          {transferModeOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+          {transferModeOptions.map(opt => <option key={opt.value} value={opt.value} disabled={filters.mode === 'bus' && opt.value !== 'bus-to-bus'}>{opt.label}</option>)}
         </select>
       </label>
     ),
@@ -129,13 +131,13 @@ const filterFields: HistoryFilterField[] = [
       <label>
         Evidence Quality
         <select value={filters.evidenceQuality ?? ''} onChange={event => setFilters({ ...filters, evidenceQuality: event.target.value })}>
-          {evidenceQualityOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+          {evidenceQualityOptions.map(opt => <option key={opt.value} value={opt.value} disabled={filters.mode === 'bus' && opt.value !== 'bus-to-bus'}>{opt.label}</option>)}
         </select>
       </label>
     ),
   },
   {
-    type: 'custom',
+    type: 'custom', shared: true,
     render: ({ filters, setFilters }) => (
       <label>
         Time of Day (0-23)
@@ -173,7 +175,7 @@ const filterFields: HistoryFilterField[] = [
 ]
 
 export default memo(function ReliabilityDashboard() {
-  const [applied, setApplied] = useState<Record<string, string>>({ ...initialFilters })
+  const [applied, setApplied] = useReportFilters(initialFilters, 'reliability')
   const { data: report, error, isLoading } = useHistoryReport<ReliabilityReport>('/api/history/reliability', applied)
 
   const filters = <HistoryFilters
@@ -183,7 +185,7 @@ export default memo(function ReliabilityDashboard() {
     onApply={next => setApplied(next)}
     className="reliability-filters"
   />
-  if (!report) return <>{filters}<p role="status">{error ? 'Reliability report unavailable.' : isLoading ? 'Loading reliability report…' : 'No reliability data available.'}</p></>
+  if (!report) return <>{filters}<ReportStatus label="Reliability report" error={error} isLoading={isLoading} /></>
 
   const {
     summary, connectionsByTransferStation, connectionsByIncomingRoute, connectionsByConnectingRoute,
@@ -191,15 +193,17 @@ export default memo(function ReliabilityDashboard() {
     cascadingStrandEvents, historicalRescues, serviceWindowReductions, riskClassificationCounts,
     transferMarginDistribution, warnings, metricSupport, observationCoverage, serviceRange,
   } = report
+  const busEvidence = report.scope.mode === 'bus'
 
   return (
     <section className="reliability-dashboard" aria-label="Connection reliability Dashboard">
       <h2>
         <Clock size={20} aria-hidden="true" /> Connection reliability — Historical Connection Reliability
       </h2>
-      <p className="reliability-generated">Report generated <Time at={report.generatedAt} /></p>
+      <ReportStatus label="Reliability report" error={error} generatedAt={report.generatedAt} />
       <ExportButton kind="reliability" params={applied} />
       {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}</p>}
+      {busEvidence && <p className="panel-note">Bus reliability uses modeled bus-to-bus connections and prediction-based margins. Sample quality describes modeled samples; coverage describes service days with connections. These are not observed boarding outcomes or confidence scores.</p>}
 
       {filters}
 
@@ -223,21 +227,21 @@ export default memo(function ReliabilityDashboard() {
           <HistoryMetric variant="reliability" label="Cascading journey failures" value={summary.cascadingJourneyFailures.toLocaleString()} icon={<MinusCircle size={20} aria-hidden="true" />} />
           <HistoryMetric variant="reliability" label="Historical rescues available" value={summary.historicalRescues.toLocaleString()} icon={<CheckCircle size={20} aria-hidden="true" />} />
           <HistoryMetric variant="reliability" label="Service window reductions" value={summary.serviceWindowReductions.toLocaleString()} icon={<TrendingDown size={20} aria-hidden="true" />} />
-          <HistoryMetric variant="reliability" label="Observation coverage" value={`${(summary.observationCoverage * 100).toFixed(1)}%`} icon={<HelpCircle size={20} aria-hidden="true" />} />
-          <HistoryMetric variant="reliability" label="Historical reliability" value={
+          <HistoryMetric variant="reliability" label={busEvidence ? 'Service-day coverage' : 'Observation coverage'} value={`${(summary.observationCoverage * 100).toFixed(1)}%`} icon={<HelpCircle size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label={busEvidence ? 'Modeled connection sample quality' : 'Historical reliability'} value={
             <>
               {historicalReliability.evidenceQuality === 'sufficient' ? <span className="quality-sufficient">Sufficient</span> :
                historicalReliability.evidenceQuality === 'sparse' ? <span className="quality-sparse">Sparse</span> :
                 <span className="quality-insufficient">Insufficient</span>}
-              {' '}({historicalReliability.sampleSize} observed, {historicalReliability.observationCoverage > 0 ? Math.round(historicalReliability.observationCoverage * 100) : 0}% coverage)
+              {' '}({historicalReliability.sampleSize} {busEvidence ? 'modeled connections' : 'observed'}, {historicalReliability.observationCoverage > 0 ? Math.round(historicalReliability.observationCoverage * 100) : 0}% {busEvidence ? 'service-day coverage' : 'coverage'})
             </>
           } icon={<HelpCircle size={20} aria-hidden="true" />} note={
             historicalReliability.observedFeasibleRate !== null
               ? `Feasible: ${(historicalReliability.observedFeasibleRate * 100).toFixed(1)}%, Infeasible: ${(historicalReliability.observedInfeasibleRate! * 100).toFixed(1)}%`
               : 'No observed feasibility data available'
           } />
-          <HistoryMetric variant="reliability" label="Median transfer margin (observed)" value={formatMs(historicalReliability.medianTransferMarginMs)} icon={<Clock size={20} aria-hidden="true" />} />
-          <HistoryMetric variant="reliability" label="P10 transfer margin (observed)" value={formatMs(historicalReliability.p10TransferMarginMs)} icon={<TrendingDown size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label={`Median transfer margin (${busEvidence ? 'predicted' : 'observed'})`} value={formatMs(historicalReliability.medianTransferMarginMs)} icon={<Clock size={20} aria-hidden="true" />} />
+          <HistoryMetric variant="reliability" label={`P10 transfer margin (${busEvidence ? 'predicted' : 'observed'})`} value={formatMs(historicalReliability.p10TransferMarginMs)} icon={<TrendingDown size={20} aria-hidden="true" />} />
           <HistoryMetric variant="reliability" label="Coverage" value={
             <>
               {observationCoverage.daysWithConnections} / {observationCoverage.totalServiceDays} days

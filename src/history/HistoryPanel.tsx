@@ -1,5 +1,6 @@
+import { UnifiedFilters } from './unifiedFilters.ts'
 import { usePanelActive } from '../panelActivity.ts'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { stationKey } from '../../shared/stationNames.ts'
 import type { HistoryEvent, HistoryPage, HistoryStats, StorageReport } from '../../shared/history.ts'
@@ -9,7 +10,8 @@ import { isSmallString, useDisplayPreference } from '../useDisplayPreferences.ts
 import { atlantaDateSeconds } from '../format.ts'
 import { androidBuild, apiUrl, fetchJson } from '../transitApi.ts'
 import { saveHistoryEvents } from '../persistence.ts'
-import { isDisconnected, useConnectivity } from '../connectivity.ts'
+import { useHistoryReport } from './useHistory.ts'
+import { ReportStatus } from './components/ReportStatus.tsx'
 import { subscribePoll } from '../pollfinity.ts'
 
 const stationLabels = new Map(railStations.map(station => [stationKey(station.name), station.name]))
@@ -153,32 +155,23 @@ function formatBytes(bytes: number) {
  * @returns a JSX element displaying an overview of the storage report, including total size, budget utilization, growth, cleanup status, retention, integrity, and event counts
  */
 function StorageOverview() {
-  const [report, setReport] = useState<StorageReport>()
-  const [failed, setFailed] = useState(false)
-  const { status } = useConnectivity()
-  const active = usePanelActive()
-  const disconnected = isDisconnected(status) || !active
-  useEffect(() => {
-    if (disconnected) return
-    return subscribePoll('/api/history/storage', {
-      intervalMs: 30_000,
-      run: signal => historyJson<StorageReport>('/api/history/storage', signal),
-      onResult: (data, error) => {
-        if (error) setFailed(true)
-        else { setReport(data as StorageReport); setFailed(false) }
-      },
-    })
-  }, [disconnected])
+  const [expanded, setExpanded] = useState(true)
+  const { data: report, error } = useHistoryReport<StorageReport>('/api/history/storage', {}, { enabled: expanded })
+  const failed = !!error
 
-  if (failed && !report) return <p>Storage report unavailable.</p>
-  if (!report) return <p>Loading storage report…</p>
+  const toggleStorage = (event: React.SyntheticEvent<HTMLDetailsElement>) => {
+    if (event.target === event.currentTarget) setExpanded(event.currentTarget.open)
+  }
+  if (!report) return <details className="storage-overview" open={expanded} onToggle={toggleStorage}>
+    <summary>Storage</summary><p role="status">{failed ? 'Storage report unavailable.' : 'Loading storage report...'}</p>
+  </details>
   const scheduled = report.eventsByKind.filter(row => row.kind === 'Scheduled').reduce((sum, row) => sum + row.records, 0)
   const predicted = report.eventsByKind.filter(row => ['Prediction received', 'Prediction updated', 'Delay increased', 'Delay decreased'].includes(row.kind))
     .reduce((sum, row) => sum + row.records, 0)
   const inferred = report.eventsByKind.filter(row => row.certainty === 'inferred').reduce((sum, row) => sum + row.records, 0)
   const utilization = report.budgetUtilization === null ? null : Math.round(report.budgetUtilization * 100)
   return (
-    <details className="storage-overview" open>
+    <details className="storage-overview" open={expanded} onToggle={toggleStorage}>
       <summary>Storage</summary>
       <p>Total database size {formatBytes(report.totalBytes)} ({formatBytes(report.databaseBytes)} database
         {report.walBytes > 0 && <> · {formatBytes(report.walBytes)} WAL</>}
@@ -215,7 +208,7 @@ function StorageOverview() {
             {row.kind} · {row.certainty} · {row.source}: {row.records.toLocaleString()}</li>)}
         </ul>
       </details>
-      <p>Storage report generated <Time at={report.generatedAt} /></p>
+      <ReportStatus label="Storage report" generatedAt={report.generatedAt} error={error} />
     </details>
   )
 }
@@ -224,27 +217,14 @@ function StorageOverview() {
  * @returns a JSX element displaying an overview of the history statistics, including total size, retention, event counts, and monitoring gaps
  */
 function HistoryOverview() {
-  const [stats, setStats] = useState<HistoryStats>()
-  const [failed, setFailed] = useState(false)
-  const { status } = useConnectivity()
-  const active = usePanelActive()
-  const disconnected = isDisconnected(status) || !active
-  useEffect(() => {
-    if (disconnected) return
-    return subscribePoll('/api/history/stats', {
-      intervalMs: 30_000,
-      run: signal => historyJson<HistoryStats>('/api/history/stats', signal),
-      onResult: (data, error) => {
-        if (error) setFailed(true)
-        else { setStats(data as HistoryStats); setFailed(false) }
-      },
-    })
-  }, [disconnected])
+  const { data: stats, error } = useHistoryReport<HistoryStats>('/api/history/stats', {})
+  const failed = !!error
 
   if (failed && !stats) return <p>Database statistics unavailable.</p>
   if (!stats) return <p>Loading database statistics…</p>
   return (
     <div className="history-overview">
+      {error && <p role="alert">Database statistics refresh failed. Showing the last successful values.</p>}
       <p>{(stats.bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 0 })} KB on disk · {stats.retentionDays}-day retention</p>
       <p>{stats.departures.toLocaleString()} departure records · {stats.events.toLocaleString()} events</p>
       <p>{stats.positions.toLocaleString()} position observations across {stats.runs.toLocaleString()} train runs</p>
@@ -269,6 +249,7 @@ function HistoryOverview() {
  * @returns a JSX element displaying the history panel with filters, export options, and a timeline of history events
  */
 export default memo(function HistoryPanel({ station, onPath }: { station?: string; onPath: (runId: number) => void }) {
+  const shared = useContext(UnifiedFilters)
   const initial = { station: station ?? '', line: '', destination: '', date: '' }
   const [filters, setFilters] = useDisplayPreference('history/' + (station ?? 'all'), initial, isFilters)
   const [draft, setDraft] = useState<Filters>(filters)
@@ -276,14 +257,29 @@ export default memo(function HistoryPanel({ station, onPath }: { station?: strin
   const [next, setNext] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
-  const query = search(filters).toString()
+  const scope = shared && !station ? { ...filters, line: shared.filters.mode === 'rail' ? shared.filters.line : '', station: shared.filters.mode === 'rail' ? shared.filters.station : '' } : filters
+  const query = search(scope).toString()
   const active = usePanelActive()
+  const currentQuery = useRef(query)
+  const generation = useRef(0)
+  const pagination = useRef<AbortController | null>(null)
+  const [previousQuery, setPreviousQuery] = useState(query)
+  if (previousQuery !== query) {
+    setPreviousQuery(query)
+    setEvents([]); setNext(null); setLoading(true); setFailed(false)
+  }
+  useEffect(() => {
+    currentQuery.current = query
+    generation.current++
+    return () => { pagination.current?.abort() }
+  }, [query, active])
 
   useEffect(() => {
     if (!active) return
     const abort = new AbortController()
     void historyJson<HistoryPage>('/api/history?' + query, abort.signal).then(page => {
       if (abort.signal.aborted) return
+      setFailed(false)
       setEvents(page.events)
       void saveHistoryEvents(page.events)
       setNext(page.next)
@@ -298,7 +294,7 @@ export default memo(function HistoryPanel({ station, onPath }: { station?: strin
 
   function apply(event: FormEvent) {
     event.preventDefault()
-    if (search(draft).toString() === query) return
+    if (search({ ...draft, ...(shared && !station ? { line: scope.line, station: scope.station } : {}) }).toString() === query) return
     setLoading(true)
     setFailed(false)
     setNext(null)
@@ -310,25 +306,31 @@ export default memo(function HistoryPanel({ station, onPath }: { station?: strin
     if (!next) return
     setLoading(true)
     setFailed(false)
-    void historyJson<HistoryPage>('/api/history?' + query + '&before=' + next)
+    pagination.current?.abort()
+    const controller = new AbortController()
+    pagination.current = controller
+    const requestGeneration = generation.current
+    const current = () => !controller.signal.aborted && requestGeneration === generation.current && currentQuery.current === query
+    void historyJson<HistoryPage>('/api/history?' + query + '&before=' + next, controller.signal)
       .then(page => {
+        if (!current()) return
         setEvents(current => [...current, ...page.events])
         void saveHistoryEvents(page.events)
         setNext(page.next)
-      }, () => setFailed(true)).finally(() => setLoading(false))
+      }, () => { if (current()) setFailed(true) }).finally(() => { if (current()) setLoading(false) })
   }
 
   return (
     <div className="history-panel">
       {!station && <HistoryOverview />}
       <form className="history-filters" onSubmit={apply}>
-        {!station && <label>Station<select value={draft.station} onChange={event => setDraft({ ...draft, station: event.target.value })}>
+        {!station && !shared && <label>Station<select value={draft.station} onChange={event => setDraft({ ...draft, station: event.target.value })}>
           <option value="">All stations</option>
           {railStations.map(item => <option key={item.id}>{item.name}</option>)}
         </select></label>}
-        <label>Rail line<select value={draft.line} onChange={event => setDraft({ ...draft, line: event.target.value })}>
+        {!shared && <label>Rail line<select value={draft.line} onChange={event => setDraft({ ...draft, line: event.target.value })}>
           <option value="">All lines</option>{railLines.map(line => <option key={line.code} value={line.code}>{line.name}</option>)}
-        </select></label>
+        </select></label>}
         <label>Destination<input type="search" value={draft.destination} onChange={event => setDraft({ ...draft, destination: event.target.value })} /></label>
         <label>Service date<input type="date" value={draft.date} onChange={event => setDraft({ ...draft, date: event.target.value })} /></label>
         <button className="board-button" type="submit" disabled={loading}>Apply filters</button>
@@ -337,7 +339,7 @@ export default memo(function HistoryPanel({ station, onPath }: { station?: strin
         <a href={apiUrl('/api/history/export?' + query + '&format=csv')} target={androidBuild ? '_blank' : undefined} rel="noreferrer">Export CSV</a>
         <a href={apiUrl('/api/history/export?' + query + '&format=json')} target={androidBuild ? '_blank' : undefined} rel="noreferrer">Export JSON</a>
       </div>
-      <p>Newest events first</p>
+      <p>Newest events first{shared && ". Shared rail line and station apply; bus mode shows the full event archive. This endpoint supports a single service date, not a date range."}</p>
       {loading && <p role="status">Loading history…</p>}
       {failed && <p role="status">History unavailable.</p>}
       {!loading && !failed && events.length === 0 && <p>No history matches these filters.</p>}

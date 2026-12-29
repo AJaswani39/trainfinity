@@ -1,5 +1,6 @@
+import { UnifiedFilters } from './unifiedFilters.ts'
 import { usePanelActive } from '../panelActivity.ts'
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { Timer } from 'lucide-react'
 import { alertStatus } from '../../shared/alerts.ts'
 import { lifecycleStatuses } from '../../shared/lifecycle.ts'
@@ -24,6 +25,11 @@ async function read<T>(url: string, signal: AbortSignal): Promise<T> {
 }
 
 function NoticeTiming({ notice }: { notice: LifecycleNotice }) {
+  const active = usePanelActive()
+  return active ? <ActiveNoticeTiming notice={notice} /> : <span className="ttl-timing">Timing updates paused.</span>
+}
+
+function ActiveNoticeTiming({ notice }: { notice: LifecycleNotice }) {
   const now = useNowTick(1_000, 'real')
   const { alert } = notice
   const status = notice.status === 'withdrawn' ? 'withdrawn' : alertStatus(alert, now)
@@ -124,35 +130,44 @@ export default function TTLPanel() {
   const { status: connection } = useConnectivity()
   const active = usePanelActive()
   const disconnected = isDisconnected(connection) || !active
-  const [line, setLine] = useDisplayPreference('ttl-line', '', isSmallString)
+  const shared = useContext(UnifiedFilters)
+  const [localLine, setLine] = useDisplayPreference('ttl-line', '', isSmallString)
+  const line = shared ? shared.filters.mode === 'rail' ? shared.filters.line : '' : localLine
   const [status, setStatus] = useDisplayPreference('ttl-status', '', (value): value is LifecycleStatus | '' =>
     value === '' || lifecycleStatuses.some(status => status === value))
   const [minimum, setMinimum] = useDisplayPreference('ttl-minimum', '', isSmallString)
   const [offset, setOffset] = useState(0)
   const [page, setPage] = useState<LifecyclePage>()
   const [error, setError] = useState(false)
+  const [previousLine, setPreviousLine] = useState(line)
+  if (previousLine !== line) {
+    setPreviousLine(line); setOffset(0); setPage(undefined); setError(false)
+  }
   useEffect(() => {
     if (disconnected) return
     const query = new URLSearchParams({ line, status, minutes: minimum, offset: String(offset) })
     const url = '/api/history/alert-lifecycle?' + query
-    return subscribePoll(url, {
+    let current = true
+    const unsubscribe = subscribePoll(url, {
       intervalMs: 60_000,
       run: signal => read<LifecyclePage>(url, signal),
       onResult: (data, error) => {
+        if (!current) return
         if (error) setError(true)
         else { setPage(data as LifecyclePage); setError(false) }
       },
     })
+    return () => { current = false; unsubscribe() }
   }, [line, status, minimum, offset, disconnected])
 
   function reset() { setOffset(0); setPage(undefined); setError(false) }
 
   return <div className="ttl-content">
     <div className="alert-filters">
-      <label>Line<select value={line} onChange={event => { reset(); setLine(event.target.value) }}>
+      {!shared && <label>Line<select value={line} onChange={event => { reset(); setLine(event.target.value) }}>
         <option value="">All lines</option>
         {['RED', 'GOLD', 'BLUE', 'GREEN'].map(value => <option key={value}>{value}</option>)}
-      </select></label>
+      </select></label>}
       <label>Status<select value={status} onChange={event => { reset(); setStatus(event.target.value as typeof status) }}>
         <option value="">All statuses</option>
         {lifecycleStatuses.map(value => <option key={value}>{value}</option>)}
