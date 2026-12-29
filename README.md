@@ -2,6 +2,8 @@
 
 Live MARTA rail/bus tracking, return-journey planning and retained transit analytics for Atlanta. Select a vehicle marker for its reported details; open the Intelligence Dashboard for historical reports.
 
+**Documentation:** [trainFinity Wiki](https://github.com/AJaswani39/trainfinity/wiki) — passenger guides, live map and departures, return-trip planning, transit intelligence, data methodology, system architecture, API reference, testing, performance, and more.
+
 ## Run locally
 
 Keep the MARTA API key in the root .env as MARTA_API_KEY. See .env.example for the available settings.
