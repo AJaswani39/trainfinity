@@ -1,3 +1,7 @@
+import { ReportFreshness } from '../src/history/components/ReportFreshness.tsx'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { BarChart } from '../src/history/TrendBarChart.tsx'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clearReportModeFilters, projectReportFilters, sameFilters, trendRangeError } from '../src/history/filterState.ts'
@@ -50,4 +54,41 @@ test('Atlanta history days roll at 03:00 and preserve the existing DST rules', (
     ['2026-03-08T06:59:59Z', '2026-03-07'], ['2026-03-08T07:00:00Z', '2026-03-08'],
     ['2026-11-01T07:59:59Z', '2026-10-31'], ['2026-11-01T08:00:00Z', '2026-11-01'],
   ]) assert.equal(historyServiceDate(Date.parse(time)), day, time)
+})
+
+
+test('trend bars preserve negative metrics below zero with valid SVG geometry', () => {
+  for (const values of [[-71, 128, -28], [-72, -10, -28], [0, 0, 0], [10, 20, 30]]) {
+    const markup = renderToStaticMarkup(createElement(BarChart, {
+      labels: ['A', 'B', 'C'], current: values, previous: [0, 0, 0],
+      ariaLabel: 'Delays', unitLabel: 'seconds',
+    }))
+    const baseline = Number(markup.match(/<line[^>]*y1="([^"]+)"[^>]*stroke="#a6b5c8"/)[1])
+    const bars = [...markup.matchAll(/<rect[^>]*y="([^"]+)"[^>]*height="([^"]+)"/g)]
+    assert.equal(bars.length, 6)
+    bars.forEach((bar, index) => {
+      const y = Number(bar[1])
+      const height = Number(bar[2])
+      assert.ok(Number.isFinite(height) && height >= 0)
+      assert.ok(y >= 34 && y + height <= 226 + 1e-9)
+      const value = index % 2 === 0 ? values[index / 2] : 0
+      if (value < 0) { assert.equal(y, baseline); assert.ok(height > 0) }
+      else if (value > 0) { assert.ok(y < baseline); assert.ok(Math.abs(y + height - baseline) < 1e-9) }
+      else assert.equal(height, 0)
+    })
+    assert.ok(markup.includes(`A: current ${values[0]} seconds`))
+  }
+})
+
+
+test('cached report freshness messages distinguish pending updates from failures', () => {
+  assert.equal(renderToStaticMarkup(createElement(ReportFreshness, {})), '')
+  for (const status of ['refreshing', 'refresh-failed']) {
+    const markup = renderToStaticMarkup(createElement(ReportFreshness, {
+      cache: { status, cachedAt: 1, staleUntil: 2 },
+    }))
+    assert.match(markup, /role="status"/)
+    assert.match(markup, /previously generated report/)
+    assert.match(markup, status === 'refreshing' ? /update has been requested/ : /last update failed/)
+  }
 })

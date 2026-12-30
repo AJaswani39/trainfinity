@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { rollupCoverageEvents, type CoverageEventBucket } from './coverageRollup.ts'
+import { CoverageEventCache, rollupCoverageEvents, type CoverageEventBucket } from './coverageRollup.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { HistoryDatabase } from './database.ts'
@@ -312,5 +312,45 @@ test('single-pass coverage buckets preserve original SQL totals, dates, hours, l
     assert.deepEqual(result.byKind.sort((a,b) => a.kind.localeCompare(b.kind)), db.prepare('SELECT kind,certainty,source,count(*) AS records FROM events GROUP BY kind,certainty,source').all().map(row => ({ ...row })).sort((a,b) => String(a.kind).localeCompare(String(b.kind))))
     assert.deepEqual(bucketByHour(result.eventHourBuckets), bucketByHour(db.prepare(`SELECT at - ((at % 3600000 + 3600000) % 3600000) AS at,count(*) AS events FROM events GROUP BY 1`).all() as unknown as { at: number; events: number }[]))
     assert.deepEqual(rollupCoverageEvents([]).period, { first: null, last: null })
+  } finally { db.close() }
+})
+
+
+test('daily coverage reuse stays equivalent to a cold calculation after late inserts and retention deletion', () => {
+  const db = new HistoryDatabase(settings)
+  const raw = (db as unknown as { db: DatabaseSync }).db
+  const insert = raw.prepare(`INSERT INTO events(kind,certainty,source,at,service_date,line,direction,destination)
+    VALUES (?, 'observed', ?, ?, ?, 'RED', 'N', 'North Springs')`)
+  const put = (date: string, kind = 'Prediction received', source = 'MARTA') =>
+    Number(insert.run(kind, source, Date.parse(date.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') + 'T12:00:00Z'), date).lastInsertRowid)
+  const verify = () => {
+    const state = db as unknown as { coverageEvents: CoverageEventCache }
+    const warm = db.coverageReport()
+    const saved = state.coverageEvents
+    state.coverageEvents = new CoverageEventCache()
+    try {
+      const stable = (value: CoverageReport) => JSON.parse(JSON.stringify(value, (key, item) => key === 'generatedAt' ? 0 : item))
+      assert.deepEqual(stable(warm), stable(db.coverageReport()))
+    } finally { state.coverageEvents = saved }
+  }
+
+  try {
+    const oldest = put('2020-01-10')
+    put('2020-01-11')
+    put('2020-01-12')
+    verify()
+    verify()
+    put('2020-01-10', 'Scheduled', 'GTFS') // Late evidence in an older service day.
+    verify()
+    raw.prepare('DELETE FROM events WHERE id=?').run(oldest) // Partial pruning, same maximum ID.
+    verify()
+    raw.prepare("DELETE FROM events WHERE service_date='2020-01-11'").run() // Whole-day pruning.
+    verify()
+    put('20200112', 'Prediction updated') // Historical compact date attribution remains distinct until folding.
+    verify()
+    raw.exec('DELETE FROM events')
+    verify()
+    put('2020-01-13')
+    verify()
   } finally { db.close() }
 })

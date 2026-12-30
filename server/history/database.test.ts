@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import type { RailArrival, Train } from '../../shared/rail.ts'
-import { HistoryDatabase } from './database.ts'
+import { HistoryDatabase, reportDateConditions } from './database.ts'
+import type { SQLInputValue } from 'node:sqlite'
 
 // These prediction-only fixtures are outside the bundled GTFS coverage.
 const base = Date.parse('2020-01-13T04:59:50Z')
@@ -61,7 +62,8 @@ test('persists a migrated database and records outages without inferring outcome
     first.close()
     const olderSchema = new DatabaseSync(options.path)
     try {
-      olderSchema.exec(`DROP TABLE bus_positions; DROP TABLE lifecycle_events; DROP TABLE lifecycle_notices; DROP TABLE lifecycle_gaps;
+      olderSchema.exec(`DROP TRIGGER coverage_event_insert; DROP TRIGGER coverage_event_delete; DROP TRIGGER coverage_event_update; DROP TABLE coverage_day_state;
+        DROP TABLE bus_positions; DROP TABLE lifecycle_events; DROP TABLE lifecycle_notices; DROP TABLE lifecycle_gaps;
         DROP TABLE storage_snapshots; DROP TABLE storage_meta;
         DROP INDEX events_scheduled_date_target; DROP INDEX events_alert_data; DROP INDEX events_run; DROP INDEX event_alert_key; DROP TABLE service_alerts; DROP TABLE alert_monitors;
         ALTER TABLE events DROP COLUMN alert_data; ALTER TABLE events DROP COLUMN alert_key;
@@ -105,4 +107,67 @@ test('records an early withdrawal cautiously and never confirms arrivals', () =>
   } finally {
     db.close()
   }
+})
+
+
+test('report SQL scopes compact service dates and simulation counts while preserving reinstatement evidence', () => {
+  const db = new HistoryDatabase(settings)
+  try {
+    const sql = (db as unknown as { db: DatabaseSync }).db
+    const insert = sql.prepare(`INSERT INTO events
+      (kind, certainty, source, at, target_at, service_date, station, line, direction, destination)
+      VALUES (?, 'confirmed', ?, ?, ?, ?, ?, 'GOLD', 'N', 'DORAVILLE')`)
+    const target = base + 60_000
+    const add = (kind: string, source: string, at: number, date: string, station = 'ARTS CENTER', targetAt = target) =>
+      insert.run(kind, source, at, targetAt, date, station)
+    add('Scheduled', 'GTFS', base, '2020-01-13')
+    add('Confirmed cancellation', 'GTFS', base + 1000, '2020-01-13')
+    add('Confirmed cancellation', 'GTFS', base + 2000, '20200113')
+    add('Confirmed cancellation', 'GTFS', base + 86_400_000, '20200114')
+    add('Prediction received', 'GTFS', base + 3000, '2020-01-13')
+    add('Prediction received', 'GTFS', base + 4000, '2020-01-13', 'FIVE POINTS')
+    add('Prediction received', 'GTFS', base + 5000, '2020-01-13', 'ARTS CENTER', target + 5000)
+    add('Prediction received', 'Simulation', base + 6000, '2020-01-13')
+    add('Prediction updated', 'Simulation', base + 7000, '20200113')
+    add('Prediction updated', 'Simulation', base + 86_400_000, '20200114')
+    const scope = { from: '2020-01-13', to: '2020-01-13', line: 'GOLD', station: 'ARTS CENTER' }
+    const cancellation = db.cancellationReport(scope)
+    assert.equal(cancellation.summary.confirmed, 1, 'compact and ISO duplicate cancellations remain deduplicated')
+    assert.equal(cancellation.summary.reinstatements, 1)
+    assert.equal(cancellation.reinstatements[0].evidence.length, 1, 'only the matching departure supplies evidence')
+    assert.equal(cancellation.reinstatements[0].reinstatedAt, base + 3000)
+    assert.equal(db.cancellationReport({ ...scope, from: null }).summary.confirmed, 1)
+    assert.equal(db.cancellationReport({ ...scope, to: null }).summary.confirmed, 2)
+    for (const report of [cancellation, db.predictionReport(scope), db.promotionReport(scope), db.reliabilityReport(scope)]) {
+      const simulation = report.warnings.find(warning => warning.code === 'simulated-records')
+      assert.ok(simulation)
+    }
+    const outside = { ...scope, from: '2020-01-12', to: '2020-01-12' }
+    for (const report of [db.cancellationReport(outside), db.predictionReport(outside), db.promotionReport(outside), db.reliabilityReport(outside)]) {
+      assert.equal(report.warnings.some(warning => warning.code === 'simulated-records'), false)
+    }
+  } finally { db.close() }
+})
+
+
+test('ISO and compact report date bounds use date-index range searches', () => {
+  const sql = new DatabaseSync(':memory:')
+  try {
+    sql.exec('CREATE TABLE events (id INTEGER PRIMARY KEY, service_date TEXT, kind TEXT); CREATE INDEX events_date ON events(service_date)')
+    const insert = sql.prepare("INSERT INTO events(service_date, kind) VALUES (?, 'Confirmed cancellation')")
+    for (const date of ['2020-01-12', '20200112', '2020-01-13', '20200113', '2020-01-14', '20200114']) insert.run(date)
+    for (const [from, to, expected] of [
+      ['2020-01-13', '2020-01-13', 2], ['2020-01-13', null, 4], [null, '2020-01-13', 4], [null, null, 6],
+    ] as const) {
+      const conditions: string[] = []
+      const values: SQLInputValue[] = []
+      reportDateConditions(conditions, values, from, to)
+      const query = 'SELECT id FROM events e' + (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '')
+      assert.equal(sql.prepare(query).all(...values).length, expected)
+      if (from === null && to === null) continue
+      const plan = sql.prepare('EXPLAIN QUERY PLAN ' + query).all(...values)
+      assert.ok(plan.some(row => String(row.detail).includes('SEARCH e USING COVERING INDEX events_date')))
+      assert.equal(plan.some(row => String(row.detail).includes('SCAN e')), false)
+    }
+  } finally { sql.close() }
 })

@@ -39,7 +39,7 @@ const filterFields: HistoryFilterField[] = [
   { type: 'to' },
 ]
 
-const CancellationHistory = memo(function CancellationHistory() {
+export const CancellationHistory = memo(function CancellationHistory() {
   const [applied, setApplied] = useReportFilters(initialFilters, 'cancellations')
   const { data: report, error, isLoading, stale } = useHistoryReport<CancellationReport>('/api/history/cancellations', applied)
 
@@ -61,7 +61,7 @@ const CancellationHistory = memo(function CancellationHistory() {
       <h2>
         <AlertTriangle size={20} aria-hidden="true" /> Cancellation history
       </h2>
-      <ReportStatus label="Cancellation report" error={error} generatedAt={report.generatedAt} stale={stale} />
+      <ReportStatus label="Cancellation report" error={error} generatedAt={report.generatedAt} cache={report.cache} stale={stale} />
       <ExportButton kind="cancellations" params={applied} />
 
       {filters}
@@ -210,7 +210,7 @@ const CancellationHistory = memo(function CancellationHistory() {
             </thead>
             <tbody>
               {consecutiveSequences.map(sequence => (
-                <tr key={sequence.from + '/' + sequence.to}>
+                <tr key={JSON.stringify([sequence.line, sequence.direction, sequence.station, sequence.from, sequence.to, sequence.records])}>
                   <td>{sequence.line}</td>
                   <td>{sequence.direction}</td>
                   <td>{sequence.station ?? '—'}</td>
@@ -321,12 +321,15 @@ const CancellationHistory = memo(function CancellationHistory() {
   )
 })
 
-export default function KeenchhfinityDashboard() {
+export function LiveAlertsDashboard() {
   const active = usePanelActive()
   const { snapshot, unavailable, now } = useServiceAlerts(active)
   return <>
-    <p className="panel-note">Live rail alerts and the retained-history rail cancellation summary keep their own network-wide scope. The cancellation analysis below uses the shared filters.</p>
+    <p className="panel-note">Live rail alerts and retained-history cancellation counts cover the rail network.</p>
     <AlertsPanel snapshot={snapshot} unavailable={unavailable} now={now} />
-    <CancellationHistory />
   </>
+}
+
+export default function KeenchhfinityDashboard() {
+  return <><LiveAlertsDashboard /><CancellationHistory /></>
 }

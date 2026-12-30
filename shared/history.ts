@@ -47,7 +47,7 @@ export interface StorageEventKind {
   records: number
 }
 
-export interface StorageReport {
+export interface StorageReport extends CachedHistoryReport {
   generatedAt: number
   schemaVersion: number
   databaseBytes: number
@@ -79,7 +79,8 @@ export interface HistoryGap {
   reason: string
 }
 
-export interface HistoryStats {
+export interface HistoryStats extends CachedHistoryReport {
+  generatedAt: number
   bytes: number
   departures: number
   events: number
@@ -287,7 +288,7 @@ export interface DelayScope {
   to: string | null
 }
 
-export interface DelayReport {
+export interface DelayReport extends CachedHistoryReport {
   generatedAt: number
   lastCollectedAt: number
   serviceRange: { from: string | null; to: string | null; days: number }
@@ -308,7 +309,7 @@ export interface DelayReport {
   warnings: DataQualityWarning[]
 }
 
-export interface CoverageReport {
+export interface CoverageReport extends CachedHistoryReport {
   generatedAt: number
   lastCollectedAt: number
   schemaVersion: number
@@ -408,7 +409,7 @@ export interface CancellationScope {
   to: string | null
 }
 
-export interface CancellationReport {
+export interface CancellationReport extends CachedHistoryReport {
   generatedAt: number
   lastCollectedAt: number
   schemaVersion: number
@@ -539,7 +540,7 @@ export interface PromotionScope {
   to: string | null
 }
 
-export interface PromotionReport {
+export interface PromotionReport extends CachedHistoryReport {
   generatedAt: number
   lastCollectedAt: number
   schemaVersion: number
@@ -646,7 +647,7 @@ export interface PredictionScope {
   finalTripsOnly: boolean
 }
 
-export interface PredictionReport {
+export interface PredictionReport extends CachedHistoryReport {
   generatedAt: number
   lastCollectedAt: number
   schemaVersion: number
@@ -829,7 +830,7 @@ export interface ReliabilityScope {
   evidenceQuality: 'all' | 'observed' | 'predicted' | 'scheduled'
 }
 
-export interface ReliabilityReport {
+export interface ReliabilityReport extends CachedHistoryReport {
   generatedAt: number
   lastCollectedAt: number
   schemaVersion: number
@@ -1195,7 +1196,7 @@ export interface TrendQuery {
   maxIncompleteServiceDayRatio?: number | null
 }
 
-export interface TrendReport {
+export interface TrendReport extends CachedHistoryReport {
   generatedAt: number
   lastCollectedAt: number
   schemaVersion: number
@@ -1224,7 +1225,7 @@ export interface TrendReport {
   metricSupport: MetricSupport[]
 }
 
-export interface TrendPatternsResponse {
+export interface TrendPatternsResponse extends CachedHistoryReport {
   generatedAt: number
   schemaVersion: number
   scope: TrendReport['scope']
@@ -1235,7 +1236,7 @@ export interface TrendPatternsResponse {
   resultLimits: { maxPatterns: number; truncatedPatterns: boolean }
 }
 
-export interface TrendPromotionsResponse {
+export interface TrendPromotionsResponse extends CachedHistoryReport {
   generatedAt: number
   schemaVersion: number
   scope: TrendReport['scope']
@@ -1243,4 +1244,21 @@ export interface TrendPromotionsResponse {
   previousWindow: TrendWindow
   promotions: TrendPromotionTrend
   warnings: DataQualityWarning[]
+}
+
+/** Confirmed, deduplicated rail cancellations across retained history. */
+export interface RailCancellationSummary extends CachedHistoryReport {
+  generatedAt: number
+  byRoute: { label: string; cancellations: number }[]
+}
+
+/** Freshness of a previously computed history report returned during revalidation. */
+export interface HistoryReportCache {
+  status: 'refreshing' | 'refresh-failed'
+  cachedAt: number
+  staleUntil: number
+}
+
+interface CachedHistoryReport {
+  cache?: HistoryReportCache
 }

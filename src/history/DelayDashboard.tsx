@@ -86,7 +86,7 @@ export default memo(function DelayDashboard() {
       <h2>
         <Clock size={20} aria-hidden="true" /> Delays — Historical Delay Analysis
       </h2>
-      <ReportStatus label="Delay report" error={error} generatedAt={report.generatedAt} stale={stale} />
+      <ReportStatus label="Delay report" error={error} generatedAt={report.generatedAt} cache={report.cache} stale={stale} />
       <ExportButton kind="delay" params={applied} />
 
       {filters}

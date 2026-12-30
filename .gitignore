@@ -37,3 +37,5 @@ scripts/benchmark-results.json
 *.db
 *.db-*
 __pycache__/
+
+output/playwright/

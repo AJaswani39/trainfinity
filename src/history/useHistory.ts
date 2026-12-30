@@ -1,8 +1,9 @@
+import { reportResultCache } from './reportCache.ts'
 import { buildQuery } from './reportQuery.ts'
 import { usePanelActive } from '../panelActivity.ts'
 import { useEffect, useRef, useState } from 'react'
 import { isDisconnected, useConnectivity } from '../connectivity.ts'
-import { fetchJson } from '../transitApi.ts'
+import { apiUrl, fetchJson } from '../transitApi.ts'
 import { subscribePoll } from '../pollfinity.ts'
 
 export interface HistoryReportState<T> {
@@ -24,7 +25,11 @@ export function useHistoryReport<T>(
   const disconnected = isDisconnected(status)
   const query = buildQuery(params)
   const url = path + (query ? '?' + query : '')
-  const [sample, setSample] = useState<HistoryReportState<T> & { url: string }>({ url, data: undefined, error: undefined, isLoading: true })
+  const cacheKey = apiUrl(url) ?? 'unconfigured:' + url
+  const [sample, setSample] = useState<HistoryReportState<T> & { url: string; cacheKey: string }>(() => {
+    const saved = reportResultCache.read<T>(cacheKey)
+    return { url, cacheKey, data: saved?.data, error: undefined, isLoading: !saved }
+  })
   const requestedUrl = useRef(url)
 
   useEffect(() => {
@@ -40,9 +45,10 @@ export function useHistoryReport<T>(
         run: signal => fetchJson<T>(url, { signal }),
         onResult: (result, failure) => {
           if (!current) return
+          if (!failure) reportResultCache.write(cacheKey, result)
           setSample(previous => ({
-            url,
-            data: failure ? previous.url === url ? previous.data : undefined : result as T,
+            url, cacheKey,
+            data: failure ? previous.cacheKey === cacheKey ? previous.data : reportResultCache.read<T>(cacheKey)?.data : result as T,
             error: failure ? failure instanceof Error ? failure : new Error(String(failure)) : undefined,
             isLoading: false,
           }))
@@ -51,15 +57,19 @@ export function useHistoryReport<T>(
     }
     // Coalesce rapid scope changes before expensive report commands reach the worker queue.
     // Initial load and resuming the same scope remain immediate.
-    const timer = requestedUrl.current === url ? undefined : window.setTimeout(subscribe, 150)
+    const saved = reportResultCache.read<T>(cacheKey)
+    const delay = Math.max(requestedUrl.current === url ? 0 : 150, saved ? saved.freshUntil - Date.now() : 0)
+    const timer = delay > 0 ? window.setTimeout(subscribe, delay) : undefined
     if (timer === undefined) subscribe()
     return () => { current = false; window.clearTimeout(timer); unsubscribe?.() }
 
-  }, [url, enabled, disconnected, intervalMs, active])
+  }, [url, cacheKey, enabled, disconnected, intervalMs, active])
 
   // A changed scope must never expose the previous scope's rows or export controls.
-  const sameScope = sample.url === url
+  const sameScope = sample.cacheKey === cacheKey
+  const restored = sameScope ? undefined : reportResultCache.read<T>(cacheKey)
   const showingStale = sameScope && disconnected && sample.data !== undefined && sample.error === undefined
   return sameScope ? { ...sample, isLoading: sample.isLoading && enabled && active && !disconnected, stale: showingStale }
-    : { data: undefined, error: undefined, isLoading: enabled && active && !disconnected, stale: false }
+    : { data: restored?.data, error: undefined,
+      isLoading: !restored && enabled && active && !disconnected, stale: disconnected && !!restored }
 }

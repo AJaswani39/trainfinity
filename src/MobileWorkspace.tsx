@@ -19,13 +19,13 @@ export function MobileDock({ view, onSelect }: { view: MobileView; onSelect: (vi
   </nav>
 }
 
-export function MobileSheetHeader({ view, expanded, onExpand, onClose }: {
-  view: MobileView; expanded: boolean; onExpand: (value: boolean) => void; onClose: () => void
+export function MobileSheetHeader({ view, expanded, onExpand, onClose, titleOverride }: {
+  view: MobileView; expanded: boolean; onExpand: (value: boolean) => void; onClose: () => void; titleOverride?: string
 }) {
   const start = useRef<number | null>(null)
   const skipClick = useRef(false)
   const [drag, setDrag] = useState(0)
-  const title = view === 'plan' ? 'Journey planner' : view === 'stops' ? 'Departures' : 'Transit controls'
+  const title = titleOverride ?? (view === 'plan' ? 'Journey planner' : view === 'stops' ? 'Departures' : 'Transit controls')
 
   function finish(event: PointerEvent<HTMLButtonElement>) {
     if (start.current === null) return

@@ -1,3 +1,4 @@
+export const unifiedDefaults: Record<string, string> = { mode: 'rail', line: '', direction: '', station: '', from: '', to: '', latestServiceDay: '1', timeOfDay: '', reliabilityHour: '' }
 export type ReportFilters = Record<string, string>
 export const sharedFilterKeys = ['mode', 'line', 'direction', 'station', 'from', 'to', 'latestServiceDay'] as const
 const modeSpecificKeys = ['destination', 'transferStation', 'incomingRoute', 'connectingRoute', 'transferMode']

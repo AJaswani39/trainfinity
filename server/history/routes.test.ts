@@ -25,6 +25,9 @@ test('report exports preserve the on-screen command and validation for every rep
         assert.match(await exported.text(), /123/)
       }
     }
+    const summary = await fetch(base + '/api/history/rail-cancellation-summary')
+    assert.equal(summary.status, 200)
+    assert.deepEqual(commands.at(-1), { kind: 'rail-cancellation-summary' })
     const count = commands.length
     const invalid = await fetch(base + '/api/history/export/report?kind=delay&from=invalid')
     assert.equal(invalid.status, 400)

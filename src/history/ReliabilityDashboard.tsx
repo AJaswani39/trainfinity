@@ -200,7 +200,7 @@ export default memo(function ReliabilityDashboard() {
       <h2>
         <Clock size={20} aria-hidden="true" /> Connection reliability — Historical Connection Reliability
       </h2>
-      <ReportStatus label="Reliability report" error={error} generatedAt={report.generatedAt} stale={stale} />
+      <ReportStatus label="Reliability report" error={error} generatedAt={report.generatedAt} cache={report.cache} stale={stale} />
       <ExportButton kind="reliability" params={applied} />
       {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}</p>}
       {busEvidence && <p className="panel-note">Bus reliability uses modeled bus-to-bus connections and prediction-based margins. Sample quality describes modeled samples; coverage describes service days with connections. These are not observed boarding outcomes or confidence scores.</p>}

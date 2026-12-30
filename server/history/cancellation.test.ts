@@ -512,3 +512,28 @@ test('reports ongoing backend gaps as a warning', () => {
   })
   assert.ok(report.warnings.some(warning => warning.code === 'ongoing-backend-gap' && warning.severity === 'warning'))
 })
+
+
+test('compact retained-history rail counts match full report deduplication across repeated alerts and lines', () => {
+  const db = new HistoryDatabase(settings)
+  try {
+    seedScheduled(db)
+    const call = findScheduled(db)[0]
+    assert.ok(call.targetAt)
+    const alerts = ['GOLD', 'RED'].map(line => cancellationAlert({
+      tripId: 'trip-' + line, serviceDate: call.serviceDate, station: 'ARTS CENTER', line,
+      direction: 'N', destination: 'DORAVILLE', scheduledDeparture: call.targetAt!,
+      scheduledArrival: call.targetAt!, fullTrip: true,
+    }))
+    alerts[1].id = 'red-cancellation'
+    alerts[1].sourceId = 'red-cancellation'
+    db.recordAlerts(call.targetAt! + 1000, { 'GTFS trip updates': alerts })
+    db.recordAlerts(call.targetAt! + 2000, { 'GTFS trip updates': alerts })
+    const summary = db.railCancellationSummary()
+    const full = db.cancellationReport({ mode: 'rail' })
+    assert.ok(summary.byRoute.length > 0)
+    assert.deepEqual(summary.byRoute, full.byRoute.map(({ label, cancellations }) => ({ label, cancellations })))
+    assert.equal(summary.byRoute.reduce((sum, row) => sum + row.cancellations, 0), full.summary.confirmed)
+    assert.equal(full.summary.confirmed, 2)
+  } finally { db.close() }
+})

@@ -154,7 +154,7 @@ function formatBytes(bytes: number) {
 /**
  * @returns a JSX element displaying an overview of the storage report, including total size, budget utilization, growth, cleanup status, retention, integrity, and event counts
  */
-function StorageOverview() {
+export function StorageOverview() {
   const [expanded, setExpanded] = useState(true)
   const { data: report, error, stale } = useHistoryReport<StorageReport>('/api/history/storage', {}, { enabled: expanded })
   const failed = !!error
@@ -208,7 +208,7 @@ function StorageOverview() {
             {row.kind} · {row.certainty} · {row.source}: {row.records.toLocaleString()}</li>)}
         </ul>
       </details>
-      <ReportStatus label="Storage report" generatedAt={report.generatedAt} error={error} stale={stale} />
+      <ReportStatus label="Storage report" generatedAt={report.generatedAt} cache={report.cache} error={error} stale={stale} />
     </details>
   )
 }
@@ -224,8 +224,7 @@ function HistoryOverview() {
   if (!stats) return <p>Loading database statistics…</p>
   return (
     <div className="history-overview">
-      {error && <p role="alert">Database statistics refresh failed. Showing the last successful values.</p>}
-      {stale && !error && <p role="status">Database statistics may be stale — backend unavailable, showing the last successful values.</p>}
+      <ReportStatus label="Database statistics" generatedAt={stats.generatedAt} cache={stats.cache} error={error} stale={stale} />
       <p>{(stats.bytes / 1024).toLocaleString(undefined, { maximumFractionDigits: 0 })} KB on disk · {stats.retentionDays}-day retention</p>
       <p>{stats.departures.toLocaleString()} departure records · {stats.events.toLocaleString()} events</p>
       <p>{stats.positions.toLocaleString()} position observations across {stats.runs.toLocaleString()} train runs</p>
@@ -239,7 +238,6 @@ function HistoryOverview() {
           </li>)}
         </ul>}
       </details>
-      <StorageOverview />
     </div>
   )
 }

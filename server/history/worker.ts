@@ -25,6 +25,7 @@ export type HistoryCommand =
   | { kind: 'bus-sample'; at: number; vehicles: BusVehicle[]; updates: BusHistoryUpdate[] }
   | { kind: 'close' }
   | { kind: 'coverage' }
+  | { kind: 'rail-cancellation-summary' }
   | { kind: 'delay'; latestServiceDay?: boolean; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; mode?: 'rail' | 'bus' | null }
   | { kind: 'cancellations'; latestServiceDay?: boolean; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; mode?: 'rail' | 'bus' | null }
   | { kind: 'promotions'; latestServiceDay?: boolean; from?: string | null; to?: string | null; line?: string | null; direction?: string | null; station?: string | null; destination?: string | null; mode?: 'rail' | 'bus' | null }
@@ -57,6 +58,9 @@ parentPort?.on('message', ({ id, command, enqueuedAt, deadline }: {
   const started = Date.now()
   const queueMs = enqueuedAt === undefined ? 0 : started - enqueuedAt
   if (deadline !== undefined && started >= deadline) {
+    console.warn('[history] job expired in queue', {
+      at: new Date().toISOString(), id, command, queueMs, deadline,
+    })
     parentPort?.postMessage({ id, failed: true })
     return
   }
@@ -66,13 +70,19 @@ parentPort?.on('message', ({ id, command, enqueuedAt, deadline }: {
     const result = readOnly && command.kind !== 'close' && command.kind !== 'warm-trend-day'
       ? database.readSnapshot(run) : run()
     if (id !== undefined) parentPort?.postMessage({ id, result })
-  } catch (error) { console.error(error)
+  } catch (error) {
+    console.error('[history] job failed', {
+      at: new Date().toISOString(), id, command, readOnly, queueMs,
+      runMs: Date.now() - started, error,
+    })
     parentPort?.postMessage({ id, failed: true })
   } finally {
     parentPort?.postMessage({ activeCommand: null })
     const elapsed = Date.now() - started
     if (queueMs > 1000 || elapsed > 1000) {
-      console.warn(`History worker ${command.kind}: queued ${queueMs}ms, ran ${elapsed}ms`)
+      console.warn('[history] slow job', {
+        at: new Date().toISOString(), id, command, readOnly, queueMs, runMs: elapsed,
+      })
     }
   }
 })
@@ -104,6 +114,7 @@ function runCommand(command: HistoryCommand): unknown {
     }
     case 'coverage': result = loadCoverage(); break
     case 'delay': result = command.mode === 'bus' ? getBusReports().delay(command) : database.delayReport(command); break
+    case 'rail-cancellation-summary': result = database.railCancellationSummary(); break
     case 'cancellations': result = command.mode === 'bus' ? getBusReports().cancellations(command) : database.cancellationReport(command); break
     case 'promotions': result = command.mode === 'bus' ? getBusReports().promotions(command) : database.promotionReport(command); break
     case 'predictions': result = command.mode === 'bus' ? getBusReports().prediction(command) : database.predictionReport(command); break

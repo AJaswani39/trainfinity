@@ -45,3 +45,58 @@ export function rollupCoverageEvents(buckets: CoverageEventBucket[]) {
     eventHourBuckets: [...hours].map(([at, events]) => ({ at, events })),
     eventsByLine: lines, byKind: [...kinds.values()] }
 }
+
+
+export interface CoverageDaySignature {
+  serviceDate: string
+  records: number
+  lastId: number
+  revision: number
+}
+
+export interface CoverageBucketStore {
+  read(days: CoverageDaySignature[]): Map<string, CoverageEventBucket[]>
+  write(days: { day: CoverageDaySignature; buckets: CoverageEventBucket[] }[], retainedDates: string[]): void
+}
+
+/** Reuse only buckets whose source revision still matches the current read snapshot. */
+export class CoverageEventCache {
+  private days = new Map<string, CoverageDaySignature & { buckets: CoverageEventBucket[] }>()
+
+  load(signatures: CoverageDaySignature[], read: (dates?: string[]) => CoverageEventBucket[], store?: CoverageBucketStore): CoverageEventBucket[] {
+    const retained = new Set(signatures.map(day => day.serviceDate))
+    for (const date of this.days.keys()) if (!retained.has(date)) this.days.delete(date)
+    const matches = (day: CoverageDaySignature) => {
+      const cached = this.days.get(day.serviceDate)
+      return cached && cached.records === day.records && cached.lastId === day.lastId && cached.revision === day.revision
+    }
+    const missing = signatures.filter(day => !matches(day))
+    const persisted = missing.length ? store?.read(missing) : undefined
+    for (const day of missing) {
+      const buckets = persisted?.get(day.serviceDate)
+      if (buckets) this.days.set(day.serviceDate, { ...day, buckets })
+    }
+    const changed = signatures.filter(day => !matches(day))
+    const updates: { day: CoverageDaySignature; buckets: CoverageEventBucket[] }[] = []
+    if (changed.length > 0) {
+      const full = this.days.size === 0 || changed.length > signatures.length / 2
+      const buckets = read(full ? undefined : changed.map(day => day.serviceDate))
+      const byDate = new Map<string, CoverageEventBucket[]>()
+      for (const bucket of buckets) {
+        const group = byDate.get(bucket.serviceDate)
+        if (group) group.push(bucket)
+        else byDate.set(bucket.serviceDate, [bucket])
+      }
+      for (const day of full ? signatures : changed) {
+        const buckets = byDate.get(day.serviceDate) ?? []
+        this.days.set(day.serviceDate, { ...day, buckets })
+        updates.push({ day, buckets })
+      }
+    }
+    store?.write(updates, [...retained])
+    const result = signatures.flatMap(day => this.days.get(day.serviceDate)?.buckets ?? [])
+    // Long-retention installations can reload older summaries from disk without scanning raw events.
+    while (this.days.size > 128) this.days.delete(this.days.keys().next().value!)
+    return result
+  }
+}

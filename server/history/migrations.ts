@@ -102,7 +102,33 @@ const migrations = [
     CREATE INDEX storage_snapshots_at ON storage_snapshots(at);
     CREATE INDEX events_alert_data ON events(id) WHERE alert_data IS NOT NULL;`,
   `CREATE INDEX events_scheduled_date_target ON events(service_date, target_at) WHERE kind = 'Scheduled';`,
+  `CREATE TABLE coverage_day_state (
+    service_date TEXT PRIMARY KEY, revision INTEGER NOT NULL, records INTEGER NOT NULL, last_id INTEGER NOT NULL
+  ) STRICT;
+  INSERT INTO coverage_day_state(service_date,revision,records,last_id)
+    SELECT service_date,1,count(*),max(id) FROM events GROUP BY service_date;
+  INSERT INTO storage_meta(key,value) VALUES('coverage_source_id',lower(hex(randomblob(16))));
+  CREATE TRIGGER coverage_event_insert AFTER INSERT ON events BEGIN
+    INSERT INTO coverage_day_state(service_date,revision,records,last_id) VALUES(NEW.service_date,1,1,NEW.id)
+      ON CONFLICT(service_date) DO UPDATE SET revision=revision+1, records=records+1, last_id=max(last_id,NEW.id);
+  END;
+  CREATE TRIGGER coverage_event_delete AFTER DELETE ON events BEGIN
+    UPDATE coverage_day_state SET revision=revision+1, records=records-1,
+      last_id=CASE WHEN last_id=OLD.id THEN COALESCE((SELECT max(id) FROM events WHERE service_date=OLD.service_date),0) ELSE last_id END
+      WHERE service_date=OLD.service_date;
+  END;
+  CREATE TRIGGER coverage_event_update AFTER UPDATE OF id,service_date,line,kind,certainty,source,at ON events
+    WHEN OLD.id IS NOT NEW.id OR OLD.service_date IS NOT NEW.service_date OR OLD.line IS NOT NEW.line
+      OR OLD.kind IS NOT NEW.kind OR OLD.certainty IS NOT NEW.certainty OR OLD.source IS NOT NEW.source OR OLD.at IS NOT NEW.at BEGIN
+    UPDATE coverage_day_state SET revision=revision+1, records=records-1,
+      last_id=CASE WHEN last_id=OLD.id THEN COALESCE((SELECT max(id) FROM events WHERE service_date=OLD.service_date),0) ELSE last_id END
+      WHERE service_date=OLD.service_date;
+    INSERT INTO coverage_day_state(service_date,revision,records,last_id) VALUES(NEW.service_date,1,1,NEW.id)
+      ON CONFLICT(service_date) DO UPDATE SET revision=revision+1, records=records+1, last_id=max(last_id,NEW.id);
+  END;`,
 ]
+
+export const historySchemaVersion = migrations.length
 
 export function migrate(db: DatabaseSync, backupPath?: string) {
   const version = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)

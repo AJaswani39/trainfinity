@@ -1,3 +1,4 @@
+import { backIntelligence, intelligenceReturnView, leaveIntelligence, openIntelligence, useIntelligenceLocation } from './history/intelligenceLocation.ts'
 import { PanelActivity } from './panelActivity.ts'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ErrorBoundary from './ErrorBoundary.tsx'
@@ -87,8 +88,9 @@ export default function App() {
   const [stationId, setStationId] = useState<string | null>(null)
   const [locateRequest, setLocateRequest] = useState<{ id: string }>()
   const [stopFocus, setStopFocus] = useState<{ point: Point }>()
-  const [intelligenceOpen, setIntelligenceOpen] = useState(false)
-  const [intelligenceLoaded, setIntelligenceLoaded] = useState(false)
+  const intelligenceLocation = useIntelligenceLocation()
+  const [intelligenceOpen, setIntelligenceOpen] = useState(intelligenceLocation.matched)
+  const [intelligenceLoaded, setIntelligenceLoaded] = useState(intelligenceLocation.matched)
 
   const [yourWayBackOpen, setYourWayBackOpen] = useState(false)
   const [busEnabled, setBusEnabled] = useDisplayPreference('bus-enabled', false, isBoolean)
@@ -98,8 +100,8 @@ export default function App() {
   const [busStop, setBusStop] = useState('')
   const compact = useCompactLayout()
   useKeyboardViewport(compact)
-  const [mobileView, setMobileView] = useState<MobileView>('map')
-  const [sheetExpanded, setSheetExpanded] = useState(false)
+  const [mobileView, setMobileView] = useState<MobileView>(intelligenceLocation.matched ? 'more' : 'map')
+  const [sheetExpanded, setSheetExpanded] = useState(intelligenceLocation.matched)
   const [stopMode, setStopMode] = useState<'rail' | 'bus'>('rail')
   const planVisible = !compact || mobileView === 'plan'
   const moreVisible = !compact || mobileView === 'more'
@@ -146,15 +148,39 @@ export default function App() {
   const activeAlerts = useMemo(() => alerts?.alerts.filter(alert => alertStatus(alert, alertTime) === 'active') ?? [], [alerts, alertTime])
   const [trainPath, setTrainPath] = useState<TrainPathRequest>()
   const closeSheet = useCallback(() => {
+    setIntelligenceOpen(false)
+    leaveIntelligence()
     setMobileView('map')
     setSheetExpanded(false)
     document.getElementById('mobile-view-map')?.focus({ preventScroll: true })
   }, [])
   const selectView = useCallback((view: MobileView) => {
+    if (view !== 'more') { setIntelligenceOpen(false); leaveIntelligence(view) }
     setMobileView(view)
     setSheetExpanded(false)
     if (view === 'plan') setYourWayBackOpen(true)
   }, [])
+  const intelligenceNavigationKey = `${intelligenceLocation.matched ? intelligenceLocation.page : 'outside'}:${compact}`
+  const [previousIntelligenceNavigation, setPreviousIntelligenceNavigation] = useState(intelligenceNavigationKey)
+  // URL changes select the workspace before committing effects for the previous view.
+  if (previousIntelligenceNavigation !== intelligenceNavigationKey) {
+    setPreviousIntelligenceNavigation(intelligenceNavigationKey)
+    if (intelligenceLocation.matched) {
+      setIntelligenceLoaded(true)
+      setIntelligenceOpen(true)
+      if (compact) { setMobileView('more'); setSheetExpanded(true) }
+    } else if (!previousIntelligenceNavigation.startsWith('outside:')) {
+      setIntelligenceOpen(false)
+      setMobileView(intelligenceReturnView())
+      setSheetExpanded(false)
+    }
+  }
+  const closeIntelligence = useCallback(() => {
+    setIntelligenceOpen(false)
+    leaveIntelligence()
+    if (compact) closeSheet()
+    else requestAnimationFrame(() => document.querySelector<HTMLElement>('#intelligence-workspace > summary')?.focus())
+  }, [compact, closeSheet])
   const selectStation = useCallback((id: string) => {
     setStationId(id)
     setStopMode('rail')
@@ -179,6 +205,8 @@ export default function App() {
     setStopFocus(current => current === request ? undefined : current)
   }, [])
   const showRun = useCallback((runId: number) => {
+    setIntelligenceOpen(false)
+    leaveIntelligence()
     setTrainPath({ runId })
     if (compact) closeSheet()
   }, [compact, closeSheet])
@@ -239,7 +267,7 @@ export default function App() {
     function back(event: Event) {
       if (mobileView !== 'map' && compact) {
         event.preventDefault()
-        closeSheet()
+        if (!intelligenceOpen || !backIntelligence()) closeSheet()
       } else if (trainPath && !document.querySelector('.leaflet-popup')) {
         event.preventDefault()
         closeTrainPath()
@@ -247,7 +275,7 @@ export default function App() {
     }
     window.addEventListener('trainfinity:android-back', back, true)
     return () => window.removeEventListener('trainfinity:android-back', back, true)
-  }, [mobileView, compact, closeSheet, trainPath, closeTrainPath])
+  }, [mobileView, compact, closeSheet, trainPath, closeTrainPath, intelligenceOpen])
 
   const trains = simulation.enabled ? emptyTrains : snapshot?.trains ?? emptyTrains
   const station = railStations.find(item => item.id === stationId)
@@ -282,16 +310,16 @@ export default function App() {
       <main>
         <div className="intro">
           <div>
-            <h1>Live map</h1>
-            <p>Track MARTA rail and buses across Atlanta.</p>
+            <h1>{intelligenceOpen && moreVisible ? 'Intelligence' : 'Live map'}</h1>
+            <p>{intelligenceOpen && moreVisible ? 'Explore MARTA service performance and retained history.' : 'Track MARTA rail and buses across Atlanta.'}</p>
           </div>
-          <RailRefreshButton disabled={disconnected || simulation.enabled} onRefresh={refreshRailNow} />
+          <RailRefreshButton disabled={disconnected || simulation.enabled || intelligenceOpen && moreVisible} onRefresh={refreshRailNow} />
         </div>
         <ErrorBoundary>
-        <div className="dashboard">
+        <div className="dashboard" data-intelligence={intelligenceOpen && moreVisible}>
           <Suspense fallback={<section className="map-panel map-loading" aria-label="Loading transit map" />}>
           <RenderProfiler id="map"><TransitMap trains={trains} selectedId={selectedId} motion={motion} smooth={smooth} connected={status === 'connected'} offline={offline}
-            foreground={connection.status !== 'paused'}
+            foreground={connection.status !== 'paused' && !(intelligenceOpen && !compact)}
             visible={visibleLines} showStations={showStations} showLabels={showLabels} selectedLine={selectedLine}
             overlay={showAlertOverlay ? activeAlerts : undefined} path={trainPath} busEnabled={busEnabled} busCatalog={busCatalog.data}
             showBusStops={showBusStops} busStopsRouteOnly={busStopsRouteOnly}
@@ -307,7 +335,7 @@ export default function App() {
           <aside id="transit-sheet" className="transit-sheet" data-view={mobileView} data-expanded={sheetExpanded}
             data-stop-mode={stopMode} aria-label={compact ? undefined : 'Transit feed details'}
             aria-labelledby={compact ? 'transit-sheet-title' : undefined}>
-            <MobileSheetHeader view={mobileView} expanded={sheetExpanded} onExpand={setSheetExpanded} onClose={closeSheet} />
+            <MobileSheetHeader titleOverride={intelligenceOpen && moreVisible ? 'Intelligence' : undefined} view={mobileView} expanded={sheetExpanded} onExpand={setSheetExpanded} onClose={closeSheet} />
             <div className="sheet-content" ref={sheetContent}>
             <label className="mobile-stop-picker" data-panel="stops">Rail station
               <select value={stopMode === 'rail' ? stationId ?? '' : ''} onChange={event => {
@@ -381,14 +409,18 @@ export default function App() {
               <summary>Development simulator</summary>
               <Suspense fallback={<p>Loading simulator settings…</p>}><DevelopmentSimulationClock /></Suspense>
             </details>}
-            <details className="panel history-section" data-panel="more" onToggle={event => {
+            <details id="intelligence-workspace" className="panel history-section" data-panel="more" open={intelligenceOpen} onToggle={event => {
+              if (event.target !== event.currentTarget) return
               const open = event.currentTarget.open
               setIntelligenceOpen(open)
-              if (open) setIntelligenceLoaded(true)
+              if (open) {
+                setIntelligenceLoaded(true)
+                if (!intelligenceLocation.matched) openIntelligence()
+              } else leaveIntelligence()
             }}>
               <summary>Intelligence Dashboard</summary>
               {intelligenceLoaded && <Suspense fallback={<p>Loading intelligence dashboard…</p>}>
-                <IntelligenceDashboard active={intelligenceOpen && moreVisible} onPath={showRun} simulation={simulation.enabled} /></Suspense>}
+                <IntelligenceDashboard active={intelligenceOpen && moreVisible} onPath={showRun} simulation={simulation.enabled} onExit={closeIntelligence} /></Suspense>}
             </details>
             {PollfinityDiagnosticsPanel && <Suspense fallback={null}><PollfinityDiagnosticsPanel /></Suspense>}
             <section className="panel" data-panel="more">

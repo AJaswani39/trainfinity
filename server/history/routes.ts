@@ -96,6 +96,20 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
         const error = historyRangeError(from, to)
         if (error) { response.status(400).json({ message: error }); return }
       }
+      const started = Date.now()
+      response.once('finish', () => {
+        const elapsedMs = Date.now() - started
+        if (response.statusCode < 500 && elapsedMs < 1000) return
+        const context = {
+          at: new Date().toISOString(), report: kind, status: response.statusCode, elapsedMs,
+          filters: Object.fromEntries([
+            'mode', 'latestServiceDay', 'from', 'to', 'line', 'direction', 'station',
+            'destination', 'window', 'dayOfWeek', 'timeOfDay',
+          ].map(key => [key, text(request.query, key)]).filter(([, value]) => value !== undefined)),
+        }
+        if (response.statusCode >= 500) console.error('[history] HTTP report failed', context)
+        else console.warn('[history] HTTP report slow', context)
+      })
       await handler(request, response)
     }
     reports.set(kind, validated)
@@ -180,6 +194,15 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
       }))
     } catch (error) { console.error(error)
       response.status(503).json({ message: 'Delay report is unavailable.' })
+    }
+  })
+
+  reportRoute('rail-cancellation-summary', async (_request, response) => {
+    try {
+      response.set('Cache-Control', 'no-store').json(await history.request({ kind: 'rail-cancellation-summary' }))
+    } catch (error) {
+      console.error('[history] rail cancellation summary failed', error)
+      response.status(503).json({ message: 'Rail cancellation summary is unavailable.' })
     }
   })
 
@@ -305,6 +328,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     }
     try {
       const body: TrendPatternsResponse = {
+        cache: report.cache,
         generatedAt: report.generatedAt,
         schemaVersion: report.schemaVersion,
         scope: report.scope,
@@ -333,6 +357,7 @@ export function installHistoryRoutes(app: Express, history: HistoryService) {
     }
     try {
       const body: TrendPromotionsResponse = {
+        cache: report.cache,
         generatedAt: report.generatedAt,
         schemaVersion: report.schemaVersion,
         scope: report.scope,

@@ -1,3 +1,5 @@
+import { ReportFreshness } from './components/ReportFreshness.tsx'
+import { BarChart } from './TrendBarChart.tsx'
 import { useReportFilters } from './unifiedFilters.ts'
 import { trendRangeError } from './filterState.ts'
 import { useMemo } from 'react'
@@ -444,49 +446,6 @@ function PromotionSection({ report }: { report: TrendReport }) {
   )
 }
 
-function BarChart({ labels, current, previous, ariaLabel, unitLabel }: {
-  labels: string[]
-  current: number[]
-  previous: number[]
-  ariaLabel: string
-  unitLabel: string
-}) {
-  const width = 680
-  const height = 260
-  const padding = 34
-  const chartWidth = width - padding * 2
-  const chartHeight = height - padding * 2
-  const max = Math.max(1, ...current, ...previous)
-  const groupWidth = chartWidth / Math.max(1, labels.length)
-  const barWidth = Math.max(2, Math.min(24, groupWidth * 0.3))
-  return (
-    <figure>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel} className="trend-chart">
-        <title>{ariaLabel}</title>
-        {[0, 0.25, 0.5, 0.75, 1].map(step => (
-          <line key={step} x1={padding} x2={width - padding} y1={padding + chartHeight * (1 - step)} y2={padding + chartHeight * (1 - step)} stroke="#263344" strokeWidth="1" />
-        ))}
-        {labels.map((label, index) => {
-          const center = padding + groupWidth * index + groupWidth / 2
-          const currentHeight = (current[index] ?? 0) / max * chartHeight
-          const previousHeight = (previous[index] ?? 0) / max * chartHeight
-          return (
-            <g key={`${label}-${index}`}>
-              <rect x={center - barWidth * 1.35} y={padding + chartHeight - currentHeight} width={barWidth} height={currentHeight} fill="#4f9dd9">
-                <title>{`${label}: current ${current[index] ?? 0} ${unitLabel}`}</title>
-              </rect>
-              <rect x={center + 2} y={padding + chartHeight - previousHeight} width={barWidth} height={previousHeight} fill="#d99a4f">
-                <title>{`${label}: previous ${previous[index] ?? 0} ${unitLabel}`}</title>
-              </rect>
-              <text x={center} y={height - 8} textAnchor="middle" fill="#a6b5c8" fontSize="10">{label.length > 18 ? `${label.slice(0, 16)}…` : label}</text>
-            </g>
-          )
-        })}
-      </svg>
-      <figcaption>Current (blue) versus previous (orange). Values: {unitLabel}.</figcaption>
-    </figure>
-  )
-}
 
 function ChartTable({ labels, current, previous }: { labels: string[]; current: number[]; previous: number[] }) {
   return (
@@ -643,6 +602,7 @@ export default function TrendDashboard() {
             {state.data.anchor.date ? ` (${state.data.anchor.date})` : ''} · Current: {state.data.currentWindow.from} → {state.data.currentWindow.to}
             {' · Previous: '}{state.data.previousWindow.from} → {state.data.previousWindow.to}
           </p>
+          {!disconnected && <ReportFreshness cache={state.data.cache} />}
           <ExportButton kind="trends" params={params} />
           <HistoryWarnings warnings={state.data.warnings} className="trend-warnings" />
           <Overview report={state.data} />

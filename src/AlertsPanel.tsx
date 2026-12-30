@@ -1,15 +1,16 @@
+import { ReportFreshness } from './history/components/ReportFreshness.tsx'
 import { memo, useMemo } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { alertSources, alertStatus } from '../shared/alerts.ts'
 import type { AlertCategory, AlertSnapshot, RailAlert } from '../shared/alerts.ts'
-import type { CancellationReport } from '../shared/history.ts'
+import type { RailCancellationSummary } from '../shared/history.ts'
 import { stationKey } from '../shared/stationNames.ts'
 import { railStations } from './railNetwork.ts'
 import { useDisplayPreference } from './useDisplayPreferences.ts'
 import { atlantaDate } from './format.ts'
 import { useHistoryReport } from './history/useHistory.ts'
 
-const cancellationParams = { mode: 'rail' }
+const cancellationParams = {}
 
 const stationNames = new Map(railStations.map(station => [stationKey(station.name), station.name]))
 const categories: Record<AlertCategory, string> = {
@@ -59,7 +60,7 @@ export const AlertsPanel = memo(function AlertsPanel({ snapshot, unavailable, no
   const [status, setStatus] = useDisplayPreference('alert-status', 'active',
     (value): value is 'active' | 'upcoming' | 'expired' => value === 'active' || value === 'upcoming' || value === 'expired')
   const { data: cancellationReport, error: cancellationError, isLoading: cancellationsLoading } =
-    useHistoryReport<CancellationReport>('/api/history/cancellations', cancellationParams)
+    useHistoryReport<RailCancellationSummary>('/api/history/rail-cancellation-summary', cancellationParams)
   const { groups, failed, upcoming, conflicts, activeCancellations } = useMemo(() => {
     const alerts = snapshot?.alerts ?? []
     const visible = alerts.filter(alert => (!category || alert.category === category)
@@ -95,6 +96,10 @@ export const AlertsPanel = memo(function AlertsPanel({ snapshot, unavailable, no
         {cancellationReport && mostCancelledLine
           ? <p>{mostCancelledLine.label} · {mostCancelledLine.cancellations} confirmed cancellations in retained history.</p>
           : cancellationReport && <p>No confirmed rail cancellations in retained history.</p>}
+        {cancellationReport && <>
+          <p className="panel-note">Counts generated <time dateTime={new Date(cancellationReport.generatedAt).toISOString()}>{atlantaDate.format(cancellationReport.generatedAt)}</time>.</p>
+          <ReportFreshness cache={cancellationReport.cache} />
+        </>}
       </section>
       <div className="alert-filters">
         <label>When<select aria-label="Alert status" value={status} onChange={e => setStatus(e.target.value as typeof status)}>

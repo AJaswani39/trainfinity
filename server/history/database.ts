@@ -1,4 +1,5 @@
-import { rollupCoverageEvents, type CoverageEventBucket } from './coverageRollup.ts'
+import { PersistentCoverageStore } from './coverageStore.ts'
+import { CoverageEventCache, rollupCoverageEvents, type CoverageEventBucket, type CoverageDaySignature, type CoverageBucketStore } from './coverageRollup.ts'
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,6 +12,27 @@ const storageTables: readonly (readonly [string, string])[] = [
   ['lifecycle_notices', 'first_seen'], ['lifecycle_events', 'at'], ['lifecycle_gaps', 'start'],
   ['bus_positions', 'observed_at'], ['monitor_state', 'last_attempt'], ['storage_snapshots', 'at'],
 ]
+
+// Keep raw date bounds indexable while accepting historical compact YYYYMMDD rows.
+export function reportDateConditions(conditions: string[], values: SQLInputValue[], from: string | null, to: string | null) {
+  if (from === null && to === null) return
+  const compact = "length(e.service_date) = 8 AND e.service_date NOT GLOB '*[^0-9]*'"
+  const isoBounds: string[] = []
+  const compactBounds: string[] = []
+  const isoValues: SQLInputValue[] = []
+  const compactValues: SQLInputValue[] = []
+  for (const [bound, operator] of [[from, '>='], [to, '<=']] as const) {
+    if (bound === null) continue
+    isoBounds.push(`e.service_date ${operator} ?`)
+    isoValues.push(bound)
+    compactBounds.push(`e.service_date ${operator} ?`)
+    compactValues.push(bound.replaceAll('-', ''))
+  }
+  // The branches are disjoint, including for open-ended ranges.
+  conditions.push(`((${isoBounds.join(' AND ')} AND NOT (${compact}))
+    OR (${compactBounds.join(' AND ')} AND (${compact})))`)
+  values.push(...isoValues, ...compactValues)
+}
 
 function validCoordinates(latitude: unknown, longitude: unknown) {
   return typeof latitude === 'number' && typeof longitude === 'number' && Number.isFinite(latitude)
@@ -36,7 +58,7 @@ import { HistorySchedule } from './schedule.ts'
 import type { PublishedSchedule } from './schedule.ts'
 import { buildCoverageReport, type CoverageReportInputs, normalizeServiceDate, mergeDateStats, mergeDateCount } from './coverage.ts'
 import { AlertLifecycle } from './lifecycle.ts'
-import { buildCancellationReport, type CancellationInput, type ScheduledInput, type PositionInput, type ReinstatementInput, groupKey } from './cancellations.ts'
+import { parseCancellationRows, dedupeCancellations, buildCancellationReport, type CancellationInput, type ScheduledInput, type PositionInput, type ReinstatementInput, groupKey } from './cancellations.ts'
 import { buildPromotionReport } from './promotions.ts'
 import { buildPredictionReport, type PredictionInput, type VerifiedObservationInput } from './predictions.ts'
 import { buildReliabilityReport, buildTransferConnections, buildCascadingStrandEvents, buildHistoricalRescues, buildServiceWindowReductions, type ReliabilityReportInputs } from './reliability.ts'
@@ -155,6 +177,9 @@ export class HistoryDatabase {
   private pendingSnapshotAt: number | undefined
   private storageCache: { at: number; report: StorageReport } | undefined
   private trendDays = new Map<string, TrendDay>()
+  private coverageEvents = new CoverageEventCache()
+  private persistentCoverage: PersistentCoverageStore | undefined
+  private persistentCoverageDisabled = false
   private settings: Settings
   private lifecycle: AlertLifecycle
 
@@ -162,16 +187,18 @@ export class HistoryDatabase {
     this.settings = settings
     if (!readOnly && this.settings.path !== ':memory:') mkdirSync(dirname(this.settings.path), { recursive: true })
     this.db = new DatabaseSync(this.settings.path, { readOnly })
-    if (readOnly) {
-      this.db.exec('PRAGMA busy_timeout=2000')
-    } else {
-      this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=2000; PRAGMA foreign_keys=ON; PRAGMA journal_size_limit=16777216')
-      migrate(this.db, this.settings.path)
-    }
-    this.lifecycle = new AlertLifecycle(this.db, settings.alertRenewalWindow ?? 30 * 60_000,
-      settings.alertGapAfter ?? 250_000)
-    const lastCleanup = Number(this.meta('last_cleanup_at') ?? 0)
-    if (Number.isSafeInteger(lastCleanup) && lastCleanup > 0) this.nextPrune = lastCleanup + 3_600_000
+    try {
+      if (readOnly) {
+        this.db.exec('PRAGMA busy_timeout=2000')
+      } else {
+        this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=2000; PRAGMA foreign_keys=ON; PRAGMA journal_size_limit=16777216')
+        migrate(this.db, this.settings.path)
+      }
+      this.lifecycle = new AlertLifecycle(this.db, settings.alertRenewalWindow ?? 30 * 60_000,
+        settings.alertGapAfter ?? 250_000)
+      const lastCleanup = Number(this.meta('last_cleanup_at') ?? 0)
+      if (Number.isSafeInteger(lastCleanup) && lastCleanup > 0) this.nextPrune = lastCleanup + 3_600_000
+    } catch (error) { this.db.close(); throw error }
   }
 
   private statement(sql: string) {
@@ -788,7 +815,7 @@ export class HistoryDatabase {
     if (this.settings.path !== ':memory:') {
       for (const suffix of ['', '-wal', '-shm']) bytes += statSync(this.settings.path + suffix, { throwIfNoEntry: false })?.size ?? 0
     }
-    return { ...counts, bytes, retentionDays: this.settings.retentionDays,
+    return { ...counts, generatedAt: Date.now(), bytes, retentionDays: this.settings.retentionDays,
       gaps: this.all<HistoryGap>('SELECT start,end,reason FROM gaps ORDER BY start DESC LIMIT 100') }
   }
 
@@ -1007,6 +1034,61 @@ export class HistoryDatabase {
     }
   }
 
+  private reportSimulationCount(from: string | null, to: string | null, line: string | null,
+    direction: string | null, station: string | null, destination: string | null = null) {
+    const conditions = ["e.source = 'Simulation'"]
+    const values: SQLInputValue[] = []
+    for (const [column, value] of [['line', line], ['direction', direction], ['station', station], ['destination', destination]]) {
+      if (value !== null) { conditions.push(`e.${column} = ?`); values.push(value) }
+    }
+    reportDateConditions(conditions, values, from, to)
+    return Number(this.one<{ n: number }>(`SELECT count(*) AS n FROM events e WHERE ${conditions.join(' AND ')}`, ...values)?.n ?? 0)
+  }
+
+  private reportReinstatements(cancellations: CancellationInput[], exactDeparture = false) {
+    // Distinct keys prevent a prediction being returned twice for renewed notices.
+    const keys = new Set<string>()
+    for (const row of parseCancellationRows(cancellations)) {
+      const target = row.call ? row.call.scheduledDeparture : row.targetAt
+      if (exactDeparture && (row.station === null || target === null)) continue
+      keys.add(JSON.stringify([row.serviceDate, row.station ?? '', row.line, row.direction,
+        exactDeparture ? target : row.destination]))
+    }
+    if (keys.size === 0) return []
+    // json_each keeps the statement bounded even for large retained-history reports.
+    return this.all<ReinstatementInput & { serviceDate: string; station: string | null; line: string;
+      direction: string; destination: string; targetAt: number }>(`
+      SELECT e.id, e.at, e.kind, e.service_date AS serviceDate, e.station, e.line, e.direction,
+        e.destination, e.target_at AS targetAt
+      FROM json_each(?) wanted JOIN events e
+        ON e.service_date = json_extract(wanted.value, '$[0]')
+        AND COALESCE(e.station, '') = json_extract(wanted.value, '$[1]')
+        AND e.line = json_extract(wanted.value, '$[2]')
+        AND e.direction = json_extract(wanted.value, '$[3]')
+        AND ${exactDeparture ? 'e.target_at' : 'e.destination'} = json_extract(wanted.value, '$[4]')
+      WHERE e.kind = 'Prediction received' AND e.source <> 'Simulation' AND e.target_at IS NOT NULL
+    `, '[' + [...keys].join(',') + ']')
+  }
+
+  railCancellationSummary(): import('../../shared/history.ts').RailCancellationSummary {
+    const rows = this.all<CancellationInput>(`
+      SELECT e.id, e.at, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination,
+        e.target_at AS targetAt, e.run_id AS runId, e.departure_id AS departureId, e.alert_data AS alertData
+      FROM events e WHERE e.kind = 'Confirmed cancellation' AND e.source <> 'Simulation'
+      ORDER BY e.at ASC, e.id ASC
+    `)
+    const counts = new Map<string, number>()
+    for (const group of dedupeCancellations(parseCancellationRows(rows))) {
+      const line = group.records[0].line
+      counts.set(line, (counts.get(line) ?? 0) + 1)
+    }
+    return {
+      generatedAt: Date.now(),
+      byRoute: [...counts].map(([label, cancellations]) => ({ label, cancellations }))
+        .sort((left, right) => left.label.localeCompare(right.label)),
+    }
+  }
+
   cancellationReport(params: {
     latestServiceDay?: boolean
     from?: string | null
@@ -1129,6 +1211,7 @@ export class HistoryDatabase {
     if (direction !== null) { cancelConditions.push('e.direction = ?'); cancelValues.push(direction) }
     if (station !== null) { cancelConditions.push('e.station = ?'); cancelValues.push(station) }
 
+    reportDateConditions(cancelConditions, cancelValues, from, to)
     const allCancellations = this.all<CancellationInput>(`
       SELECT e.id, e.at, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination,
         e.target_at AS targetAt, e.run_id AS runId, e.departure_id AS departureId, e.alert_data AS alertData
@@ -1147,35 +1230,15 @@ export class HistoryDatabase {
     if (line !== null) { schedConditions.push('s.line = ?'); schedValues.push(line) }
     if (direction !== null) { schedConditions.push('s.direction = ?'); schedValues.push(direction) }
     if (station !== null) { schedConditions.push('s.station = ?'); schedValues.push(station) }
+    // Cancellation classification uses timetable/run identity, not prediction timing.
+    // Avoid two unused correlated event lookups for every retained departure.
     const scheduled = this.all<ScheduledInput>(`
       SELECT s.id, s.target_at AS targetAt, s.service_date AS serviceDate, s.station, s.line, s.direction,
-        s.destination, d.run_id AS runId,
-        (
-          SELECT p.delay FROM events p
-          WHERE p.departure_id = s.departure_id
-            AND p.kind IN ('Prediction received','Prediction updated','Delay increased','Delay decreased')
-            AND p.source <> 'Simulation'
-          ORDER BY p.at DESC, p.id DESC LIMIT 1
-        ) AS predictedDelaySeconds,
-        (
-          SELECT o.target_at FROM events o
-          WHERE o.departure_id = s.departure_id
-            AND o.kind = 'Arrival inferred' AND o.source <> 'Simulation'
-          ORDER BY o.at DESC, o.id DESC LIMIT 1
-        ) AS observedTargetAt
+        s.destination, d.run_id AS runId
       FROM events s
       LEFT JOIN departures d ON d.id = s.departure_id
       WHERE ${schedConditions.join(' AND ')} ORDER BY s.service_date, s.target_at, s.id
     `, ...schedValues)
-    for (const row of scheduled) {
-      const r = row as ScheduledInput & { predictedDelaySeconds: number | null; observedTargetAt: number | null }
-      if (r.predictedDelaySeconds !== null && r.predictedDelaySeconds !== undefined) {
-        row.predictedTargetAt = row.targetAt + Math.round(Number(r.predictedDelaySeconds) * 1000)
-      } else {
-        row.predictedTargetAt = null
-      }
-      row.observedTargetAt = r.observedTargetAt ?? null
-    }
 
     let missingServiceDays = 0
     if (from !== null && to !== null) {
@@ -1188,14 +1251,14 @@ export class HistoryDatabase {
       }
     }
 
-    const runIds = [...new Set(scheduled.map(row => row.runId).filter((value): value is number => value !== null))]
+    const cancelledRunIds = new Set(cancellations.map(row => row.runId))
+    const runIds = [...new Set(scheduled.map(row => row.runId)
+      .filter((value): value is number => value !== null && cancelledRunIds.has(value)))]
     const positions = runIds.length > 0 ? this.all<PositionInput>(
       `SELECT run_id AS runId, MAX(at) AS at FROM positions WHERE run_id IN (${runIds.map(() => '?').join(',')}) GROUP BY run_id`,
       ...runIds) : []
 
-    const reinstatementRows = this.all<ReinstatementInput & { serviceDate: string; station: string | null; line: string; direction: string; targetAt: number }>(
-      `SELECT e.id, e.at, e.kind, e.service_date AS serviceDate, e.station, e.line, e.direction, e.target_at AS targetAt
-       FROM events e WHERE e.kind = 'Prediction received' AND e.source <> 'Simulation' AND e.target_at IS NOT NULL`)
+    const reinstatementRows = this.reportReinstatements(cancellations, true)
     const reinstatements = new Map<string, ReinstatementInput[]>()
     for (const row of reinstatementRows) {
       const key = groupKey(row.serviceDate, row.station, row.line, row.direction, row.targetAt)
@@ -1205,19 +1268,7 @@ export class HistoryDatabase {
     }
     for (const entry of reinstatements.values()) entry.sort((left, right) => left.at - right.at || left.id - right.id)
 
-    const simConditions: string[] = []
-    const simValues: SQLInputValue[] = []
-    if (line !== null) { simConditions.push('e.line = ?'); simValues.push(line) }
-    if (direction !== null) { simConditions.push('e.direction = ?'); simValues.push(direction) }
-    if (station !== null) { simConditions.push('e.station = ?'); simValues.push(station) }
-
-    const simulatedRows = this.all<{ id: number; service_date: string }>(
-      `SELECT id, service_date FROM events e WHERE e.source='Simulation' ${simConditions.length ? 'AND ' + simConditions.join(' AND ') : ''}`,
-      ...simValues)
-    const simulatedRecords = simulatedRows.filter(row => {
-      const serviceDate = normalizeServiceDate(row.service_date)
-      return (from === null || serviceDate >= from) && (to === null || serviceDate <= to)
-    }).length
+    const simulatedRecords = this.reportSimulationCount(from, to, line, direction, station)
 
     const openFeedGaps = Number(this.one<{ n: number }>('SELECT count(*) AS n FROM gaps WHERE scope=? AND end IS NULL', 'feed')?.n ?? 0)
 
@@ -1287,6 +1338,7 @@ export class HistoryDatabase {
     if (station !== null) { cancelConditions.push('e.station = ?'); cancelValues.push(station) }
     if (destination !== null) { cancelConditions.push('e.destination = ?'); cancelValues.push(destination) }
 
+    reportDateConditions(cancelConditions, cancelValues, from, to)
     const allCancellations = this.all<CancellationInput>(`
       SELECT e.id, e.at, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination,
         e.target_at AS targetAt, e.run_id AS runId, e.departure_id AS departureId, e.alert_data AS alertData
@@ -1352,9 +1404,7 @@ export class HistoryDatabase {
       `SELECT run_id AS runId, MAX(at) AS at FROM positions WHERE run_id IN (${runIds.map(() => '?').join(',')}) GROUP BY run_id`,
       ...runIds) : []
 
-    const reinstatementRows = this.all<ReinstatementInput & { serviceDate: string; station: string | null; line: string; direction: string; destination: string | null; targetAt: number }>(
-      `SELECT e.id, e.at, e.kind, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination, e.target_at AS targetAt
-       FROM events e WHERE e.kind = 'Prediction received' AND e.source <> 'Simulation' AND e.target_at IS NOT NULL`)
+    const reinstatementRows = this.reportReinstatements(cancellations)
     const reinstatements = new Map<string, ReinstatementInput[]>()
     for (const row of reinstatementRows) {
       const key = row.line + '|' + row.direction + '|' + row.destination + '|' + row.serviceDate + '|' + (row.station ?? '')
@@ -1364,20 +1414,7 @@ export class HistoryDatabase {
     }
     for (const entry of reinstatements.values()) entry.sort((left, right) => left.at - right.at || left.id - right.id)
 
-    const simConditions: string[] = []
-    const simValues: SQLInputValue[] = []
-    if (line !== null) { simConditions.push('e.line = ?'); simValues.push(line) }
-    if (direction !== null) { simConditions.push('e.direction = ?'); simValues.push(direction) }
-    if (station !== null) { simConditions.push('e.station = ?'); simValues.push(station) }
-    if (destination !== null) { simConditions.push('e.destination = ?'); simValues.push(destination) }
-
-    const simulatedRows = this.all<{ id: number; service_date: string }>(
-      `SELECT id, service_date FROM events e WHERE e.source='Simulation' ${simConditions.length ? 'AND ' + simConditions.join(' AND ') : ''}`,
-      ...simValues)
-    const simulatedRecords = simulatedRows.filter(row => {
-      const serviceDate = normalizeServiceDate(row.service_date)
-      return (from === null || serviceDate >= from) && (to === null || serviceDate <= to)
-    }).length
+    const simulatedRecords = this.reportSimulationCount(from, to, line, direction, station, destination)
 
     const openFeedGaps = Number(this.one<{ n: number }>('SELECT count(*) AS n FROM gaps WHERE scope=? AND end IS NULL', 'feed')?.n ?? 0)
 
@@ -1477,18 +1514,53 @@ export class HistoryDatabase {
     return report
   }
 
+  private coverageBucketStore(): CoverageBucketStore | undefined {
+    if (this.settings.path === ':memory:' || this.persistentCoverageDisabled) return undefined
+    const disable = (error: unknown) => {
+      console.warn('[history] persistent coverage cache unavailable; using raw history', { error })
+      this.persistentCoverageDisabled = true
+      try { this.persistentCoverage?.close() } catch { /* Raw history remains available. */ }
+      this.persistentCoverage = undefined
+    }
+    if (!this.persistentCoverage) {
+      try {
+        const sourceId = this.meta('coverage_source_id')
+        if (!sourceId) return undefined // Read-only access to a pre-migration database.
+        const file = statSync(this.settings.path)
+        const identity = JSON.stringify(['coverage-v1', sourceId, String(file.dev), String(file.ino), file.birthtimeMs])
+        this.persistentCoverage = new PersistentCoverageStore(this.settings.path + '.coverage.sqlite', identity)
+      } catch (error) { disable(error); return undefined }
+    }
+    return {
+      read: days => {
+        try { return this.persistentCoverage?.read(days) ?? new Map() }
+        catch (error) { disable(error); return new Map() }
+      },
+      write: (days, retainedDates) => {
+        try { this.persistentCoverage?.write(days, retainedDates) }
+        catch (error) { disable(error) }
+      },
+    }
+  }
+
   coverageReport(): CoverageReport {
     const generatedAt = Date.now()
     const schemaVersion = Number(this.one<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
 
-    // One sequential pass replaces separate date/hour/line/kind/count scans. In particular,
-    // events_date is not covering here and turns a full-history report into random table reads.
-    const eventStats = rollupCoverageEvents(this.all<CoverageEventBucket>(`
-      SELECT service_date AS serviceDate, line, kind, certainty, source,
-        at - ((at % 3600000 + 3600000) % 3600000) AS hour,
-        count(*) AS records, min(at) AS firstObserved, max(at) AS lastObserved
-      FROM events NOT INDEXED GROUP BY service_date, line, kind, certainty, source, hour
-    `))
+    // Writers update these small per-day counters in the same transaction as raw events.
+    const signatures = schemaVersion >= 9
+      ? this.all<CoverageDaySignature>(`SELECT service_date AS serviceDate,records,last_id AS lastId,revision
+          FROM coverage_day_state WHERE records>0 ORDER BY service_date`)
+      : this.all<CoverageDaySignature>(`SELECT service_date AS serviceDate,count(*) AS records,max(id) AS lastId,0 AS revision
+          FROM events GROUP BY service_date ORDER BY service_date`)
+    const eventStats = rollupCoverageEvents(this.coverageEvents.load(signatures, dates =>
+      this.all<CoverageEventBucket>(`
+        SELECT service_date AS serviceDate, line, kind, certainty, source,
+          at - ((at % 3600000 + 3600000) % 3600000) AS hour,
+          count(*) AS records, min(at) AS firstObserved, max(at) AS lastObserved
+        FROM events ${dates ? 'WHERE service_date IN (SELECT value FROM json_each(?))' : 'NOT INDEXED'}
+        GROUP BY service_date, line, kind, certainty, source, hour
+      `, ...(dates ? [JSON.stringify(dates)] : [])), this.coverageBucketStore()))
     const { period, eventDays, eventHourBuckets, eventsByLine, byKind } = eventStats
     const totals = this.one<CoverageTotals>(`SELECT
       ? AS events,
@@ -1922,6 +1994,7 @@ export class HistoryDatabase {
     if (direction !== null) { cancelConditions.push('e.direction = ?'); cancelValues.push(direction) }
     if (station !== null) { cancelConditions.push('e.station = ?'); cancelValues.push(station) }
 
+    reportDateConditions(cancelConditions, cancelValues, from, to)
     const allCancellations = this.all<CancellationInput>(`
       SELECT e.id, e.at, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination,
         e.target_at AS targetAt, e.run_id AS runId, e.departure_id AS departureId, e.alert_data AS alertData
@@ -1942,33 +2015,11 @@ export class HistoryDatabase {
     if (station !== null) { schedConditions.push('s.station = ?'); schedValues.push(station) }
     const scheduled = this.all<ScheduledInput>(`
       SELECT s.id, s.target_at AS targetAt, s.service_date AS serviceDate, s.station, s.line, s.direction,
-        s.destination, d.run_id AS runId,
-        (
-          SELECT p.delay FROM events p
-          WHERE p.departure_id = s.departure_id
-            AND p.kind IN ('Prediction received','Prediction updated','Delay increased','Delay decreased')
-            AND p.source <> 'Simulation'
-          ORDER BY p.at DESC, p.id DESC LIMIT 1
-        ) AS predictedDelaySeconds,
-        (
-          SELECT o.target_at FROM events o
-          WHERE o.departure_id = s.departure_id
-            AND o.kind = 'Arrival inferred' AND o.source <> 'Simulation'
-          ORDER BY o.at DESC, o.id DESC LIMIT 1
-        ) AS observedTargetAt
+        s.destination, d.run_id AS runId
       FROM events s
       LEFT JOIN departures d ON d.id = s.departure_id
       WHERE ${schedConditions.join(' AND ')} ORDER BY s.service_date, s.target_at, s.id
     `, ...schedValues)
-    for (const row of scheduled) {
-      const r = row as ScheduledInput & { predictedDelaySeconds: number | null; observedTargetAt: number | null }
-      if (r.predictedDelaySeconds !== null && r.predictedDelaySeconds !== undefined) {
-        row.predictedTargetAt = row.targetAt + Math.round(Number(r.predictedDelaySeconds) * 1000)
-      } else {
-        row.predictedTargetAt = null
-      }
-      row.observedTargetAt = r.observedTargetAt ?? null
-    }
 
     let missingServiceDays = 0
     if (from !== null && to !== null) {
@@ -1981,14 +2032,7 @@ export class HistoryDatabase {
       }
     }
 
-    const runIds = [...new Set(scheduled.map(row => row.runId).filter((value): value is number => value !== null))]
-    const positions = runIds.length > 0 ? this.all<PositionInput>(
-      `SELECT run_id AS runId, MAX(at) AS at FROM positions WHERE run_id IN (${runIds.map(() => '?').join(',')}) GROUP BY run_id`,
-      ...runIds) : []
-
-    const reinstatementRows = this.all<ReinstatementInput & { serviceDate: string; station: string | null; line: string; direction: string; destination: string | null; targetAt: number }>(
-      `SELECT e.id, e.at, e.kind, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination, e.target_at AS targetAt
-       FROM events e WHERE e.kind = 'Prediction received' AND e.source <> 'Simulation' AND e.target_at IS NOT NULL`)
+    const reinstatementRows = this.reportReinstatements(cancellations)
     const reinstatements = new Map<string, ReinstatementInput[]>()
     for (const row of reinstatementRows) {
       const key = row.line + '|' + row.direction + '|' + row.destination + '|' + row.serviceDate + '|' + (row.station ?? '')
@@ -1998,19 +2042,7 @@ export class HistoryDatabase {
     }
     for (const entry of reinstatements.values()) entry.sort((left, right) => left.at - right.at || left.id - right.id)
 
-    const simConditions: string[] = []
-    const simValues: SQLInputValue[] = []
-    if (line !== null) { simConditions.push('e.line = ?'); simValues.push(line) }
-    if (direction !== null) { simConditions.push('e.direction = ?'); simValues.push(direction) }
-    if (station !== null) { simConditions.push('e.station = ?'); simValues.push(station) }
-
-    const simulatedRows = this.all<{ id: number; service_date: string }>(
-      `SELECT id, service_date FROM events e WHERE e.source='Simulation' ${simConditions.length ? 'AND ' + simConditions.join(' AND ') : ''}`,
-      ...simValues)
-    const simulatedRecords = simulatedRows.filter(row => {
-      const serviceDate = normalizeServiceDate(row.service_date)
-      return (from === null || serviceDate >= from) && (to === null || serviceDate <= to)
-    }).length
+    const simulatedRecords = this.reportSimulationCount(from, to, line, direction, station)
 
     const openFeedGaps = Number(this.one<{ n: number }>('SELECT count(*) AS n FROM gaps WHERE scope=? AND end IS NULL', 'feed')?.n ?? 0)
 
@@ -2028,7 +2060,7 @@ export class HistoryDatabase {
         verifiedObservations,
         cancellations,
         scheduled,
-        positions: positions.map(row => ({ runId: row.runId, at: row.at })),
+        positions: [],
         reinstatements,
         simulatedRecords,
         openFeedGaps,
@@ -2110,6 +2142,7 @@ export class HistoryDatabase {
     if (station !== null) { cancelConditions.push('e.station = ?'); cancelValues.push(station) }
     if (destination !== null) { cancelConditions.push('e.destination = ?'); cancelValues.push(destination) }
 
+    reportDateConditions(cancelConditions, cancelValues, from, to)
     const allCancellations = this.all<CancellationInput>(`
       SELECT e.id, e.at, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination,
         e.target_at AS targetAt, e.run_id AS runId, e.departure_id AS departureId, e.alert_data AS alertData
@@ -2175,9 +2208,7 @@ export class HistoryDatabase {
       `SELECT run_id AS runId, MAX(at) AS at FROM positions WHERE run_id IN (${runIds.map(() => '?').join(',')}) GROUP BY run_id`,
       ...runIds) : []
 
-    const reinstatementRows = this.all<ReinstatementInput & { serviceDate: string; station: string | null; line: string; direction: string; destination: string | null; targetAt: number }>(
-      `SELECT e.id, e.at, e.kind, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination, e.target_at AS targetAt
-       FROM events e WHERE e.kind = 'Prediction received' AND e.source <> 'Simulation' AND e.target_at IS NOT NULL`)
+    const reinstatementRows = this.reportReinstatements(cancellations)
     const reinstatements = new Map<string, ReinstatementInput[]>()
     for (const row of reinstatementRows) {
       const key = row.line + '|' + row.direction + '|' + row.destination + '|' + row.serviceDate + '|' + (row.station ?? '')
@@ -2187,20 +2218,7 @@ export class HistoryDatabase {
     }
     for (const entry of reinstatements.values()) entry.sort((left, right) => left.at - right.at || left.id - right.id)
 
-    const simConditions: string[] = []
-    const simValues: SQLInputValue[] = []
-    if (line !== null) { simConditions.push('e.line = ?'); simValues.push(line) }
-    if (direction !== null) { simConditions.push('e.direction = ?'); simValues.push(direction) }
-    if (station !== null) { simConditions.push('e.station = ?'); simValues.push(station) }
-    if (destination !== null) { simConditions.push('e.destination = ?'); simValues.push(destination) }
-
-    const simulatedRows = this.all<{ id: number; service_date: string }>(
-      `SELECT id, service_date FROM events e WHERE e.source='Simulation' ${simConditions.length ? 'AND ' + simConditions.join(' AND ') : ''}`,
-      ...simValues)
-    const simulatedRecords = simulatedRows.filter(row => {
-      const serviceDate = normalizeServiceDate(row.service_date)
-      return (from === null || serviceDate >= from) && (to === null || serviceDate <= to)
-    }).length
+    const simulatedRecords = this.reportSimulationCount(from, to, line, direction, station, destination)
 
     const openFeedGaps = Number(this.one<{ n: number }>('SELECT count(*) AS n FROM gaps WHERE scope=? AND end IS NULL', 'feed')?.n ?? 0)
 
@@ -2246,6 +2264,7 @@ export class HistoryDatabase {
   }
 
   close() {
-    this.db.close()
+    try { this.persistentCoverage?.close() }
+    finally { this.persistentCoverage = undefined; this.db.close() }
   }
 }

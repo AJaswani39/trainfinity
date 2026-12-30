@@ -195,7 +195,7 @@ export default memo(function PredictionDashboard() {
       <h2>
         <AlertTriangle size={20} aria-hidden="true" /> Prediction accuracy — Historical Prediction Analysis
       </h2>
-      <ReportStatus label="Prediction report" error={error} generatedAt={report.generatedAt} stale={stale} />
+      <ReportStatus label="Prediction report" error={error} generatedAt={report.generatedAt} cache={report.cache} stale={stale} />
       <ExportButton kind="predictions" params={applied} />
 
       {filters}
