@@ -17,6 +17,14 @@ Set CARTO_KEY in .env for the Dark Matter basemap. Vite includes this basemap ke
 
 Vite forwards /api to Express on 127.0.0.1. Set API_PORT in the root .env to change the Express listener and Vite's proxy target. If API_PORT is unset, both processes use PORT or default to 3001. Keep the key under MARTA_API_KEY so that Vite does not expose it as a client environment variable.
 
+## Navigation
+
+The main screen contains the live map, followed directly by a horizontal row of links: **Map**, **Departures**, **Nearby**, **Journey planner**, **Intelligence**, and **Settings**. Other pages use the full content area and keep the same navigation above their content. The row scrolls horizontally on narrow screens.
+
+Each page has a bookmarkable hash URL (for example, `/#/departures`, `/#/nearby`, `/#/planner`, or `/#/settings`), with browser Back/Forward support. Selecting a station or bus stop on the map opens Departures; station, nearby-stop, train-location, and historical-path actions return to the map. Map position, selected station, and preferences survive page navigation. Intelligence retains its shared scope and report controls during the session; inactive reports release their polling subscriptions. Journey watch remains available across pages.
+
+Settings contains map visibility, vehicle animation, bus controls, feed status, and app/backend controls. Development simulator and diagnostics are available there in development builds.
+
 ## Rail data
 
 RAIL_POLL_SECONDS controls how often the browser checks /api/rail and defaults to 30 seconds. Manual refresh checks the same endpoint. MARTA_CACHE_TTL_SECONDS defaults to 30 and controls the in-memory cache and failure retry interval for each server process. Concurrent requests share one upstream fetch. An outage preserves the last successful response and its timestamp. The timestamp shows when the proxy last received a valid snapshot, which may differ from when MARTA measured a position.

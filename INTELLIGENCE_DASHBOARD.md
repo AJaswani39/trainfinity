@@ -4,7 +4,7 @@ Current through Phase 9.3.2 (2026-12-29). Implementation and measurements: [Phas
 
 ## Open the dashboard
 
-Open **Intelligence Dashboard** in the desktop sidebar or **More** on mobile. Its landing page is a lightweight directory with no analytics requests. Reports are grouped into:
+Choose **Intelligence** in the horizontal main navigation. This row sits directly below the map on the main screen and above the content on other pages. The map appears only on the main screen. The Intelligence landing page is a lightweight directory with no analytics requests. Reports are grouped into:
 
 - **Service performance:** Delays, Prediction accuracy, Connection reliability.
 - **Disruptions:** Live alerts, Cancellation history, Final service changes.

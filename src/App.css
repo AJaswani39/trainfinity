@@ -924,7 +924,7 @@ aside:has(.intelligence-dashboard) { min-width: 0; grid-template-columns: minmax
 :root[data-theme="light"] .intelligence-sidebar a[aria-current="page"] { background: #d6eee7; color: #13574e; }
 @media (min-width: 1025px) {
   .dashboard[data-intelligence="true"] { grid-template-columns: minmax(0, 1fr); }
-  .dashboard[data-intelligence="true"] > :not(aside) { display: none; }
+  .dashboard:not(.app-pages)[data-intelligence="true"] > :not(aside) { display: none; }
   .dashboard[data-intelligence="true"] #intelligence-workspace { padding: 24px; }
 }
 @media (max-width: 1024px) {
@@ -962,3 +962,46 @@ aside:has(.intelligence-dashboard) { min-width: 0; grid-template-columns: minmax
   :root[data-theme="light"] .intelligence-mobile-nav select { background: #f5f9fc; color: #172033; border-color: #c7d5df; }
 }
 .intelligence-main > .panel-note { font-size: 12px; line-height: 1.5; }
+
+/* Main navigation sits below the map; destinations use the full page. */
+.app-shell .app-pages { display: flex; flex-direction: column; gap: 18px; align-items: stretch; }
+.main-map { min-width: 0; }
+.main-map[hidden] { display: none; }
+.app-shell .main-map .map-panel { max-width: none; }
+.app-navigation { display: flex; gap: 6px; align-items: center; overflow-x: auto; padding: 6px; border: 1px solid #334252; border-radius: 12px; background: #121b28; scrollbar-width: thin; }
+.app-navigation a { flex: 1 0 auto; text-align: center; white-space: nowrap; min-height: 44px; padding: 12px 16px; border-radius: 8px; text-decoration: none; color: #b9c9d8; font-size: 14px; font-weight: 600; }
+.app-navigation a:hover { background: #203142; color: #f1f5f9; }
+.app-navigation a[aria-current="page"] { color: #9cf8eb; background: #183638; }
+.app-page-content { min-width: 0; }
+.app-page-content[hidden], .retained-page[hidden] { display: none; }
+.station-map-link { justify-self: start; }
+.app-page-content .sheet-content { display: grid; gap: 16px; padding: 0; overflow: visible; }
+.app-page-content .mobile-stop-picker { display: grid; gap: 8px; max-width: 520px; font-size: 14px; }
+.app-page-content .mobile-stop-picker select { min-height: 44px; padding: 10px; border-radius: 8px; border: 1px solid #334252; background: #172332; color: inherit; font: inherit; }
+.app-page-content .mobile-stops-empty { display: block; }
+.app-pages .watchfinity-panel { position: fixed; z-index: 1400; right: max(24px, var(--safe-right)); bottom: max(20px, var(--safe-bottom)); max-width: calc(100vw - 32px); }
+.app-shell[data-page="settings"] .sheet-content { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.app-shell #intelligence-workspace { padding: 24px; }
+.app-shell h1:focus { outline: none; }
+:root[data-theme="light"] .app-navigation { background: #fff; border-color: #c7d5df; }
+:root[data-theme="light"] .app-navigation a { color: #244151; }
+:root[data-theme="light"] .app-navigation a:hover { background: #edf4f7; }
+:root[data-theme="light"] .app-navigation a[aria-current="page"] { background: #d6eee7; color: #13574e; }
+:root[data-theme="light"] .app-page-content .mobile-stop-picker select { background: #fff; border-color: #b9cbd8; }
+@media (max-width: 1024px) {
+  body:has(.app-shell) { overflow: auto; }
+  #root:has(.app-shell) { height: auto; min-height: var(--keyboard-viewport, 100dvh); overflow: visible; display: block; }
+  main.app-shell { display: block; padding: 20px max(12px, var(--safe-right)) max(24px, var(--safe-bottom)) max(12px, var(--safe-left)); }
+  .app-shell .intro { display: flex; margin-bottom: 16px; }
+  .app-shell .intro > div { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .app-shell .intro h1 { font-size: 28px; }
+  .app-shell .intro p { font-size: 13px; }
+  .app-shell .refresh { position: static; flex: none; }
+  .app-shell .main-map .map-panel { border: 1px solid #263344; border-radius: 14px; }
+  .app-shell .main-map :is(.leaflet-container, .map-loading) { height: clamp(280px, 58dvh, 650px); }
+  .app-shell .app-navigation { position: sticky; top: 0; z-index: 1300; flex: none; }
+  .app-shell .app-navigation a { font-size: 13px; padding-inline: 12px; }
+  .app-shell[data-page="settings"] .sheet-content { grid-template-columns: minmax(0, 1fr); }
+  .app-shell #intelligence-workspace { padding: 14px; }
+  .app-shell .watchfinity-panel { inset: auto max(12px, var(--safe-right)) max(12px, var(--safe-bottom)) max(12px, var(--safe-left)); width: auto; }
+}
