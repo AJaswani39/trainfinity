@@ -126,6 +126,7 @@ const migrations = [
     INSERT INTO coverage_day_state(service_date,revision,records,last_id) VALUES(NEW.service_date,1,1,NEW.id)
       ON CONFLICT(service_date) DO UPDATE SET revision=revision+1, records=records+1, last_id=max(last_id,NEW.id);
   END;`,
+  `CREATE INDEX events_cancellation_at ON events(at,id) WHERE kind = 'Confirmed cancellation';`,
 ]
 
 export const historySchemaVersion = migrations.length

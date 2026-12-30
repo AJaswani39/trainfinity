@@ -1,6 +1,7 @@
+import type { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildCancellationReport, dedupeCancellations, dedupeKey, isFullTripCancellation, parseCancellationRows } from './cancellations.ts'
+import { buildCancellationReport, groupKey, dedupeCancellations, dedupeKey, isFullTripCancellation, parseCancellationRows } from './cancellations.ts'
 import type { RailAlert } from '../../shared/alerts.ts'
 import type { RailArrival } from '../../shared/rail.ts'
 import { HistoryDatabase } from './database.ts'
@@ -96,14 +97,15 @@ test('isFullTripCancellation classifies trip-level and station-level cancellatio
   assert.equal(isFullTripCancellation({ tripIds: ['other'], selectors: [] } as unknown as RailAlert, call), false)
 })
 
-test('dedupeKey and dedupeCancellations collapse repeated and renewed alerts', () => {
+test('unchanged observations of one identifiable notice are grouped without merging separate notices', () => {
+  const alertData = JSON.stringify(cancellationAlert({ tripId: 'trip-1', serviceDate: '20261213', station: 'ARTS CENTER', line: 'GOLD', direction: 'N', destination: 'DORAVILLE', scheduledDeparture: base + 3_600_000, scheduledArrival: null, fullTrip: true }))
   const rows = parseCancellationRows([
     { id: 1, at: base, serviceDate: '2026-12-13', station: 'ARTS CENTER', line: 'GOLD', direction: 'N',
-      destination: 'DORAVILLE', targetAt: base + 3_600_000, runId: null, departureId: null, alertData: null },
+      destination: 'DORAVILLE', targetAt: base + 3_600_000, runId: null, departureId: null, alertData },
     { id: 2, at: base + 1000, serviceDate: '2026-12-13', station: 'ARTS CENTER', line: 'GOLD', direction: 'N',
-      destination: 'DORAVILLE', targetAt: base + 3_600_000, runId: null, departureId: null, alertData: null },
+      destination: 'DORAVILLE', targetAt: base + 3_600_000, runId: null, departureId: null, alertData },
     { id: 3, at: base + 2000, serviceDate: '2026-12-13', station: 'FIVE POINTS', line: 'GOLD', direction: 'N',
-      destination: 'DORAVILLE', targetAt: base + 3_600_000, runId: null, departureId: null, alertData: null },
+      destination: 'DORAVILLE', targetAt: base + 3_600_000, runId: null, departureId: null, alertData },
   ])
   assert.equal(dedupeKey(rows[0]), dedupeKey(rows[1]))
   assert.notEqual(dedupeKey(rows[0]), dedupeKey(rows[2]))
@@ -171,7 +173,7 @@ test('repeated alerts do not inflate cancellation counts', () => {
   } finally { db.close() }
 })
 
-test('renewed alerts for the same call are deduplicated', () => {
+test('renewed alerts remain separate notices while affected departures are counted once', () => {
   const db = new HistoryDatabase(settings)
   try {
     seedScheduled(db)
@@ -187,7 +189,9 @@ test('renewed alerts for the same call are deduplicated', () => {
     db.recordAlerts(scheduledAt + 120_000, { 'GTFS trip updates': [renewedAlert({ ...common, tripId: 'trip-2' })] })
     const report = db.cancellationReport({ from: serviceDate, to: serviceDate, line: 'GOLD', direction: 'N', station: 'ARTS CENTER' })
     assert.equal(report.summary.confirmed, 1)
-    assert.equal(report.records[0].duplicates, 1)
+    assert.equal(report.summary.noticeCount, 2)
+    assert.equal(report.records.length, 2)
+    assert.ok(report.records.every(record => record.duplicates === 0))
   } finally { db.close() }
 })
 
@@ -536,4 +540,90 @@ test('compact retained-history rail counts match full report deduplication acros
     assert.equal(summary.byRoute.reduce((sum, row) => sum + row.cancellations, 0), full.summary.confirmed)
     assert.equal(full.summary.confirmed, 2)
   } finally { db.close() }
+})
+
+
+test('separate notices, meaningful modifications and reappearances survive ingestion without multiplying affected departures', () => {
+  const db = new HistoryDatabase(settings)
+  try {
+    seedScheduled(db)
+    const call = findScheduled(db)[0]
+    const scheduledAt = call.targetAt!
+    const alert = cancellationAlert({ tripId: 'trip-1', serviceDate: call.serviceDate.replaceAll('-', ''), station: call.station!,
+      line: call.line, direction: call.direction, destination: call.destination, scheduledDeparture: scheduledAt,
+      scheduledArrival: scheduledAt, fullTrip: true })
+    const other = { ...alert, id: 'separate-notice', sourceId: 'separate-notice' }
+    const modified = { ...other, text: 'Updated cancellation instruction for this departure.' }
+    const poll = (seconds: number, alerts: RailAlert[]) => db.recordAlerts(scheduledAt + seconds * 1000, { 'GTFS trip updates': alerts })
+    poll(1, [alert]); poll(2, [{ ...alert, publishedAt: scheduledAt + 2_000 }])
+    poll(10, [alert, other]); poll(20, [alert, modified]); poll(30, [alert, other])
+    poll(40, [alert]); poll(45, [alert]) // Confirm withdrawal of the second notice.
+    db.success(scheduledAt + 46_000, { trains: [], arrivals: [] })
+    db.success(scheduledAt + 50_000, { trains: [], arrivals: [prediction('reinstated', scheduledAt, 0, scheduledAt + 50_000)] })
+    poll(70, [alert, other]); poll(71, [alert, other])
+    const report = db.cancellationReport({ from: call.serviceDate, to: call.serviceDate, station: call.station })
+    assert.equal(report.summary.confirmed, 1)
+    assert.equal(report.summary.noticeCount, 5)
+    assert.equal(report.records.length, 5)
+    assert.deepEqual(report.records.map(record => record.at), [1, 10, 20, 30, 70].map(seconds => scheduledAt + seconds * 1000))
+    assert.equal(report.records.at(-1)!.reinstated, false)
+    assert.equal(report.records[0].reinstated, true)
+    assert.equal(report.byRoute[0].cancellations, 1)
+    assert.equal(report.byRoute[0].notices, 5)
+    assert.equal(db.railCancellationSummary().byRoute[0].cancellations, 1)
+    assert.ok(report.records.some(record => record.alertText === modified.text))
+    assert.equal(report.summary.rate, 1 / report.summary.scheduledDepartures)
+  } finally { db.close() }
+})
+
+test('legacy repeated observations split at reinstatement and retain timestamps; unidentified notices stay distinct', () => {
+  const targetAt = base + 3600_000
+  const alert = cancellationAlert({ tripId: 'trip-1', serviceDate: '20261214', station: 'ARTS CENTER', line: 'GOLD',
+    direction: 'N', destination: 'DORAVILLE', scheduledDeparture: targetAt, scheduledArrival: targetAt, fullTrip: true })
+  const row = { serviceDate: '2026-12-14', station: 'ARTS CENTER', line: 'GOLD', direction: 'N', destination: 'DORAVILLE',
+    targetAt, runId: null, departureId: null, alertData: JSON.stringify(alert) }
+  const cancellations = [100, 300, 310].map((seconds, index) => ({ ...row, id: index + 1, at: base + seconds * 1000 }))
+  const inputs = { generatedAt: base + 400_000, schemaVersion: 10,
+    scope: { mode: 'rail' as const, line: null, direction: null, station: null, from: '2026-12-14', to: '2026-12-14' },
+    serviceRange: { from: '2026-12-14', to: '2026-12-14', days: 1 }, cancellations,
+    scheduled: [{ ...row, id: 10 }], positions: [], simulatedRecords: 0, openFeedGaps: 0, missingServiceDays: 0,
+    reinstatements: new Map([[groupKey(row.serviceDate, row.station, row.line, row.direction, targetAt), [{ id: 20, at: base + 200_000, kind: 'Prediction received' }]]]) }
+  const report = buildCancellationReport(inputs)
+  assert.equal(report.summary.confirmed, 1)
+  assert.equal(report.summary.noticeCount, 2)
+  assert.equal(report.records[0].reinstated, true)
+  assert.equal(report.records[1].reinstated, false)
+  assert.equal(report.records[1].duplicates, 1)
+  assert.deepEqual(report.records[1].observations, [{ id: 2, at: base + 300_000 }, { id: 3, at: base + 310_000 }])
+  const unknown = buildCancellationReport({ ...inputs, reinstatements: new Map(), cancellations: cancellations.map(record => ({ ...record, alertData: null })) })
+  assert.equal(unknown.summary.noticeCount, 3)
+  assert.equal(unknown.summary.confirmed, 1)
+})
+
+test('adopting legacy ingestion keys preserves existing evidence and cannot swallow a later return to an older notice version', () => {
+  for (const firstPollChanged of [false, true]) {
+    const db = new HistoryDatabase(settings)
+    try {
+      seedScheduled(db)
+      const call = findScheduled(db)[0]
+      const at = call.targetAt!
+      const alert = cancellationAlert({ tripId: 'trip-1', serviceDate: call.serviceDate.replaceAll('-', ''), station: call.station!,
+        line: call.line, direction: call.direction, destination: call.destination, scheduledDeparture: at, scheduledArrival: at, fullTrip: true })
+      db.recordAlerts(at + 60_000, { 'GTFS trip updates': [alert] })
+      const raw = (db as unknown as { db: DatabaseSync }).db
+      const saved = raw.prepare("SELECT id,at,alert_data FROM events WHERE kind='Confirmed cancellation'").get()!
+      const document = JSON.parse(String(saved.alert_data)); delete document.historyNoticeVersion
+      const legacyData = JSON.stringify(document)
+      const legacyKey = JSON.stringify(['Confirmed cancellation', '', 'trip-1', alert.calls[0].serviceDate, call.station, at])
+      raw.prepare('UPDATE events SET alert_key=?,alert_data=? WHERE id=?').run(legacyKey, legacyData, saved.id!)
+      db.recordAlerts(at + 120_000, { 'GTFS trip updates': [firstPollChanged ? { ...alert, text: 'Changed cancellation instructions' } : alert] })
+      if (firstPollChanged) db.recordAlerts(at + 180_000, { 'GTFS trip updates': [alert] })
+      const report = db.cancellationReport({ from: call.serviceDate, to: call.serviceDate, station: call.station })
+      assert.equal(report.summary.confirmed, 1)
+      assert.equal(report.summary.noticeCount, firstPollChanged ? 3 : 1)
+      const retained = raw.prepare('SELECT at,alert_data FROM events WHERE id=?').get(saved.id!)!
+      assert.equal(retained.at, saved.at)
+      assert.equal(retained.alert_data, legacyData)
+    } finally { db.close() }
+  }
 })

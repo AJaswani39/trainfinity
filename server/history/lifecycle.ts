@@ -45,7 +45,7 @@ function canonical(value: unknown): string {
   return JSON.stringify(value)
 }
 
-function signature(alert: RailAlert) {
+export function alertContentSignature(alert: RailAlert) {
   const { publishedAt, sourceTimes, ...content } = alert
   // Trip Updates repeat the same instruction with a new producer timestamp on each poll.
   return canonical({
@@ -119,6 +119,15 @@ export class AlertLifecycle {
     this.event(row, at, status === 'expired' ? 'Expired' : 'Withdrawn')
   }
 
+  cancellationVersion(source: AlertSource, alertId: string): { id: number; at: number } | null {
+    const row = this.stmt(`SELECT e.id,e.at FROM lifecycle_notices n JOIN lifecycle_events e
+      ON e.incident_id=n.incident_id AND e.notice_id=n.id
+      WHERE n.id=(SELECT id FROM lifecycle_notices WHERE source=? AND alert_id=? ORDER BY id DESC LIMIT 1)
+        AND e.kind IN ('Observed','Reappeared','Modified','Extended')
+      ORDER BY e.id DESC LIMIT 1`).get(source, alertId)
+    return row ? { id: Number(row.id), at: Number(row.at) } : null
+  }
+
   record(source: AlertSource, at: number, alerts: RailAlert[] | null, lastSample?: number) {
     const late = lastSample !== undefined && at - lastSample > this.gapAfter
     if (late || alerts === null) {
@@ -152,7 +161,7 @@ export class AlertLifecycle {
     const previous = this.stmt('SELECT * FROM lifecycle_notices WHERE source=? AND alert_id=? ORDER BY id DESC LIMIT 1')
       .get(alert.source, alert.id) as unknown as Notice | undefined
     const document = JSON.stringify(alert)
-    const fingerprint = signature(alert)
+    const fingerprint = alertContentSignature(alert)
     const key = matchKey(alert)
     const status = alert.periods.length === 0 ? 'active' : alertStatus(alert, at)
     const old = previous && JSON.parse(previous.document) as RailAlert | undefined

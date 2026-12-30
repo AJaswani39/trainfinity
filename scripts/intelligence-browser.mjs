@@ -217,12 +217,15 @@ try {
   await check('app pages isolate content, preserve selections and return station actions to the map', async () => {
     const shell = await context.newPage()
     shell.on('pageerror', error => errors.push(error.message))
+    const shellHistoryRequests = []
+    shell.on('request', request => {
+      if (new URL(request.url()).pathname.startsWith('/api/history')) shellHistoryRequests.push(request.url())
+    })
     try {
       const nav = shell.getByRole('navigation', { name: 'Main navigation' })
       await shell.goto(origin + '/')
       await shell.locator('.leaflet-container').waitFor()
       assert.equal(await shell.locator('#transit-sheet').isVisible(), false)
-      const historyBefore = requests.filter(request => request.path.startsWith('/api/history')).length
       await nav.getByRole('link', { name: 'Departures', exact: true }).click()
       await shell.getByRole('combobox', { name: 'Rail station', exact: true }).selectOption({ index: 1 })
       await shell.locator('.rail-board-group').waitFor()
@@ -244,7 +247,7 @@ try {
       await shell.getByRole('heading', { name: 'Settings', exact: true }).waitFor()
       assert.ok(await shell.getByRole('radio', { name: 'Raw reported positions', exact: true }).isChecked())
       assert.equal(await shell.locator('.main-map').isVisible(), false)
-      assert.equal(requests.filter(request => request.path.startsWith('/api/history')).length, historyBefore)
+      assert.deepEqual(shellHistoryRequests, [], 'unrelated report tabs must not affect this page-isolation check')
       await shell.screenshot({ path: resolve(output, 'app-settings-desktop.png'), fullPage: true })
     } finally { await shell.close() }
   })
@@ -271,6 +274,112 @@ try {
         await nav.getByRole('link', { name: 'Map', exact: true }).click()
         await shell.screenshot({ path: resolve(output, `app-map-${width}.png`), fullPage: true })
       }
+    } finally { await shell.close() }
+  })
+  await check('final-service evidence availability is independent of change counts and old cached reports cannot imply zero coverage', async () => {
+    const shell = await context.newPage()
+    shell.on('pageerror', error => errors.push(error.message))
+    const data = structuredClone(retained.reports['bus/promotions'])
+    data.observationCoverage = { totalServiceDays: 2, daysWithPromotions: 0, daysWithObservations: 1, sampleSize: 40, completeness: 0.5 }
+    try {
+      await shell.route('**/api/history/promotions?*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) }))
+      await shell.goto(origin + '/#/intelligence/disruptions/final-service?mode=bus&latestServiceDay=1')
+      const evidence = shell.locator('.promotion-metric').filter({ hasText: 'Feed evidence availability' })
+      await evidence.waitFor()
+      assert.match(await evidence.innerText(), /1 \/ 2 days/)
+      assert.match(await evidence.innerText(), /50% of days, 40 archived trip updates/)
+      const changes = shell.locator('.promotion-metric').filter({ hasText: 'Days with final-service changes' })
+      assert.match(await changes.innerText(), /0/)
+      await shell.getByText('A day with feed evidence does not imply full-day collection or verified vehicle operation.', { exact: false }).waitFor()
+      await shell.screenshot({ path: resolve(output, 'final-service-evidence.png'), fullPage: true })
+      delete data.observationCoverage.daysWithObservations
+      await shell.reload()
+      await shell.getByText('Unavailable in this cached report', { exact: true }).waitFor()
+    } finally { await shell.close() }
+  })
+  await check('cancellation history displays separate notice versions and one affected departure', async () => {
+    const shell = await context.newPage()
+    shell.on('pageerror', error => errors.push(error.message))
+    const data = structuredClone(retained.reports['rail/cancellations'])
+    const at = Date.parse('2026-12-30T14:00:00Z')
+    const record = { id: 90001, at, alertId: 'first-notice', alertTitle: 'First instruction', alertText: 'Original cancellation instruction.',
+      alertUrl: null, evidenceUrl: null, tripId: 'qa-trip', serviceDate: '2026-12-30', station: 'ARTS CENTER', line: 'GOLD', direction: 'N',
+      destination: 'DORAVILLE', scheduledArrival: at + 60000, scheduledDeparture: at + 60000, type: 'full-trip', shortTurn: false,
+      finalTrip: false, tripSpecific: true, duplicates: 0, reinstated: false, reinstatedAt: null, noticeSource: 'GTFS trip updates',
+      lastObservedAt: at, observations: [{ id: 90001, at }] }
+    data.records = [record, { ...record, id: 90002, at: at + 30000, alertId: 'second-notice', alertTitle: 'Updated instruction',
+      alertText: 'Reissued cancellation instruction.', lastObservedAt: at + 30000, observations: [{ id: 90002, at: at + 30000 }] }]
+    data.summary = { ...data.summary, confirmed: 1, noticeCount: 2, fullTrip: 1, partialTrip: 0, finalTrip: 0 }
+    const group = { cancellations: 1, notices: 2, fullTrip: 1, partialTrip: 0, finalTrip: 0 }
+    data.byRoute = [{ ...group, label: 'GOLD' }]; data.byStation = [{ ...group, label: 'ARTS CENTER' }]
+    data.byDirection = [{ ...group, label: 'N' }]; data.byHour = [{ ...group, label: '09:00' }]; data.byDayOfWeek = [{ ...group, label: 'Wednesday' }]
+    data.generatedAt = at; data.scope.from = '2026-12-30'; data.scope.to = '2026-12-30'
+    data.serviceRange = { from: '2026-12-30', to: '2026-12-30', days: 1 }
+    data.summary.rate = 1 / data.summary.scheduledDepartures
+    data.warnings = []; data.metricSupport = []
+    data.finalTrips = []; data.reinstatements = []; data.consecutiveSequences = []
+    try {
+      await shell.route('**/api/history/cancellations?*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) }))
+      await shell.goto(origin + '/#/intelligence/disruptions/cancellations?mode=rail&latestServiceDay=1')
+      const notices = shell.locator('.coverage-metric').filter({ hasText: 'Cancellation notices / versions' })
+      await notices.waitFor()
+      assert.match(await notices.locator('.coverage-metric-value').innerText(), /^2$/)
+      const affected = shell.locator('.coverage-metric').filter({ hasText: 'Affected scheduled departures' })
+      assert.match(await affected.locator('.coverage-metric-value').innerText(), /^1$/)
+      const evidence = shell.locator('section.cancellation-section').filter({ has: shell.getByRole('heading', { name: 'Cancellation records and evidence', exact: true }) })
+      assert.equal(await evidence.locator('tbody tr').count(), 2)
+      assert.match(await evidence.locator('tbody tr').nth(0).innerText(), /9:00:00/)
+      assert.match(await evidence.locator('tbody tr').nth(1).innerText(), /9:00:30/)
+      await evidence.getByText('Original cancellation instruction.', { exact: true }).waitFor()
+      await evidence.getByText('Reissued cancellation instruction.', { exact: true }).waitFor()
+      await shell.setViewportSize({ width: 390, height: 844 })
+      assert.ok(await shell.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+      await shell.screenshot({ path: resolve(output, 'cancellation-notice-versions.png'), fullPage: true })
+    } finally { await shell.close() }
+  })
+  await check('bus cancellation history shows terminal directions, destinations and named stops without merging opposite directions', async () => {
+    const shell = await context.newPage()
+    shell.on('pageerror', error => errors.push(error.message))
+    const keyWarnings = []
+    shell.on('console', message => { if (/Encountered two children with the same key/.test(message.text())) keyWarnings.push(message.text()) })
+    const data = structuredClone(retained.reports['bus/cancellations'])
+    const at = Date.parse('2026-12-30T14:35:00Z')
+    const outbound = 'Toward DAVIDSON PKWY @ DAVIDSON CIR E'
+    const inbound = 'Toward CHURCH ST @ TOWN CENTER DR'
+    const record = { id: 91001, at, alertId: null, alertTitle: null, alertText: null, alertUrl: null, evidenceUrl: null,
+      tripId: 'qa-outbound-1', serviceDate: '2026-12-30', station: 'Named boarding stop', stationId: '120084',
+      line: 'Battle Creek Road', direction: outbound, destination: 'Davidson Pky', directionBasis: 'matched-timetable',
+      scheduledArrival: at + 60000, scheduledDeparture: at + 60000, type: 'full-trip', shortTurn: false, finalTrip: false,
+      tripSpecific: true, duplicates: 0, reinstated: false, reinstatedAt: null }
+    data.records = [record, { ...record, id: 91002, tripId: 'qa-outbound-2' },
+      { ...record, id: 91003, tripId: 'qa-inbound-1', direction: inbound, destination: 'Riverdale Twn Ctr' },
+      { ...record, id: 91004, tripId: 'qa-inbound-2', direction: inbound, destination: 'Riverdale Twn Ctr' },
+      { ...record, stationId: '99973730', station: 'Another named stop', type: 'partial-trip' },
+      { ...record, id: 91999, tripId: 'unmatched', direction: 'Unknown', destination: 'Unknown', directionBasis: 'unavailable',
+        directionUnavailableReason: 'Trip ID is not present in the bundled timetable.' }]
+    data.summary = { ...data.summary, confirmed: 6, fullTrip: 5, partialTrip: 1, sequences: 2, finalTrip: 0 }
+    data.consecutiveSequences = [
+      { line: record.line, direction: outbound, destination: record.destination, station: record.station, stationId: record.stationId,
+        from: at, to: at + 1000, trips: 2, records: [91001, 91002] },
+      { line: record.line, direction: inbound, destination: 'Riverdale Twn Ctr', station: 'Another named stop', stationId: '99973730',
+        from: at, to: at + 1000, trips: 2, records: [91003, 91004] }]
+    data.finalTrips = []; data.reinstatements = []; data.warnings = []; data.metricSupport = []
+    try {
+      await shell.route('**/api/history/cancellations?*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) }))
+      await shell.goto(origin + '/#/intelligence/disruptions/cancellations?mode=bus&latestServiceDay=1')
+      const sequences = shell.locator('section.cancellation-section').filter({ has: shell.getByRole('heading', { name: 'Consecutive cancellation events', exact: true }) })
+      await sequences.getByText(outbound, { exact: true }).waitFor()
+      await sequences.getByText(inbound, { exact: true }).waitFor()
+      assert.equal(await sequences.locator('tbody tr').count(), 2)
+      assert.equal(await sequences.getByText('120084', { exact: true }).count(), 0)
+      await sequences.getByText('Another named stop', { exact: true }).waitFor()
+      const evidence = shell.locator('section.cancellation-section').filter({ has: shell.getByRole('heading', { name: 'Cancellation records and evidence', exact: true }) })
+      assert.equal(await evidence.locator('tbody tr').count(), 6)
+      await evidence.getByText('Trip ID is not present in the bundled timetable.', { exact: true }).waitFor()
+      await shell.setViewportSize({ width: 390, height: 844 })
+      assert.ok(await shell.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+      await shell.screenshot({ path: resolve(output, 'bus-terminal-directions.png'), fullPage: true })
+      assert.deepEqual(keyWarnings, [])
     } finally { await shell.close() }
   })
   assert.deepEqual(errors, [])

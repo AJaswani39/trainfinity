@@ -200,7 +200,7 @@ test('migrations back up the previous schema before upgrading and preserve data'
     first.close()
     const older = new DatabaseSync(path)
     try {
-      older.exec(`DROP TRIGGER coverage_event_insert; DROP TRIGGER coverage_event_delete; DROP TRIGGER coverage_event_update; DROP TABLE coverage_day_state; DROP INDEX events_scheduled_date_target; DROP INDEX events_alert_data; DROP TABLE storage_snapshots; DROP TABLE storage_meta; PRAGMA user_version=6`)
+      older.exec(`DROP INDEX events_cancellation_at; DROP TRIGGER coverage_event_insert; DROP TRIGGER coverage_event_delete; DROP TRIGGER coverage_event_update; DROP TABLE coverage_day_state; DROP INDEX events_scheduled_date_target; DROP INDEX events_alert_data; DROP TABLE storage_snapshots; DROP TABLE storage_meta; PRAGMA user_version=6`)
     } finally { older.close() }
     const second = new HistoryDatabase({ ...settings, path })
     try {

@@ -88,13 +88,15 @@ export default memo(function PromotionDashboard() {
           <HistoryMetric variant="promotion" label="Median service window reduction" value={formatMs(summary.medianServiceWindowReductionMs)} />
           <HistoryMetric variant="promotion" label="Largest confirmed service window reduction" value={formatMs(summary.maxServiceWindowReductionMs)} />
           <HistoryMetric variant="promotion" label="Scheduled departures in range" value={summary.scheduledDepartures.toLocaleString()} />
-          <HistoryMetric variant="promotion" label="Observation coverage" value={
+          <HistoryMetric variant="promotion" label="Days with final-service changes" value={observationCoverage.daysWithPromotions} />
+          <HistoryMetric variant="promotion" label="Feed evidence availability" value={observationCoverage.daysWithObservations === undefined ? 'Unavailable in this cached report' :
             <>
-              {observationCoverage.daysWithPromotions} / {observationCoverage.totalServiceDays} days
-              ({Math.round(observationCoverage.completeness * 100)}% completeness, {observationCoverage.sampleSize} samples)
+              {observationCoverage.daysWithObservations} / {observationCoverage.totalServiceDays} days
+              {' '}({Math.round(observationCoverage.completeness * 100)}% of days, {observationCoverage.sampleSize.toLocaleString()} {applied.mode === 'bus' ? 'archived trip updates' : 'evidence samples'})
             </>
           } />
         </div>
+        <p className="panel-note">A day with feed evidence does not imply full-day collection or verified vehicle operation. Days with final-service changes are counted separately.</p>
       </HistorySection>
 
       <HistorySection className="promotion-section" title={<>By Route ({byRoute.length})</>}>

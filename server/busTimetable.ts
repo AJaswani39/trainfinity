@@ -103,6 +103,28 @@ export class BusTimetable {
     })
   }
 
+  describeHistoryTrip(trip: Pick<BusHistoryUpdate, 'tripId' | 'serviceDate' | 'routeId' | 'scheduledCalls'>): {
+    direction: string; destination: string; basis: 'matched-timetable' | 'unavailable'; reason: string | null
+  } {
+    const unknown = (reason: string) => ({ direction: 'Unknown', destination: 'Unknown', basis: 'unavailable' as const, reason })
+    const pattern = this.tripMeta.get(trip.tripId)
+    if (!pattern) return unknown('Trip ID is not present in the bundled timetable.')
+    const [expected] = this.historyUpdates([{ tripId: trip.tripId, serviceDate: trip.serviceDate, routeId: trip.routeId,
+      observedAt: 0, canceled: false, calls: [] }])
+    if (!expected.scheduledCalls.length) return unknown('Route or active service date does not match the bundled timetable.')
+    const saved = new Set(trip.scheduledCalls.map(call => JSON.stringify([call.sequence, call.stopId, call.arrival, call.departure])))
+    if (saved.size !== expected.scheduledCalls.length || !expected.scheduledCalls.every(call =>
+      saved.has(JSON.stringify([call.sequence, call.stopId, call.arrival, call.departure])))) {
+      return unknown('Archived stop times do not match the bundled timetable.')
+    }
+    const terminal = pattern[3].at(-1)?.[1]
+    const terminalName = terminal ? this.catalog.stops[terminal]?.[0]?.trim() : undefined
+    const destination = pattern[1].trim() || terminalName
+    const toward = terminalName || destination
+    if (!toward || !destination) return unknown('No named terminal or headsign is available for this trip.')
+    return { direction: `Toward ${toward}`, destination, basis: 'matched-timetable', reason: null }
+  }
+
   /** Full published boarding opportunities for one service day, including after midnight. */
   promotionSchedule(serviceDate: string) {
     const day = Date.parse(serviceDate + 'T00:00:00Z')

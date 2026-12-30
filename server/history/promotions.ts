@@ -1,3 +1,4 @@
+import { cancellationDepartureKey } from './cancellations.ts'
 import type { PromotionRecord, PromotionGroup, PromotionSequence, DeathGateReversalRecord, CascadingFailureRecord, PromotionReport, PromotionScope, DataQualityWarning, MetricSupport } from '../../shared/history.ts'
 import { normalizeServiceDate } from './coverage.ts'
 import { atlantaHour } from '../../shared/atlantaTime.ts'
@@ -153,6 +154,7 @@ function applyCancellations(
   }
   for (const arr of scheduledByRun.values()) arr.sort((a, b) => a - b)
 
+  const countedDepartures = new Set<string>()
   for (const cancellation of cancellations) {
     const serviceDate = normalizeServiceDate(cancellation.serviceDate)
     const key = cancellation.line + '|' + cancellation.direction + '|' + cancellation.destination + '|' + serviceDate + '|' + (cancellation.station ?? '')
@@ -163,7 +165,11 @@ function applyCancellations(
     if (scheduledDeparture === null) continue
     if (scheduledDeparture > finalTrip.originalFinalDeparture) continue
 
-    finalTrip.cancellationCount++
+    const departureKey = cancellationDepartureKey(cancellation)
+    if (!countedDepartures.has(departureKey)) {
+      finalTrip.cancellationCount++
+      countedDepartures.add(departureKey)
+    }
     finalTrip.alertIds.push(cancellation.id)
     if (cancellation.alertData) finalTrip.alertData.push(cancellation.alertData)
 
@@ -444,8 +450,13 @@ export function buildPromotionReport(inputs: PromotionReportInputs): PromotionRe
   const scheduledDepartures = scheduled.length
   const daysWithPromotions = new Set(dedupedRecords.map(r => r.serviceDate)).size
   const totalServiceDays = serviceRange.days > 0 ? serviceRange.days : new Set(scheduled.map(s => s.serviceDate)).size
-  const sampleSize = dedupedRecords.length
-  const completeness = totalServiceDays > 0 ? daysWithPromotions / totalServiceDays : 0
+  const positionedRuns = new Set(positions.map(position => position.runId))
+  const evidencedDepartures = scheduled.filter(row => row.predictedTargetAt != null || row.observedTargetAt != null
+    || row.runId !== null && positionedRuns.has(row.runId))
+  const daysWithObservations = new Set([...cancellations, ...evidencedDepartures]
+    .map(row => normalizeServiceDate(row.serviceDate))).size
+  const sampleSize = cancellations.length + evidencedDepartures.length
+  const completeness = totalServiceDays > 0 ? daysWithObservations / totalServiceDays : 0
 
   const warnings: DataQualityWarning[] = []
   if (scope.mode === 'bus') {
@@ -564,6 +575,7 @@ export function buildPromotionReport(inputs: PromotionReportInputs): PromotionRe
     observationCoverage: {
       totalServiceDays,
       daysWithPromotions,
+      daysWithObservations,
       sampleSize,
       completeness: Math.round(completeness * 10000) / 10000,
     },

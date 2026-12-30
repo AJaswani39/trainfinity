@@ -103,7 +103,8 @@ test('detects a unique prediction conflict and records alert lifecycle under ret
     db.recordAlerts(now + 7, { 'GTFS trip updates': null })
     db.recordAlerts(now + 8, { 'GTFS trip updates': [] })
     const rows = db.history({}, 100).events
-    assert.equal(rows.filter(event => event.kind === 'Confirmed cancellation').length, cancelled.calls.length)
+    assert.equal(rows.filter(event => event.kind === 'Confirmed cancellation').length, 3 * cancelled.calls.length,
+      'the original notice, overlapping notice and modified version each retain their cancellation evidence')
     assert.equal(rows.filter(event => event.kind === 'Prediction-alert conflict').length, 1)
     assert.equal(rows.filter(event => event.kind === 'Alert modified').length, 1)
     assert.equal(rows.filter(event => event.kind === 'Alert withdrawn').length, 1)

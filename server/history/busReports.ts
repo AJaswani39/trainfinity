@@ -1,4 +1,4 @@
-import { finalBusChanges } from './busPromotions.ts'
+import { BusFinalSchedule, finalBusChanges } from './busPromotions.ts'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { atlantaHour } from '../../shared/atlantaTime.ts'
@@ -70,6 +70,7 @@ interface BusTrip {
   updates: BusUpdate[]
   latest: BusUpdate
   scheduledCalls: ScheduledBusCall[]
+  metadata: ReturnType<BusTimetable['describeHistoryTrip']>
 }
 
 interface BusRow {
@@ -79,7 +80,6 @@ interface BusRow {
   routeId: string | null
   observedAt: number
   evidence: string
-  schedule: string | null
 }
 
 interface LoadResult {
@@ -202,15 +202,6 @@ function lastScheduledCall(trip: BusTrip): ScheduledBusCall | null {
   return null
 }
 
-function isLastTrip(trip: BusTrip, trips: BusTrip[]): boolean {
-  const departure = firstDeparture(trip)
-  if (departure === null) return false
-  return !trips.some(other => other.tripId !== trip.tripId
-    && other.serviceDate === trip.serviceDate
-    && other.routeId === trip.routeId
-    && (firstDeparture(other) ?? -Infinity) > departure)
-}
-
 function emptyWarnings(code: string, message: string): DataQualityWarning[] {
   return [{ code, message, severity: 'warning' }]
 }
@@ -244,6 +235,7 @@ function horizonFor(seconds: number): number | null {
 interface PredictionObservation {
   tripId: string
   route: string
+  direction: string
   stopId: string
   serviceDate: string
   at: number
@@ -260,6 +252,25 @@ export class BusReportArchive {
 
   constructor(path: string) {
     this.path = path
+  }
+
+  private publishedFinals(serviceDate: string) {
+    this.timetable ??= new BusTimetable()
+    return new BusFinalSchedule(this.timetable.promotionSchedule(serviceDate))
+  }
+
+  private finalTripKeys(trips: BusTrip[], station?: string | null) {
+    const atStop = (stopId: string) => !station || [stopId, stopName(this.catalog, stopId)]
+      .some(value => value.toUpperCase() === station.toUpperCase())
+    const finals = new Set<string>()
+    // Process one timetable day at a time so a retained-range query does not retain every day's full schedule.
+    for (const date of new Set(trips.map(trip => trip.serviceDate))) {
+      const published = this.publishedFinals(date)
+      for (const trip of trips) {
+        if (trip.serviceDate === date && trip.metadata.basis === 'matched-timetable' && published.isFinalTrip(trip, atStop)) finals.add(`${date}\u0000${trip.tripId}`)
+      }
+    }
+    return finals
   }
 
   private open(): DatabaseSync | undefined {
@@ -303,11 +314,14 @@ export class BusReportArchive {
     to: string | null
     line?: string | null
     station?: string | null
+    direction?: string | null
+    destination?: string | null
   }): LoadResult {
     const warnings: DataQualityWarning[] = []
     const db = this.open()
     if (!db) return { trips: [], warnings: emptyWarnings('no-bus-history', 'Bus history has not been collected yet.') }
     try {
+      db.exec('BEGIN')
       const conditions: string[] = []
       const values: string[] = []
       if (params.from) { conditions.push('tu.service_date >= ?'); values.push(compact(params.from)) }
@@ -315,18 +329,29 @@ export class BusReportArchive {
       const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
       const rows = db.prepare(`
         SELECT tu.id AS updateId, tu.trip_id AS tripId, tu.service_date AS serviceDate,
-          tu.route_id AS routeId, tu.observed_at AS observedAt, tu.evidence AS evidence,
-          ts.calls AS schedule
+          tu.route_id AS routeId, tu.observed_at AS observedAt, tu.evidence AS evidence
         FROM trip_updates tu
-        LEFT JOIN trip_schedules ts ON ts.trip_id = tu.trip_id AND ts.service_date = tu.service_date
         ${where}
         ORDER BY tu.service_date, tu.observed_at, tu.id
       `).all(...values) as unknown as BusRow[]
+      // A trip's saved schedule is identical across its updates. Read and parse it once,
+      // rather than copying the same JSON into every update row.
+      const keys = [...new Set(rows.map(row => JSON.stringify([row.tripId, row.serviceDate])))]
+      const schedules = keys.length === 0 ? [] : db.prepare(`
+        SELECT ts.trip_id AS tripId, ts.service_date AS serviceDate, ts.calls AS schedule
+        FROM json_each(?) wanted JOIN trip_schedules ts
+          ON ts.trip_id = json_extract(wanted.value, '$[0]')
+          AND ts.service_date = json_extract(wanted.value, '$[1]')
+      `).all('[' + keys.join(',') + ']') as unknown as { tripId: string; serviceDate: string; schedule: string }[]
+      db.exec('COMMIT')
+      const parsedSchedules = new Map(schedules.map(row => [
+        `${row.tripId}\u0000${normalizeServiceDate(row.serviceDate)}`, JSON.parse(row.schedule) as ScheduledBusCall[],
+      ]))
       const grouped = new Map<string, BusTrip>()
       for (const row of rows) {
         const evidence = JSON.parse(row.evidence) as { canceled?: boolean; calls?: BusCallUpdate[] }
-        const schedule = row.schedule ? JSON.parse(row.schedule) as ScheduledBusCall[] : []
         const key = `${row.tripId}\u0000${normalizeServiceDate(row.serviceDate)}`
+        const schedule = parsedSchedules.get(key) ?? []
         let trip = grouped.get(key)
         if (!trip) {
           trip = {
@@ -337,6 +362,7 @@ export class BusReportArchive {
             updates: [],
             latest: undefined as unknown as BusUpdate,
             scheduledCalls: schedule,
+            metadata: { direction: 'Unknown', destination: 'Unknown', basis: 'unavailable', reason: 'Timetable not yet matched.' },
           }
           grouped.set(key, trip)
         }
@@ -366,9 +392,16 @@ export class BusReportArchive {
         }
         return true
       })
-      filtered.sort((left, right) => left.serviceDate.localeCompare(right.serviceDate)
+      if (filtered.length) this.timetable ??= new BusTimetable()
+      for (const trip of filtered) trip.metadata = this.timetable!.describeHistoryTrip(trip)
+      const unmatched = filtered.filter(trip => trip.metadata.basis === 'unavailable').length
+      if (unmatched) warnings.push({ code: 'bus-direction-unmatched', severity: 'warning',
+        message: `${unmatched} archived trip(s) could not be verified against the bundled timetable. Their direction and destination remain Unknown; unmatched trips are not combined into directional sequences.` })
+      const scoped = filtered.filter(trip => (!params.direction || trip.metadata.direction.toUpperCase() === params.direction.toUpperCase())
+        && (!params.destination || trip.metadata.destination.toUpperCase() === params.destination.toUpperCase()))
+      scoped.sort((left, right) => left.serviceDate.localeCompare(right.serviceDate)
         || left.route.localeCompare(right.route) || (firstDeparture(left) ?? 0) - (firstDeparture(right) ?? 0))
-      return { trips: filtered, warnings }
+      return { trips: scoped, warnings }
     } catch (error) {
       void error
       return { trips: [], warnings: emptyWarnings('bus-history-unreadable', 'Bus history could not be read.') }
@@ -395,10 +428,10 @@ export class BusReportArchive {
     const generatedAt = Date.now()
     const { from, to } = this.resolveRange(params)
     const warnings: DataQualityWarning[] = []
-    if (params.direction) warnings.push({ code: 'bus-direction-unavailable', severity: 'info',
-      message: 'Direction is not recorded for bus trips; the direction filter was ignored.' })
-    const { trips } = this.loadTrips({ from, to, line: params.line, station: params.station })
-    const observed: { delay: number; route: string; stop: string | null; at: number; serviceDate: string; final: boolean }[] = []
+    const loaded = this.loadTrips({ from, to, line: params.line, station: params.station, direction: params.direction })
+    warnings.push(...loaded.warnings)
+    const trips = loaded.trips
+    const observed: { delay: number; route: string; direction: string; stop: string | null; at: number; serviceDate: string; final: boolean }[] = []
     const predicted: typeof observed = []
     for (const trip of trips) {
       if (trip.latest.canceled) continue
@@ -415,7 +448,7 @@ export class BusReportArchive {
         let observedDelay: number | null = null
         if (call.departureDelay !== null) observedDelay = call.departureDelay
         else if (call.arrivalDelay !== null && scheduled.arrival !== null) observedDelay = (call.arrival! - scheduled.arrival) / 1000
-        const item = { route: trip.route, stop: call.stopId, at: scheduled.departure, serviceDate: trip.serviceDate, final }
+        const item = { route: trip.route, direction: trip.metadata.direction, stop: call.stopId, at: scheduled.departure, serviceDate: trip.serviceDate, final }
         if (predictedDelay !== null) predicted.push({ ...item, delay: predictedDelay })
         if (observedDelay !== null) observed.push({ ...item, delay: observedDelay })
       }
@@ -427,10 +460,22 @@ export class BusReportArchive {
     }
     const aggregate = (items: typeof observed, keyOf: (item: typeof observed[number]) => string) => {
       const labels = new Set([...observed, ...predicted].map(item => keyOf(item)))
+      const buckets = (rows: typeof observed) => {
+        const groups = new Map<string, number[]>()
+        for (const item of rows) {
+          const label = keyOf(item)
+          const values = groups.get(label) ?? []
+          values.push(item.delay)
+          groups.set(label, values)
+        }
+        return groups
+      }
+      const observedGroups = buckets(items)
+      const predictedGroups = buckets(predicted)
       return [...labels].sort().map(label => ({
         label,
-        observed: delayStats(items.filter(item => keyOf(item) === label).map(item => item.delay)),
-        predicted: delayStats(predicted.filter(item => keyOf(item) === label).map(item => item.delay)),
+        observed: delayStats(observedGroups.get(label) ?? []),
+        predicted: delayStats(predictedGroups.get(label) ?? []),
       }))
     }
     const byHourGroups = aggregate([...observed, ...predicted], item => hourLabel(atlantaHour(item.at)))
@@ -447,7 +492,7 @@ export class BusReportArchive {
       generatedAt,
       lastCollectedAt: latestBusCollectionAt(trips),
       serviceRange,
-      scope: { mode: 'bus', line: params.line ?? null, direction: null, station: params.station ?? null, from, to },
+      scope: { mode: 'bus', line: params.line ?? null, direction: params.direction ?? null, station: params.station ?? null, from, to },
       summary: {
         observed: delayStats(observed.map(item => item.delay)),
         predicted: delayStats(predicted.map(item => item.delay)),
@@ -455,7 +500,7 @@ export class BusReportArchive {
         finalTripPredicted: delayStats(finalPredicted),
       },
       byLine: aggregate([...observed, ...predicted], item => item.route),
-      byDirection: [{ label: 'Unknown', observed: delayStats(observed.map(item => item.delay)), predicted: delayStats(predicted.map(item => item.delay)) }],
+      byDirection: aggregate([...observed, ...predicted], item => item.direction),
       byStation: aggregate([...observed, ...predicted], item => stopName(this.catalog, item.stop)),
       byHour: byHourGroups,
       byDayOfWeek: byDayGroups,
@@ -482,9 +527,10 @@ export class BusReportArchive {
     const generatedAt = Date.now()
     const { from, to } = this.resolveRange(params)
     const warnings: DataQualityWarning[] = []
-    if (params.direction) warnings.push({ code: 'bus-direction-unavailable', severity: 'info',
-      message: 'Direction is not recorded for bus trips; the direction filter was ignored.' })
-    const { trips } = this.loadTrips({ from, to, line: params.line, station: params.station })
+    const loaded = this.loadTrips({ from, to, line: params.line, station: params.station, direction: params.direction })
+    warnings.push(...loaded.warnings)
+    const trips = loaded.trips
+    const finalTripKeys = this.finalTripKeys(trips, params.station)
     const records: CancellationRecord[] = []
     for (const trip of trips) {
       const last = lastScheduledCall(trip)
@@ -499,15 +545,18 @@ export class BusReportArchive {
           alertText: null,
           tripId: trip.tripId,
           serviceDate: trip.serviceDate,
-          station: skipped[0]?.stopId ?? null,
+          station: skipped[0]?.stopId ? stopName(this.catalog, skipped[0].stopId) : null,
+          stationId: skipped[0]?.stopId ?? null,
           line: trip.route,
-          direction: 'Unknown',
-          destination: 'Unknown',
+          direction: trip.metadata.direction,
+          destination: trip.metadata.destination,
+          directionBasis: trip.metadata.basis,
+          directionUnavailableReason: trip.metadata.reason,
           scheduledArrival: last?.arrival ?? null,
           scheduledDeparture: last?.departure ?? null,
           type: skipped.length > 0 ? 'partial-trip' : 'full-trip',
           shortTurn: skipped.length > 0,
-          finalTrip: isLastTrip(trip, trips),
+          finalTrip: finalTripKeys.has(`${trip.serviceDate}\u0000${trip.tripId}`),
           tripSpecific: true,
           duplicates: 0,
           reinstated: false,
@@ -525,10 +574,13 @@ export class BusReportArchive {
             alertText: null,
             tripId: trip.tripId,
             serviceDate: trip.serviceDate,
-            station: call.stopId,
+            station: call.stopId ? stopName(this.catalog, call.stopId) : null,
+            stationId: call.stopId,
             line: trip.route,
-            direction: 'Unknown',
-            destination: 'Unknown',
+            direction: trip.metadata.direction,
+            destination: trip.metadata.destination,
+            directionBasis: trip.metadata.basis,
+            directionUnavailableReason: trip.metadata.reason,
             scheduledArrival: last?.arrival ?? null,
             scheduledDeparture: last?.departure ?? null,
             type: 'partial-trip',
@@ -564,14 +616,16 @@ export class BusReportArchive {
     }
     const groupedRecords = new Map<string, CancellationRecord[]>()
     for (const record of records) {
-      const key = `${record.line}\u0000${record.serviceDate}\u0000${record.station ?? ''}`
+      const key = JSON.stringify([record.line, record.serviceDate, record.direction, record.destination, record.stationId ?? record.station, record.directionBasis === 'unavailable' ? record.tripId : null])
       groupedRecords.set(key, [...(groupedRecords.get(key) ?? []), record])
     }
     for (const items of groupedRecords.values()) {
       if (items.length < 2) continue
       sequences.push({
         line: items[0].line,
-        direction: 'Unknown',
+        direction: items[0].direction,
+        destination: items[0].destination,
+        stationId: items[0].stationId ?? null,
         station: items[0].station,
         from: Math.min(...items.map(item => item.at)),
         to: Math.max(...items.map(item => item.at)),
@@ -586,7 +640,7 @@ export class BusReportArchive {
       generatedAt,
       lastCollectedAt: latestBusCollectionAt(trips),
       schemaVersion: 1,
-      scope: { mode: 'bus', line: params.line ?? null, direction: null, station: params.station ?? null, from, to },
+      scope: { mode: 'bus', line: params.line ?? null, direction: params.direction ?? null, station: params.station ?? null, from, to },
       serviceRange,
       summary: {
         confirmed: records.length,
@@ -603,7 +657,7 @@ export class BusReportArchive {
       },
       byRoute: groups(record => record.line),
       byStation: groups(record => stopName(this.catalog, record.station)),
-      byDirection: [{ label: 'Unknown', cancellations: records.length, fullTrip, partialTrip, finalTrip: finalTrips.length }],
+      byDirection: groups(record => record.direction),
       byHour: groups(record => hourLabel(atlantaHour(record.at))),
       byDayOfWeek: groups(record => dayName(record.serviceDate)),
       finalTrips,
@@ -613,8 +667,11 @@ export class BusReportArchive {
       warnings,
       metricSupport: [
         metricSupport('Confirmed bus cancellations', 'Canceled GTFS trip updates and skipped-stop updates.'),
+        metricSupport('Final-trip cancellations', 'Explicit cancellations matched to the full published final boarding opportunities by route, terminal-bound direction, destination and stop.',
+          'Counts canceled trips, not changed boarding stops. Tied final departures may retain service. Unmatched archive schedules cannot establish final-trip status.'),
         metricSupport('Bus cancellation rate', 'Canceled bus trips divided by retained scheduled bus departures.'),
-        metricSupport('Consecutive cancellations', 'Groups of multiple cancellation records on the same route and service date.'),
+        metricSupport('Bus direction and destination', 'Trip ID, route, active service date and archived stop times verified against the published timetable.', 'Toward labels name the scheduled terminal, not a compass bearing or verified operation. Unmatched trips remain Unknown.'),
+        metricSupport('Consecutive cancellations', 'Groups of cancellation records on the same route, service date, terminal-bound direction, destination and boarding stop.'),
       ],
     }
   }
@@ -638,18 +695,11 @@ export class BusReportArchive {
     this.timetable ??= new BusTimetable()
     for (const serviceDate of new Set(trips.map(trip => trip.serviceDate))) {
       const schedule = this.timetable.promotionSchedule(serviceDate)
-      const byTrip = new Map<string, typeof schedule>()
-      for (const call of schedule) {
-        const calls = byTrip.get(call.tripId) ?? []
-        calls.push(call)
-        byTrip.set(call.tripId, calls)
-      }
+      const published = new BusFinalSchedule(schedule)
       const canceled = new Map<string, BusTrip>()
       for (const trip of trips.filter(item => item.serviceDate === serviceDate && item.latest.canceled)) {
-        const calls = (byTrip.get(trip.tripId) ?? []).filter(call => call.routeId === trip.routeId)
         // Refuse to reinterpret old evidence using a changed or unmatched timetable.
-        const valid = calls.length > 0 && calls.every(call => trip.scheduledCalls.some(saved =>
-          saved.stopId === call.stopId && saved.departure === call.departure))
+        const valid = trip.metadata.basis === 'matched-timetable' && published.matchedCalls(trip).length > 0
         if (valid) canceled.set(trip.tripId, trip)
         else warnings.push({ code: 'unverified-bus-cancellation', severity: 'warning',
           message: `Canceled trip ${trip.tripId} on ${serviceDate} could not be verified against the published timetable; excluded from promotions.` })
@@ -699,6 +749,8 @@ export class BusReportArchive {
     }
     const sequences: PromotionSequence[] = []
     const reductions = records.map(record => -record.departureDeadlineChangeMs)
+    const daysWithObservations = new Set(trips.map(trip => trip.serviceDate)).size
+    const observationSamples = trips.reduce((sum, trip) => sum + trip.updates.length, 0)
     const serviceRange = this.rangeReport(from, to, trips)
     if (records.length === 0) warnings.push(...emptyWarnings('no-bus-promotion-data',
       'No verified final-service cancellations moved the last scheduled boarding opportunity earlier for the selected filters.'))
@@ -747,8 +799,9 @@ export class BusReportArchive {
       observationCoverage: {
         totalServiceDays: serviceRange.days,
         daysWithPromotions: new Set(records.map(record => record.serviceDate)).size,
-        sampleSize: records.length,
-        completeness: serviceRange.days > 0 ? new Set(records.map(record => record.serviceDate)).size / serviceRange.days : 0,
+        daysWithObservations,
+        sampleSize: observationSamples,
+        completeness: serviceRange.days > 0 ? daysWithObservations / serviceRange.days : 0,
       },
     }
   }
@@ -765,12 +818,13 @@ export class BusReportArchive {
     const generatedAt = Date.now()
     const { from, to } = this.resolveRange(params)
     const warnings: DataQualityWarning[] = []
-    if (params.direction) warnings.push({ code: 'bus-direction-unavailable', severity: 'info',
-      message: 'Direction is not recorded for bus trips; the direction filter was ignored.' })
-    const { trips } = this.loadTrips({ from, to, line: params.line, station: params.station })
+    const loaded = this.loadTrips({ from, to, line: params.line, station: params.station, direction: params.direction })
+    warnings.push(...loaded.warnings)
+    const trips = loaded.trips
+    const finalTripKeys = this.finalTripKeys(trips, params.station)
     const observations: PredictionObservation[] = []
     for (const trip of trips) {
-      if (params.finalTripsOnly && !isLastTrip(trip, trips)) continue
+      if (params.finalTripsOnly && !finalTripKeys.has(`${trip.serviceDate}\u0000${trip.tripId}`)) continue
       const { bySequence, byStop } = scheduledMaps(trip.scheduledCalls)
       for (const update of trip.updates) {
         if (update.canceled) continue
@@ -785,6 +839,7 @@ export class BusReportArchive {
           observations.push({
             tripId: trip.tripId,
             route: trip.route,
+            direction: trip.metadata.direction,
             stopId: call.stopId ?? scheduled.stopId,
             serviceDate: trip.serviceDate,
             at: update.observedAt,
@@ -808,7 +863,8 @@ export class BusReportArchive {
       .map(label => accuracyGroup(label, observations.filter(item => item.route === label)))
     const accuracyByStation = [...new Set(observations.map(item => stopName(this.catalog, item.stopId)))].sort()
       .map(label => accuracyGroup(label, observations.filter(item => stopName(this.catalog, item.stopId) === label)))
-    const accuracyByDirection = [{ label: 'Unknown', horizons: accuracyByHorizon[0].horizons }]
+    const accuracyByDirection = [...new Set(observations.map(item => item.direction))].sort()
+      .map(label => accuracyGroup(label, observations.filter(item => item.direction === label)))
     const accuracyByHour = [...new Set(observations.map(item => hourLabel(atlantaHour(item.scheduledDeparture))))].sort()
       .map(label => accuracyGroup(label, observations.filter(item => hourLabel(atlantaHour(item.scheduledDeparture)) === label)))
     const accuracyByDayOfWeek = [...new Set(observations.map(item => dayName(item.serviceDate)))].sort()
@@ -879,7 +935,7 @@ export class BusReportArchive {
         return later.length ? [Math.min(...later.map(update => update.observedAt)) - canceledAt] : []
       }))),
     }
-    const lastTrips = trips.filter(trip => isLastTrip(trip, trips))
+    const lastTrips = trips.filter(trip => finalTripKeys.has(`${trip.serviceDate}\u0000${trip.tripId}`))
     const finalTripPredictions: FinalTripPredictionStats = {
       originalFinalDepartures: lastTrips.length,
       promotedUltimateDepartures: 0,
@@ -898,7 +954,7 @@ export class BusReportArchive {
       generatedAt,
       lastCollectedAt: latestBusCollectionAt(trips),
       schemaVersion: 1,
-      scope: { mode: 'bus', line: params.line ?? null, direction: null, station: params.station ?? null,
+      scope: { mode: 'bus', line: params.line ?? null, direction: params.direction ?? null, station: params.station ?? null,
         from, to, finalTripsOnly: Boolean(params.finalTripsOnly) },
       serviceRange,
       summary: {
@@ -958,13 +1014,11 @@ export class BusReportArchive {
     const generatedAt = Date.now()
     const { from, to } = this.resolveRange(params)
     const warnings: DataQualityWarning[] = []
-    if (params.direction) warnings.push({ code: 'bus-direction-unavailable', severity: 'info',
-      message: 'Direction is not recorded for bus trips; the direction filter was ignored.' })
-    if (params.destination) warnings.push({ code: 'bus-destination-unavailable', severity: 'info',
-      message: 'Destination is not recorded for bus trips; the destination filter was ignored.' })
     if (params.transferMode && params.transferMode !== 'bus-to-bus') warnings.push({ code: 'bus-transfer-mode-unavailable', severity: 'info',
       message: 'Only bus-to-bus connections are available for bus reliability.' })
-    const { trips } = this.loadTrips({ from, to, line: null, station: null })
+    const loaded = this.loadTrips({ from, to, line: null, station: null })
+    warnings.push(...loaded.warnings)
+    const trips = loaded.trips
     const transferStationFilter = params.transferStation ?? params.station
     const matchesRoute = (route: string, filter: string | null | undefined) => {
       if (!filter) return true
@@ -974,6 +1028,7 @@ export class BusReportArchive {
     const connections: TransferConnection[] = []
     let id = 1
     for (const date of new Set(trips.map(trip => trip.serviceDate))) {
+      const publishedFinals = this.publishedFinals(date)
       const dateTrips = trips.filter(trip => trip.serviceDate === date)
       const byStop = new Map<string, BusTrip[]>()
       for (const trip of dateTrips) {
@@ -1011,7 +1066,9 @@ export class BusReportArchive {
             const scheduledMargin = connectingDeparture - incomingArrival
             const predictedMargin = incomingPredicted !== null && connectingPredicted !== null
               ? connectingPredicted - incomingPredicted : null
-            const finalConnection = isLastTrip(connecting, dateTrips)
+            const finalConnection = connecting.metadata.basis === 'matched-timetable' && publishedFinals.isFinalTrip(connecting, candidate => candidate === stopId)
+            if (params.direction && connecting.metadata.direction.toUpperCase() !== params.direction.toUpperCase()) continue
+            if (params.destination && connecting.metadata.destination.toUpperCase() !== params.destination.toUpperCase()) continue
             if (params.incomingRoute && !matchesRoute(incoming.route, params.incomingRoute)) continue
             if (params.connectingRoute && !matchesRoute(connecting.route, params.connectingRoute)) continue
             if (params.line && !matchesRoute(incoming.route, params.line) && !matchesRoute(connecting.route, params.line)) continue
@@ -1028,16 +1085,16 @@ export class BusReportArchive {
               transferStation: stopName(this.catalog, stopId),
               incomingRoute: incoming.route,
               incomingMode: 'bus',
-              incomingDirection: 'Unknown',
-              incomingDestination: 'Unknown',
+              incomingDirection: incoming.metadata.direction,
+              incomingDestination: incoming.metadata.destination,
               incomingTripId: incoming.tripId,
               incomingScheduledArrival: incomingArrival,
               incomingPredictedArrival: incomingPredicted,
               incomingObservedArrival: null,
               connectingRoute: connecting.route,
               connectingMode: 'bus',
-              connectingDirection: 'Unknown',
-              connectingDestination: 'Unknown',
+              connectingDirection: connecting.metadata.direction,
+              connectingDestination: connecting.metadata.destination,
               connectingTripId: connecting.tripId,
               connectingScheduledDeparture: connectingDeparture,
               connectingPredictedDeparture: connectingPredicted,
@@ -1182,9 +1239,9 @@ export class BusReportArchive {
       scope: {
         mode: 'bus',
         line: params.line ?? null,
-        direction: null,
+        direction: params.direction ?? null,
         station: params.station ?? null,
-        destination: null,
+        destination: params.destination ?? null,
         from,
         to,
         transferStation: params.transferStation ?? null,

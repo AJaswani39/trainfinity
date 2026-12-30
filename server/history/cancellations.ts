@@ -1,3 +1,4 @@
+import { alertContentSignature } from './lifecycle.ts'
 import type { CancellationGroup, CancellationRecord, CancellationReport, CancellationScope, DataQualityWarning, MetricSupport, ReinstatementRecord, CancellationSequence } from '../../shared/history.ts'
 import type { RailAlert } from '../../shared/alerts.ts'
 import { atlantaHour } from '../../shared/atlantaTime.ts'
@@ -86,27 +87,53 @@ export function parseCancellationRows(rows: CancellationInput[]): ParsedCancella
   })
 }
 
-export function dedupeKey(cancellation: ParsedCancellation): string {
-  const call = cancellation.call
-  return [
-    cancellation.line, cancellation.direction, cancellation.station ?? '', cancellation.serviceDate,
-    String(call ? call.scheduledDeparture : cancellation.targetAt ?? ''),
-    call ? call.kind : '',
-  ].join('|')
+export function cancellationDepartureKey(row: Pick<CancellationInput, 'id' | 'serviceDate' | 'station' | 'line' | 'direction' | 'destination' | 'targetAt'>): string {
+  // Missing timing does not prove that two notices refer to the same departure.
+  return row.targetAt === null ? JSON.stringify(['unmatched', row.id]) : JSON.stringify([
+    normalizeServiceDate(row.serviceDate), row.line, row.direction, row.station, row.destination, row.targetAt,
+  ])
 }
 
-export function dedupeCancellations(rows: ParsedCancellation[]): { records: ParsedCancellation[]; duplicates: number }[] {
-  const groups = new Map<string, ParsedCancellation[]>()
-  for (const row of rows) {
+function parsedDepartureKey(row: ParsedCancellation) {
+  return cancellationDepartureKey({ ...row, targetAt: row.call?.scheduledDeparture ?? row.targetAt })
+}
+
+export function dedupeKey(cancellation: ParsedCancellation): string {
+  const alert = cancellation.alert as (RailAlert & { historyNoticeVersion?: number }) | null
+  if (!alert) return JSON.stringify(['unidentified-record', cancellation.id])
+  const identity = alert.historyNoticeVersion == null ? alertContentSignature(alert)
+    : JSON.stringify([alert.source, alert.id, alert.historyNoticeVersion])
+  return JSON.stringify([parsedDepartureKey(cancellation), identity, cancellation.call?.tripId ?? null])
+}
+
+export function dedupeCancellations(rows: ParsedCancellation[], reinstatements: Map<string, ReinstatementInput[]> = new Map()): { records: ParsedCancellation[]; duplicates: number }[] {
+  const groups: ParsedCancellation[][] = []
+  const latest = new Map<string, ParsedCancellation[]>()
+  for (const row of [...rows].sort((left, right) => left.at - right.at || left.id - right.id)) {
     const key = dedupeKey(row)
-    const group = groups.get(key)
-    if (group) group.push(row)
-    else groups.set(key, [row])
+    const previous = latest.get(key)
+    const target = row.call?.scheduledDeparture ?? row.targetAt
+    const evidence = target !== null && row.station !== null
+      ? reinstatements.get(groupKey(row.serviceDate, row.station, row.line, row.direction, target)) ?? [] : []
+    const crossedReinstatement = previous && evidence.some(item => item.at > previous.at(-1)!.at && item.at <= row.at)
+    if (previous && !crossedReinstatement) previous.push(row)
+    else {
+      const group = [row]
+      latest.set(key, group)
+      groups.push(group)
+    }
   }
-  return [...groups.entries()].map(([, group]) => {
-    group.sort((left, right) => left.at - right.at || left.id - right.id)
-    return { records: group, duplicates: group.length - 1 }
-  })
+  return groups.map(records => ({ records, duplicates: records.length - 1 }))
+}
+
+function recordDepartureKey(record: CancellationRecord) {
+  return cancellationDepartureKey({ ...record, targetAt: record.scheduledDeparture })
+}
+
+export function affectedCancellationRecords(records: CancellationRecord[]) {
+  const unique = new Map<string, CancellationRecord>()
+  for (const record of [...records].sort((a, b) => a.at - b.at || a.id - b.id)) unique.set(recordDepartureKey(record), record)
+  return [...unique.values()]
 }
 
 function dayOfWeekLabel(serviceDate: string): string {
@@ -118,10 +145,12 @@ function hourLabel(at: number): string {
   return String(atlantaHour(at)).padStart(2, '0') + ':00'
 }
 
-function buildGroup(label: string, records: CancellationRecord[]): CancellationGroup {
+function buildGroup(label: string, notices: CancellationRecord[]): CancellationGroup {
+  const records = affectedCancellationRecords(notices)
   return {
     label,
     cancellations: records.length,
+    notices: notices.length,
     fullTrip: records.filter(record => record.type === 'full-trip').length,
     partialTrip: records.filter(record => record.type === 'partial-trip').length,
     finalTrip: records.filter(record => record.finalTrip).length,
@@ -137,7 +166,7 @@ export function buildCancellationReport(inputs: CancellationReportInputs): Cance
     positions, reinstatements, simulatedRecords, openFeedGaps, missingServiceDays } = inputs
 
   const parsed = parseCancellationRows(cancellations)
-  const deduped = dedupeCancellations(parsed)
+  const deduped = dedupeCancellations(parsed, reinstatements)
 
   const scheduledByRun = new Map<number, number>()
   for (const row of scheduled) {
@@ -191,6 +220,9 @@ export function buildCancellationReport(inputs: CancellationReportInputs): Cance
       finalTrip,
       tripSpecific: !!call,
       duplicates: group.duplicates,
+      noticeSource: alert?.source ?? null,
+      lastObservedAt: group.records.at(-1)!.at,
+      observations: group.records.map(row => ({ id: row.id, at: row.at })),
       reinstated: false,
       reinstatedAt: null,
       evidenceUrl: alert?.url ?? null,
@@ -201,11 +233,12 @@ export function buildCancellationReport(inputs: CancellationReportInputs): Cance
     }
   }
 
-  const confirmed = records.length
-  const fullTrip = records.filter(record => record.type === 'full-trip').length
+  const departures = affectedCancellationRecords(records)
+  const confirmed = departures.length
+  const fullTrip = departures.filter(record => record.type === 'full-trip').length
   const partialTrip = confirmed - fullTrip
-  const shortTurnCount = records.filter(record => record.shortTurn).length
-  const finalTripCount = records.filter(record => record.finalTrip).length
+  const shortTurnCount = departures.filter(record => record.shortTurn).length
+  const finalTripCount = departures.filter(record => record.finalTrip).length
     const scheduledDepartures = scheduled.length
     const rateSupported = scheduledDepartures > 0 && missingServiceDays === 0
     const rate = rateSupported ? confirmed / scheduledDepartures : null
@@ -258,10 +291,19 @@ export function buildCancellationReport(inputs: CancellationReportInputs): Cance
   const byDayOfWeek = [...byDayMap.entries()].map(([serviceDate, group]) => buildGroup(dayOfWeekLabel(serviceDate), group))
     .sort((left, right) => dayOrder.indexOf(left.label) - dayOrder.indexOf(right.label))
 
+  const recordsByDeparture = new Map<string, CancellationRecord[]>()
+  for (const record of records) {
+    const key = recordDepartureKey(record)
+    const group = recordsByDeparture.get(key) ?? []
+    group.push(record)
+    recordsByDeparture.set(key, group)
+  }
   const reinstatementRecords: ReinstatementRecord[] = records
     .filter(record => record.reinstated)
     .map(record => {
-      const evidence = reinstatements.get(groupKey(record.serviceDate, record.station ?? '', record.line, record.direction, record.scheduledDeparture!)) ?? []
+      const nextCancellation = recordsByDeparture.get(recordDepartureKey(record))!
+        .filter(other => other.at > record.reinstatedAt!).reduce((next, other) => Math.min(next, other.at), Infinity)
+      const evidence = (reinstatements.get(groupKey(record.serviceDate, record.station ?? '', record.line, record.direction, record.scheduledDeparture!)) ?? []).filter(item => item.at > record.at && item.at < nextCancellation)
       return {
         cancellationId: record.id, at: record.at, reinstatedAt: record.reinstatedAt!,
         serviceDate: record.serviceDate, station: record.station, line: record.line,
@@ -274,7 +316,7 @@ export function buildCancellationReport(inputs: CancellationReportInputs): Cance
     {
       metric: 'Confirmed cancellation counts',
       supported: true,
-      basis: `${confirmed.toLocaleString()} explicitly confirmed cancellation(s) retained, deduplicated across repeated and renewed alerts.`,
+      basis: `${confirmed.toLocaleString()} affected departure(s) across ${records.length.toLocaleString()} preserved cancellation notice version(s). Only unchanged repeated observations are grouped.`,
       limitation: null,
     },
     {
@@ -295,8 +337,8 @@ export function buildCancellationReport(inputs: CancellationReportInputs): Cance
 
   return {
     generatedAt, lastCollectedAt: 0, schemaVersion, scope, serviceRange,
-    summary: { confirmed, fullTrip, partialTrip, shortTurn: shortTurnCount, finalTrip: finalTripCount,
-      consecutive, sequences: sequences.length, reinstatements: reinstatementRecords.length, rate, rateSupported, scheduledDepartures },
+    summary: { confirmed, noticeCount: records.length, fullTrip, partialTrip, shortTurn: shortTurnCount, finalTrip: finalTripCount,
+      consecutive, sequences: sequences.length, reinstatements: new Set(records.filter(record => record.reinstated).map(record => JSON.stringify([recordDepartureKey(record), record.reinstatedAt]))).size, rate, rateSupported, scheduledDepartures },
     byRoute, byStation, byDirection, byHour: byHourGroups, byDayOfWeek,
     finalTrips: records.filter(record => record.finalTrip),
     consecutiveSequences: sequences,

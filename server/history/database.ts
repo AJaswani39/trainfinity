@@ -57,8 +57,8 @@ import { migrate } from './migrations.ts'
 import { HistorySchedule } from './schedule.ts'
 import type { PublishedSchedule } from './schedule.ts'
 import { buildCoverageReport, type CoverageReportInputs, normalizeServiceDate, mergeDateStats, mergeDateCount } from './coverage.ts'
-import { AlertLifecycle } from './lifecycle.ts'
-import { parseCancellationRows, dedupeCancellations, buildCancellationReport, type CancellationInput, type ScheduledInput, type PositionInput, type ReinstatementInput, groupKey } from './cancellations.ts'
+import { AlertLifecycle, alertContentSignature } from './lifecycle.ts'
+import { cancellationDepartureKey, parseCancellationRows, buildCancellationReport, type CancellationInput, type ScheduledInput, type PositionInput, type ReinstatementInput, groupKey } from './cancellations.ts'
 import { buildPromotionReport } from './promotions.ts'
 import { buildPredictionReport, type PredictionInput, type VerifiedObservationInput } from './predictions.ts'
 import { buildReliabilityReport, buildTransferConnections, buildCascadingStrandEvents, buildHistoricalRescues, buildServiceWindowReductions, type ReliabilityReportInputs } from './reliability.ts'
@@ -556,10 +556,20 @@ export class HistoryDatabase {
 
   private alertEvent(kind: HistoryKind, at: number,
     alert: Pick<RailAlert, 'id' | 'stations' | 'lines' | 'calls'> & Partial<RailAlert>,
-    call?: AlertCall, conflict?: AlertConflict) {
-    const evidence = call ? { ...alert, calls: [call] } : alert
-    const key = call && JSON.stringify([kind, kind === 'Prediction-alert conflict' ? alert.id : '',
+    call?: AlertCall, conflict?: AlertConflict, noticeVersion?: { id: number; at: number } | null) {
+    const evidence = call ? { ...alert, calls: [call], ...(noticeVersion == null ? {} : { historyNoticeVersion: noticeVersion.id }) } : alert
+    const key = call && JSON.stringify([kind, kind === 'Confirmed cancellation'
+      ? ['notice-v2', alert.source, alert.id, noticeVersion?.id, call.line, call.direction, call.destination] : kind === 'Prediction-alert conflict' ? alert.id : '',
       call.tripId, call.serviceDate, call.station, call.scheduledDeparture])
+    if (kind === 'Confirmed cancellation' && call && key) {
+      const legacyKey = JSON.stringify([kind, '', call.tripId, call.serviceDate, call.station, call.scheduledDeparture])
+      const legacy = this.one<{ id: number; at: number; alertData: string }>('SELECT id,at,alert_data AS alertData FROM events WHERE alert_key=?', legacyKey)
+      if (legacy?.alertData && noticeVersion && legacy.at >= noticeVersion.at && alertContentSignature(JSON.parse(legacy.alertData) as RailAlert)
+        === alertContentSignature({ ...alert, calls: [call] } as RailAlert)) {
+        // Adopt the new identity without replacing the archived document or creating a new notice on upgrade.
+        this.run('UPDATE events SET alert_key=? WHERE id=?', key, legacy.id)
+      }
+    }
     this.run(`INSERT OR IGNORE INTO events(kind,certainty,source,at,target_at,previous_at,station,train_id,service_date,
       line,direction,destination,alert_data,alert_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     kind, conflict ? 'inferred' : 'observed', conflict ? 'Monitor' : 'MARTA', at,
@@ -602,9 +612,11 @@ export class HistoryDatabase {
           this.run(`INSERT INTO service_alerts(id,source,document,first_seen,last_seen) VALUES(?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET document=excluded.document,last_seen=excluded.last_seen,active=1,misses=0`,
           alert.id, source, document, at, at)
+          const noticeVersion = alert.calls.some(call => call.kind === 'cancellation')
+            ? this.lifecycle.cancellationVersion(source, alert.id) : null
           for (const call of alert.calls) {
             if (call.kind === 'cancellation' && alertStatus(alert, call.scheduledDeparture) === 'active') {
-              this.alertEvent('Confirmed cancellation', at, alert, call)
+              this.alertEvent('Confirmed cancellation', at, alert, call, undefined, noticeVersion)
             }
           }
         }
@@ -1077,14 +1089,15 @@ export class HistoryDatabase {
       FROM events e WHERE e.kind = 'Confirmed cancellation' AND e.source <> 'Simulation'
       ORDER BY e.at ASC, e.id ASC
     `)
-    const counts = new Map<string, number>()
-    for (const group of dedupeCancellations(parseCancellationRows(rows))) {
-      const line = group.records[0].line
-      counts.set(line, (counts.get(line) ?? 0) + 1)
+    const counts = new Map<string, Set<string>>()
+    for (const row of parseCancellationRows(rows)) {
+      const departures = counts.get(row.line) ?? new Set<string>()
+      departures.add(cancellationDepartureKey({ ...row, targetAt: row.call?.scheduledDeparture ?? row.targetAt }))
+      counts.set(row.line, departures)
     }
     return {
       generatedAt: Date.now(),
-      byRoute: [...counts].map(([label, cancellations]) => ({ label, cancellations }))
+      byRoute: [...counts].map(([label, departures]) => ({ label, cancellations: departures.size }))
         .sort((left, right) => left.label.localeCompare(right.label)),
     }
   }
@@ -1326,7 +1339,7 @@ export class HistoryDatabase {
       warnings: [{ code: 'no-bus-promotion-data', severity: 'info',
         message: 'No bus promotion data is available; bus schedule and position history has not been collected.' }],
       metricSupport: [],
-      observationCoverage: { totalServiceDays: 0, daysWithPromotions: 0, sampleSize: 0, completeness: 0 },
+      observationCoverage: { totalServiceDays: 0, daysWithPromotions: 0, daysWithObservations: 0, sampleSize: 0, completeness: 0 },
     })
 
     if (mode === 'bus') return emptyBusReport()

@@ -227,7 +227,7 @@ test('buildPromotionReport calculates service window reduction statistics', () =
   assert.equal(report.summary.maxServiceWindowReductionMs, 3_600_000)
 })
 
-test('buildPromotionReport deduplicates repeated promotions', () => {
+test('buildPromotionReport counts one affected departure across repeated cancellation notices', () => {
   const report = buildPromotionReport(buildBaseInputs({
     cancellations: [
       { id: 1, at: base, serviceDate: '2026-12-13', station: 'ARTS CENTER', line: 'GOLD', direction: 'N',
@@ -241,7 +241,7 @@ test('buildPromotionReport deduplicates repeated promotions', () => {
     ],
   }))
   assert.equal(report.summary.totalPromotions, 1)
-  assert.equal(report.records[0].cancellationCount, 2)
+  assert.equal(report.records[0].cancellationCount, 1)
   assert.equal(report.records[0].duplicates, 0)
 })
 
@@ -382,4 +382,33 @@ test('HistoryDatabase.promotionReport integrates with database', async () => {
     assert.equal(report.records[0].level, 'station')
     assert.ok(report.records[0].evidenceUrl !== null)
   } finally { db.close() }
+})
+
+test('promotion evidence availability counts scoped feed inputs even when no service changes occur', () => {
+  const scheduled: ScheduledInput = { id: 1, targetAt: base + 3600_000, serviceDate: '2026-12-14',
+    station: 'ARTS CENTER', line: 'GOLD', direction: 'N', destination: 'DORAVILLE', runId: null }
+  const inputs = buildBaseInputs({ serviceRange: { from: '2026-12-14', to: '2026-12-15', days: 2 },
+    cancellations: [], scheduled: [scheduled], positions: [] })
+  const scheduledOnly = buildPromotionReport(inputs)
+  assert.equal(scheduledOnly.observationCoverage.daysWithObservations, 0)
+  assert.equal(scheduledOnly.observationCoverage.sampleSize, 0)
+  assert.equal(scheduledOnly.observationCoverage.completeness, 0)
+  const withPrediction = buildPromotionReport({ ...inputs, scheduled: [{ ...scheduled, predictedTargetAt: scheduled.targetAt + 1000 }] })
+  assert.equal(withPrediction.summary.totalPromotions, 0)
+  assert.equal(withPrediction.observationCoverage.daysWithPromotions, 0)
+  assert.equal(withPrediction.observationCoverage.daysWithObservations, 1)
+  assert.equal(withPrediction.observationCoverage.sampleSize, 1)
+  assert.equal(withPrediction.observationCoverage.completeness, 0.5)
+})
+
+
+test('multiple preserved notices for one departure do not create a chained cancellation promotion', () => {
+  const departure = { serviceDate: '2026-12-13', station: 'ARTS CENTER', line: 'GOLD', direction: 'N', destination: 'DORAVILLE', runId: null }
+  const cancellation = { ...departure, id: 1, at: base, targetAt: base + 7200_000, departureId: null, alertData: null }
+  const report = buildPromotionReport(buildBaseInputs({ cancellations: [cancellation, { ...cancellation, id: 2, at: base + 1000 }],
+    scheduled: [{ ...departure, id: 10, targetAt: base + 3600_000 }, { ...departure, id: 11, targetAt: base + 7200_000 }] }))
+  assert.equal(report.records.length, 1)
+  assert.equal(report.records[0].cancellationCount, 1)
+  assert.equal(report.summary.chainedPromotions, 0)
+  assert.equal(report.observationCoverage.sampleSize, 2, 'both archived evidence inputs remain available')
 })

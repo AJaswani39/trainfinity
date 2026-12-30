@@ -9,7 +9,7 @@ import { normalizeServiceDate } from './coverage.ts'
 import { atlantaHour } from '../../shared/atlantaTime.ts'
 import { busPassagePilotRoute, type BusStopPassage } from './busStopPassage.ts'
 import {
-  buildCancellationReport,
+  buildCancellationReport, affectedCancellationRecords, cancellationDepartureKey,
   type CancellationInput,
   type PositionInput,
   type ReinstatementInput,
@@ -466,7 +466,7 @@ export function buildPeriodData(input: PeriodDataInput): TrendPeriodData {
     scheduledDepartures: scheduled.length,
     inferredArrivals: delayObservations.length,
     predictions,
-    confirmedCancellations: cancellations.length,
+    confirmedCancellations: new Set(cancellations.map(cancellationDepartureKey)).size,
     promotions: promotion.summary.totalPromotions,
     coverage: calendarDays === 0 ? 0 : observationServiceDays / calendarDays,
     completeness: calendarDays === 0 ? 0 : scheduledServiceDays / calendarDays,
@@ -1197,7 +1197,7 @@ function cancellationGroups(records: CancellationReport['records']) {
   const direction = new Map<string, CancellationReport['records']>()
   const day = new Map<string, CancellationReport['records']>()
   const time = new Map<string, CancellationReport['records']>()
-  for (const record of records) {
+  for (const record of affectedCancellationRecords(records)) {
     const routeKey = `${record.line}|${record.direction}|${record.destination}`
     const stationKey = `${record.line}|${record.direction}|${record.station ?? 'UNKNOWN'}`
     const directionKey = `${record.line}|${record.direction}`

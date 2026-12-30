@@ -8,15 +8,16 @@ import { memo } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import type { CancellationReport } from '../../shared/history.ts'
 import { androidBuild } from '../transitApi.ts'
-import { atlantaDate, number } from '../format.ts'
+import { number } from '../format.ts'
 import { HistoryWarnings } from './components/HistoryWarnings.tsx'
 import { HistoryMetric } from './components/HistoryMetric.tsx'
 import { HistoryFilters, type HistoryFilterField } from './components/HistoryFilters.tsx'
 import { ExportButton } from './components/ExportButton.tsx'
 import { useHistoryReport } from './useHistory.ts'
 
+const noticeTime = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' })
 function Time({ at }: { at: number }) {
-  return <time dateTime={new Date(at).toISOString()}>{atlantaDate.format(at)}</time>
+  return <time dateTime={new Date(at).toISOString()}>{noticeTime.format(at)}</time>
 }
 
 function percent(value: number | null) {
@@ -67,7 +68,8 @@ export const CancellationHistory = memo(function CancellationHistory() {
       {filters}
 
       <div className="cancellation-grid">
-        <HistoryMetric variant="coverage" label="Confirmed cancellations" value={number(summary.confirmed)} note="Explicitly confirmed trip cancellations, deduplicated across repeated and renewed alerts." />
+        <HistoryMetric variant="coverage" label={applied.mode === 'rail' ? 'Affected scheduled departures' : 'Confirmed cancellations'} value={number(summary.confirmed)} note={applied.mode === 'rail' ? 'Distinct departure opportunities affected by confirmed cancellation notices. Separate notices remain in the history below.' : 'Confirmed cancellation and skipped-stop records.'} />
+        {applied.mode === 'rail' && <HistoryMetric variant="coverage" label="Cancellation notices / versions" value={number(summary.noticeCount ?? records.length)} note="Separate notices, meaningful updates and reappearing notices are preserved. Unchanged repeated polls are grouped." />}
         <HistoryMetric variant="coverage" label="Full-trip cancellations" value={number(summary.fullTrip)} note="Whole trip cancelled (trip-level alert scope)." />
         <HistoryMetric variant="coverage" label="Partial-trip cancellations" value={number(summary.partialTrip)} note="Part of trip cancelled or skipped stops." />
         <HistoryMetric variant="coverage" label="Short-turn services" value={number(summary.shortTurn)} note="Partial cancellations where the same train run continued in service." />
@@ -76,17 +78,19 @@ export const CancellationHistory = memo(function CancellationHistory() {
         <HistoryMetric variant="coverage" label="Confirmed reinstatements" value={number(summary.reinstatements)} note="Cancelled trips with later Scheduled or Prediction received evidence for the same departure." />
         <HistoryMetric variant="coverage" label="Cancellation rate" value={percent(summary.rate)} note={summary.rateSupported ? `${summary.confirmed} of ${summary.scheduledDepartures} scheduled departure(s) in range.` : 'Unsupported — historical coverage or denominator is insufficient.'} />
       </div>
+      {applied.mode === 'bus' && <p className="cancellation-note">Bus directions name the scheduled terminal (Toward …), using verified trip and timetable matches. They are not compass bearings or proof of vehicle operation. Unmatched trips remain Unknown.</p>}
 
       <HistorySection className="cancellation-section" title="Cancellations by route">
         <HistoryTable>
           <thead>
-            <tr><th>Route / line</th><th>Cancellations</th><th>Full trip</th><th>Partial trip</th><th>Final trip</th></tr>
+            <tr><th>Route / line</th><th>{applied.mode === 'rail' ? 'Affected departures' : 'Cancellations'}</th>{applied.mode === 'rail' && <th>Notices / versions</th>}<th>Full trip</th><th>Partial trip</th><th>Final trip</th></tr>
           </thead>
           <tbody>
             {byRoute.map(group => (
               <tr key={group.label}>
                 <td>{group.label}</td>
                 <td>{number(group.cancellations)}</td>
+                {applied.mode === 'rail' && <td>{number(group.notices ?? group.cancellations)}</td>}
                 <td>{number(group.fullTrip)}</td>
                 <td>{number(group.partialTrip)}</td>
                 <td>{number(group.finalTrip)}</td>
@@ -178,7 +182,7 @@ export const CancellationHistory = memo(function CancellationHistory() {
       </section>
 
       <section className="cancellation-section">
-        <h3>Final-trip cancellations</h3>
+        <h3>{applied.mode === 'rail' ? 'Notices affecting final scheduled departures' : 'Final-trip cancellations'}</h3>
         {finalTrips.length === 0 ? <p>No confirmed cancellations affected final scheduled trips.</p> : (
           <HistoryTable>
             <thead>
@@ -186,7 +190,7 @@ export const CancellationHistory = memo(function CancellationHistory() {
             </thead>
             <tbody>
               {finalTrips.map(record => (
-                <tr key={record.id}>
+                <tr key={JSON.stringify([record.id, record.stationId ?? record.station, record.tripId, record.scheduledDeparture])}>
                   <td><Time at={record.at} /></td>
                   <td>{record.station ?? '—'}</td>
                   <td>{record.line}</td>
@@ -206,13 +210,14 @@ export const CancellationHistory = memo(function CancellationHistory() {
         {consecutiveSequences.length === 0 ? <p>No consecutive cancelled trips detected.</p> : (
           <HistoryTable>
             <thead>
-              <tr><th>Line</th><th>Direction</th><th>Station</th><th>From</th><th>To</th><th>Cancelled trips</th></tr>
+              <tr><th>Line</th><th>Direction</th>{applied.mode === 'bus' && <th>Destination</th>}<th>Station / stop</th><th>From</th><th>To</th><th>Cancelled trips</th></tr>
             </thead>
             <tbody>
               {consecutiveSequences.map(sequence => (
-                <tr key={JSON.stringify([sequence.line, sequence.direction, sequence.station, sequence.from, sequence.to, sequence.records])}>
+                <tr key={JSON.stringify([sequence.line, sequence.direction, sequence.destination, sequence.stationId ?? sequence.station, sequence.from, sequence.to, sequence.records])}>
                   <td>{sequence.line}</td>
                   <td>{sequence.direction}</td>
+                  {applied.mode === 'bus' && <td>{sequence.destination ?? 'Unknown'}</td>}
                   <td>{sequence.station ?? '—'}</td>
                   <td><Time at={sequence.from} /></td>
                   <td><Time at={sequence.to} /></td>
@@ -253,23 +258,24 @@ export const CancellationHistory = memo(function CancellationHistory() {
 
       <section className="cancellation-section">
         <h3>Cancellation records and evidence</h3>
-        <p>{number(report.summary.confirmed)} confirmed cancellation record(s) after deduplication.</p>
+        <p>{applied.mode === 'rail' ? `${number(summary.noticeCount ?? records.length)} preserved notice version(s) affecting ${number(summary.confirmed)} scheduled departure(s). Separate notices and cancellation episodes remain visible.` : `${number(summary.confirmed)} confirmed cancellation record(s).`}</p>
         {records.length === 0 ? <p>No confirmed cancellations match these filters.</p> : (
-          <HistoryTable>
+          <HistoryTable className="cancellation-evidence-table">
             <thead>
-              <tr><th>At</th><th>Station</th><th>Line</th><th>Direction</th><th>Destination</th><th>Service date</th><th>Type</th><th>Duplicates</th><th>Final trip</th><th>Reinstated</th><th>Evidence</th></tr>
+              <tr><th>{applied.mode === 'rail' ? 'First observed' : 'At'}</th>{applied.mode === 'rail' && <th>Notice / version</th>}<th>Station</th><th>Line</th><th>Direction</th><th>Destination</th><th>Service date</th><th>Type</th><th>Repeated observations</th><th>Final trip</th><th>Reinstated</th><th>Evidence</th></tr>
             </thead>
             <tbody>
               {records.map(record => (
-                <tr key={record.id}>
-                  <td><Time at={record.at} /></td>
+                <tr key={JSON.stringify([record.id, record.stationId ?? record.station, record.tripId, record.scheduledDeparture])}>
+                  <td><Time at={record.at} />{record.lastObservedAt != null && record.lastObservedAt !== record.at && <p>Last observed: <Time at={record.lastObservedAt} /></p>}</td>
+                  {applied.mode === 'rail' && <td>{record.noticeSource ?? 'Source not recorded'}{record.alertId && <p>{record.alertId}</p>}{record.alertTitle && <p>{record.alertTitle}</p>}{record.alertText && <p>{record.alertText}</p>}</td>}
                   <td>{record.station ?? '—'}</td>
                   <td>{record.line}</td>
-                  <td>{record.direction}</td>
+                  <td title={record.directionUnavailableReason ?? undefined}>{record.direction}{record.directionUnavailableReason && <p>{record.directionUnavailableReason}</p>}</td>
                   <td>{record.destination}</td>
                   <td>{record.serviceDate}</td>
                   <td>{record.type}</td>
-                  <td>{number(record.duplicates)}</td>
+                  <td>{record.observations && record.observations.length > 1 ? <details><summary>{number(record.duplicates)} unchanged repeats</summary><ul>{record.observations.map(item => <li key={item.id}><Time at={item.at} /></li>)}</ul></details> : number(record.duplicates)}</td>
                   <td>{record.finalTrip ? 'Yes' : '—'}</td>
                   <td>{record.reinstatedAt !== null ? <Time at={record.reinstatedAt} /> : '—'}</td>
                   <td>{record.alertId ? <EvidenceLink url={record.evidenceUrl} text={'Alert ' + record.alertId} /> : 'General disruption'}</td>

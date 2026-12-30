@@ -7,11 +7,50 @@ export interface BusOpportunity {
   departure: number
 }
 
+interface ArchivedBusTrip {
+  tripId: string
+  routeId: string
+  scheduledCalls: { stopId: string; departure: number | null }[]
+}
+
+const opportunityKey = (call: BusOpportunity) => JSON.stringify([call.routeId, call.direction, call.destination, call.stopId])
+
+/** Final boarding opportunities come from the full timetable, never the subset seen in a feed. */
+export class BusFinalSchedule {
+  private readonly byTrip = new Map<string, BusOpportunity[]>()
+  private readonly latest = new Map<string, number>()
+  private readonly matched = new WeakMap<ArchivedBusTrip, BusOpportunity[]>()
+
+  constructor(schedule: BusOpportunity[]) {
+    for (const call of schedule) {
+      const calls = this.byTrip.get(call.tripId) ?? []
+      calls.push(call)
+      this.byTrip.set(call.tripId, calls)
+      const key = opportunityKey(call)
+      this.latest.set(key, Math.max(this.latest.get(key) ?? -Infinity, call.departure))
+    }
+  }
+
+  matchedCalls(trip: ArchivedBusTrip): BusOpportunity[] {
+    const cached = this.matched.get(trip)
+    if (cached) return cached
+    const calls = (this.byTrip.get(trip.tripId) ?? []).filter(call => call.routeId === trip.routeId)
+    const saved = new Set(trip.scheduledCalls.map(call => JSON.stringify([call.stopId, call.departure])))
+    const matched = calls.length > 0 && calls.every(call => saved.has(JSON.stringify([call.stopId, call.departure]))) ? calls : []
+    this.matched.set(trip, matched)
+    return matched
+  }
+
+  isFinalTrip(trip: ArchivedBusTrip, atStop: (stopId: string) => boolean = () => true): boolean {
+    return this.matchedCalls(trip).some(call => atStop(call.stopId) && call.departure === this.latest.get(opportunityKey(call)))
+  }
+}
+
 /** Compare complete published schedules; missing realtime trips remain scheduled, never canceled. */
 export function finalBusChanges(schedule: BusOpportunity[], canceled: ReadonlySet<string>) {
   const groups = new Map<string, BusOpportunity[]>()
   for (const call of schedule) {
-    const key = JSON.stringify([call.routeId, call.direction, call.destination, call.stopId])
+    const key = opportunityKey(call)
     const group = groups.get(key) ?? []
     group.push(call)
     groups.set(key, group)

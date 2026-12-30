@@ -355,8 +355,11 @@ export interface CancellationRecord {
   tripId: string | null
   serviceDate: string
   station: string | null
+  stationId?: string | null
   line: string
   direction: string
+  directionBasis?: 'matched-timetable' | 'unavailable'
+  directionUnavailableReason?: string | null
   destination: string
   scheduledArrival: number | null
   scheduledDeparture: number | null
@@ -365,6 +368,9 @@ export interface CancellationRecord {
   finalTrip: boolean
   tripSpecific: boolean
   duplicates: number
+  noticeSource?: string | null
+  lastObservedAt?: number
+  observations?: { id: number; at: number }[]
   reinstated: boolean
   reinstatedAt: number | null
   evidenceUrl: string | null
@@ -373,6 +379,7 @@ export interface CancellationRecord {
 export interface CancellationGroup {
   label: string
   cancellations: number
+  notices?: number
   fullTrip: number
   partialTrip: number
   finalTrip: number
@@ -382,6 +389,8 @@ export interface CancellationSequence {
   line: string
   direction: string
   station: string | null
+  stationId?: string | null
+  destination?: string
   from: number
   to: number
   trips: number
@@ -417,6 +426,7 @@ export interface CancellationReport extends CachedHistoryReport {
   serviceRange: { from: string | null; to: string | null; days: number }
   summary: {
     confirmed: number
+    noticeCount?: number
     fullTrip: number
     partialTrip: number
     shortTurn: number
@@ -579,6 +589,8 @@ export interface PromotionReport extends CachedHistoryReport {
   observationCoverage: {
     totalServiceDays: number
     daysWithPromotions: number
+    /** Days with archived feed evidence; optional for compatibility with older cached reports. */
+    daysWithObservations?: number
     sampleSize: number
     completeness: number
   }
@@ -1246,7 +1258,7 @@ export interface TrendPromotionsResponse extends CachedHistoryReport {
   warnings: DataQualityWarning[]
 }
 
-/** Confirmed, deduplicated rail cancellations across retained history. */
+/** Distinct rail departure opportunities with confirmed cancellation evidence; notices remain archived. */
 export interface RailCancellationSummary extends CachedHistoryReport {
   generatedAt: number
   byRoute: { label: string; cancellations: number }[]

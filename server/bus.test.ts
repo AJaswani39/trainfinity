@@ -1,4 +1,4 @@
-import { finalBusChanges } from './history/busPromotions.ts'
+import { BusFinalSchedule, finalBusChanges } from './history/busPromotions.ts'
 import { BusReportArchive } from './history/busReports.ts'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -408,4 +408,233 @@ test('bus promotions use full active timetable, retain after-midnight times and 
     history.close()
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+
+test('published bus finals respect boarding stop, destination, route, ties and overnight service independently of collected trips', () => {
+  const call = (tripId: string, departure: number, stopId = 'A', destination = 'Terminal', routeId = 'R') =>
+    ({ tripId, departure, stopId, destination, routeId, direction: 'Toward ' + destination })
+  const schedule = [call('midday', 12), call('last', 25), call('tie', 25), call('branch', 13, 'B'),
+    call('other-destination', 11, 'A', 'Other'), call('other-route', 10, 'A', 'Terminal', 'Other')]
+  const published = new BusFinalSchedule(schedule)
+  const trip = (tripId: string) => ({ tripId, routeId: schedule.find(call => call.tripId === tripId)!.routeId,
+    scheduledCalls: schedule.filter(call => call.tripId === tripId).map(call => ({ stopId: call.stopId, departure: call.departure })) })
+  assert.equal(published.isFinalTrip(trip('midday')), false)
+  for (const id of ['last', 'tie', 'branch', 'other-destination', 'other-route']) assert.equal(published.isFinalTrip(trip(id)), true, id)
+  assert.equal(published.isFinalTrip(trip('branch'), stop => stop === 'A'), false)
+  assert.equal(published.isFinalTrip({ ...trip('last'), routeId: 'wrong' }), false)
+  assert.equal(published.isFinalTrip({ ...trip('last'), scheduledCalls: [{ stopId: 'A', departure: 24 }] }), false)
+  assert.equal(published.isFinalTrip({ tripId: 'unknown', routeId: 'R', scheduledCalls: [] }), false)
+  assert.deepEqual(finalBusChanges(schedule, new Set(['last'])), [])
+})
+
+test('a canceled latest-collected bus is not a final trip when later published service was never collected; evidence availability is independent of changes', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-bus-final-classification-'))
+  const path = join(directory, 'history.sqlite')
+  const history = new BusHistory(path, 30)
+  try {
+    const timetable = new BusTimetable()
+    const serviceDate = '2026-12-12'
+    const start = serviceDayStart(Date.parse(serviceDate + 'T00:00:00Z'))
+    const schedule = timetable.promotionSchedule(serviceDate)
+    const published = new BusFinalSchedule(schedule)
+    const candidates = new Map<string, typeof schedule>()
+    for (const call of schedule) {
+      const calls = candidates.get(call.tripId) ?? []
+      calls.push(call); candidates.set(call.tripId, calls)
+    }
+    const early = [...candidates.values()].find(calls => !published.isFinalTrip({ tripId: calls[0].tripId,
+      routeId: calls[0].routeId, scheduledCalls: calls.map(call => ({ stopId: call.stopId, departure: call.departure })) }))![0]
+    assert.ok(early)
+    const update: BusTripUpdate = { tripId: early.tripId, routeId: early.routeId, serviceDate: '20261212',
+      observedAt: start + 3600_000, canceled: true, calls: [] }
+    const [matched] = timetable.historyUpdates([update])
+    history.record(update.observedAt, [], [matched])
+    const archive = new BusReportArchive(path)
+    const params = { from: serviceDate, to: serviceDate }
+    const cancellations = archive.cancellations(params)
+    assert.equal(cancellations.summary.confirmed, 1)
+    assert.equal(cancellations.summary.finalTrip, 0)
+    assert.equal(cancellations.finalTrips.length, 0)
+    assert.equal(cancellations.byRoute[0].finalTrip, 0)
+    assert.equal(archive.cancellations({ ...params, station: early.stopId }).summary.finalTrip, 0)
+    assert.equal(archive.prediction({ ...params, finalTripsOnly: true }).finalTripPredictions.originalFinalDepartures, 0)
+    const unchanged = archive.promotions(params)
+    assert.equal(unchanged.summary.totalPromotions, 0)
+    assert.deepEqual(unchanged.observationCoverage, { totalServiceDays: 1, daysWithPromotions: 0,
+      daysWithObservations: 1, sampleSize: 1, completeness: 1 })
+    const range = archive.promotions({ from: serviceDate, to: '2026-12-13' })
+    assert.equal(range.observationCoverage.completeness, 0.5)
+    assert.equal(range.observationCoverage.daysWithObservations, 1)
+    assert.equal(archive.promotions({ from: '2026-12-13', to: '2026-12-13' }).observationCoverage.sampleSize, 0)
+    const final = [...candidates.values()].find(calls => calls[0].routeId === early.routeId
+      && finalBusChanges(schedule, new Set([calls[0].tripId])).length > 0)![0]
+    assert.ok(final)
+    const [finalMatched] = timetable.historyUpdates([{ ...update, tripId: final.tripId }])
+    history.record(update.observedAt, [], [finalMatched])
+    const changed = archive.cancellations(params)
+    assert.equal(changed.summary.confirmed, 2)
+    assert.equal(changed.summary.finalTrip, 1)
+    assert.equal(changed.finalTrips[0].tripId, final.tripId)
+    assert.ok(archive.promotions(params).records.length > 0)
+    assert.equal(archive.prediction(params).finalTripPredictions.originalFinalDepartures, 1)
+    // A historical schedule mismatch remains a cancellation, but cannot prove a published final trip.
+    const [unmatched] = timetable.historyUpdates([{ ...update, tripId: 'unknown-final', observedAt: update.observedAt + 1 }])
+    history.record(update.observedAt + 1, [], [unmatched])
+    assert.equal(archive.cancellations(params).summary.confirmed, 3)
+    assert.equal(archive.cancellations(params).summary.finalTrip, 1)
+  } finally {
+    history.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+
+test('bus reports reuse one saved schedule across updates without losing latest evidence or grouped prediction statistics', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-bus-report-schedule-'))
+  const path = join(directory, 'history.sqlite')
+  const history = new BusHistory(path, 30)
+  try {
+    const scheduledCalls = [1, 2].map(sequence => ({ sequence, stopId: 'qa-stop-' + sequence,
+      arrival: base + sequence * 60_000, departure: base + sequence * 60_000 }))
+    const update = (observedAt: number, delay: number) => ({ tripId: 'qa-trip', routeId: 'qa-route', serviceDate: '20261212',
+      observedAt, canceled: false, scheduledCalls, calls: scheduledCalls.map(call => ({ sequence: call.sequence, stopId: call.stopId,
+        arrival: null, departure: call.departure + delay * 1000, arrivalDelay: null, departureDelay: delay, noData: false, skipped: false })) })
+    history.record(base, [], [update(base, 300)])
+    history.record(base + 1000, [], [update(base + 1000, 60)])
+    const archive = new BusReportArchive(path)
+    const params = { from: '2026-12-12', to: '2026-12-12' }
+    const report = archive.delay(params)
+    assert.equal(report.summary.predicted.sampleSize, 2)
+    assert.equal(report.summary.predicted.median, 60)
+    assert.equal(report.byLine[0].predicted.sampleSize, 2)
+    assert.equal(report.byStation.length, 2)
+    assert.ok(report.byStation.every(group => group.predicted.sampleSize === 1 && group.predicted.min === 60 && group.predicted.max === 60))
+    assert.equal(report.lastCollectedAt, base + 1000)
+    assert.equal(archive.promotions(params).observationCoverage.sampleSize, 2)
+    const changed = update(base + 2000, 120)
+    changed.scheduledCalls = scheduledCalls.map(call => ({ ...call, arrival: call.arrival + 30_000, departure: call.departure + 30_000 }))
+    history.record(base + 2000, [], [changed])
+    // A later saved timetable correction must be re-read, not hidden by a process-local cache.
+    assert.equal(archive.delay(params).summary.predicted.median, 90)
+    assert.equal(archive.promotions(params).observationCoverage.sampleSize, 3)
+  } finally { history.close(); rmSync(directory, { recursive: true, force: true }) }
+})
+
+
+test('bus history metadata requires matching trip, route, active day and complete saved stop times', () => {
+  const timetable = new BusTimetable()
+  const serviceDate = '20261212'
+  const call = timetable.promotionSchedule('2026-12-12')[0]
+  const [matched] = timetable.historyUpdates([{ tripId: call.tripId, routeId: call.routeId, serviceDate, observedAt: base, canceled: true, calls: [] }])
+  const metadata = timetable.describeHistoryTrip(matched)
+  assert.equal(metadata.basis, 'matched-timetable')
+  assert.ok(metadata.direction.startsWith('Toward '))
+  assert.notEqual(metadata.destination, 'Unknown')
+  assert.deepEqual(timetable.describeHistoryTrip({ ...matched, serviceDate: '2026-12-12' }), metadata)
+  for (const invalid of [
+    { ...matched, tripId: 'missing-trip' }, { ...matched, routeId: 'wrong-route' }, { ...matched, serviceDate: '19000101' },
+    { ...matched, scheduledCalls: [] }, { ...matched, scheduledCalls: matched.scheduledCalls.slice(1) },
+    { ...matched, scheduledCalls: matched.scheduledCalls.map((row, index) => index ? row : { ...row, departure: (row.departure ?? 0) + 1000 }) },
+  ]) {
+    const result = timetable.describeHistoryTrip(invalid)
+    assert.equal(result.basis, 'unavailable')
+    assert.equal(result.direction, 'Unknown')
+    assert.ok(result.reason)
+  }
+})
+
+test('bus cancellation sequences separate opposite directions and resolve stop names without rewriting archived evidence', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-bus-direction-'))
+  const path = join(directory, 'history.sqlite')
+  const history = new BusHistory(path, 30)
+  try {
+    const timetable = new BusTimetable()
+    const day = '2026-12-12'
+    const routeId = Object.entries(timetable.catalog.routes).find(([, route]) => route[1] === 'Battle Creek Road')![0]
+    const schedule = timetable.promotionSchedule(day).filter(call => call.routeId === routeId)
+    const directions = new Map<string, Set<string>>()
+    for (const call of schedule) {
+      const trips = directions.get(call.direction) ?? new Set<string>()
+      trips.add(call.tripId); directions.set(call.direction, trips)
+    }
+    assert.equal(directions.size, 2)
+    const selected = [...directions].flatMap(([direction, ids]) => [...ids].slice(0, 2).map(tripId => ({ tripId, direction })))
+    assert.equal(selected.length, 4)
+    const matched = timetable.historyUpdates(selected.map(({ tripId }, index) => ({ tripId, routeId, serviceDate: '20261212',
+      observedAt: base + index * 1000, canceled: true, calls: [] })))
+    history.record(base + 4000, [], matched)
+    const archive = new BusReportArchive(path)
+    const params = { from: day, to: day }
+    const report = archive.cancellations(params)
+    assert.equal(report.summary.confirmed, 4)
+    assert.equal(report.consecutiveSequences.length, 2)
+    assert.ok(report.consecutiveSequences.every(sequence => sequence.trips === 2 && sequence.direction.startsWith('Toward ')))
+    assert.ok(report.records.every(record => record.directionBasis === 'matched-timetable' && record.destination !== 'Unknown'))
+    assert.equal(report.byDirection.length, 2)
+    for (const direction of directions.keys()) {
+      const filtered = archive.cancellations({ ...params, direction })
+      assert.equal(filtered.records.length, 2)
+      assert.ok(filtered.records.every(record => record.direction === direction))
+      assert.equal(filtered.scope.direction, direction)
+    }
+    const connections = archive.reliability(params)
+    assert.ok(connections.summary.totalConnectionsAnalyzed > 0)
+    const directedConnections = [...directions.keys()].map(direction => archive.reliability({ ...params, direction }))
+    assert.equal(directedConnections.reduce((sum, report) => sum + report.summary.totalConnectionsAnalyzed, 0), connections.summary.totalConnectionsAnalyzed)
+    assert.ok(directedConnections.every(report => report.scope.direction?.startsWith('Toward ')))
+    // A real skipped boarding stop is displayed by name, while the ID remains available for identity/filtering.
+    const trip = matched[0]
+    const stop = trip.scheduledCalls.find(call => call.departure !== null && timetable.catalog.stops[call.stopId])!
+    const skip = { ...trip, observedAt: base + 5000, canceled: false,
+      calls: [{ sequence: stop.sequence, stopId: stop.stopId, skipped: true, noData: false, arrival: null, departure: null, arrivalDelay: null, departureDelay: null }] }
+    history.record(base + 5000, [], [skip])
+    const record = archive.cancellations(params).records.find(record => record.tripId === trip.tripId)!
+    assert.equal(record.station, timetable.catalog.stops[stop.stopId][0])
+    assert.equal(record.stationId, stop.stopId)
+    assert.equal(record.direction, selected[0].direction)
+    // Unknown trips remain individually visible and are not pooled into a made-up direction sequence.
+    history.record(base + 6000, [], ['missing-a', 'missing-b'].map(tripId => ({ ...matched[1], tripId, observedAt: base + 6000 })))
+    const withUnknown = archive.cancellations(params)
+    assert.equal(withUnknown.records.filter(record => record.direction === 'Unknown').length, 2)
+    assert.ok(withUnknown.warnings.some(warning => warning.code === 'bus-direction-unmatched'))
+    assert.equal(withUnknown.consecutiveSequences.some(sequence => sequence.direction === 'Unknown'), false)
+    const raw = new DatabaseSync(path, { readOnly: true })
+    try {
+      const saved = JSON.parse(String(raw.prepare('SELECT calls FROM trip_schedules WHERE trip_id=?').get(trip.tripId)!.calls))
+      assert.ok(saved.some((call: { stopId: string }) => call.stopId === stop.stopId))
+    } finally { raw.close() }
+  } finally { history.close(); rmSync(directory, { recursive: true, force: true }) }
+})
+
+
+test('bus delay and prediction breakdowns use verified terminal labels and direction scope', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-bus-direction-metrics-'))
+  const path = join(directory, 'history.sqlite')
+  const history = new BusHistory(path, 30)
+  try {
+    const timetable = new BusTimetable()
+    const routeId = Object.entries(timetable.catalog.routes).find(([, route]) => route[1] === 'Battle Creek Road')![0]
+    const day = '2026-12-12'
+    const chosen = new Map<string, string>()
+    for (const call of timetable.promotionSchedule(day).filter(call => call.routeId === routeId)) if (!chosen.has(call.direction)) chosen.set(call.direction, call.tripId)
+    const updates = timetable.historyUpdates([...chosen.values()].map(tripId => ({ tripId, routeId, serviceDate: '20261212',
+      observedAt: base, canceled: false, calls: [] }))).map(update => {
+      const stop = update.scheduledCalls.find(call => call.departure !== null)!
+      return { ...update, observedAt: stop.departure! - 60000, calls: [{ sequence: stop.sequence, stopId: stop.stopId,
+        departure: stop.departure! + 30000, arrival: null, departureDelay: 30, arrivalDelay: null, noData: false, skipped: false }] }
+    })
+    history.record(Math.max(...updates.map(update => update.observedAt)), [], updates)
+    const archive = new BusReportArchive(path)
+    const params = { from: day, to: day }
+    const delay = archive.delay(params)
+    const prediction = archive.prediction(params)
+    assert.deepEqual(new Set(delay.byDirection.map(group => group.label)), new Set(chosen.keys()))
+    assert.deepEqual(new Set(prediction.accuracyByDirection.map(group => group.label)), new Set(chosen.keys()))
+    assert.equal(delay.summary.predicted.sampleSize, 2)
+    for (const direction of chosen.keys()) {
+      assert.deepEqual(archive.delay({ ...params, direction }).byDirection.map(group => group.label), [direction])
+      assert.deepEqual(archive.prediction({ ...params, direction }).accuracyByDirection.map(group => group.label), [direction])
+    }
+  } finally { history.close(); rmSync(directory, { recursive: true, force: true }) }
 })

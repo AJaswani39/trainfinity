@@ -1,3 +1,4 @@
+import { cancellationDepartureKey } from './cancellations.ts'
 import type {
   TransferConnection,
   TransferMarginStats,
@@ -148,6 +149,7 @@ export function buildTransferConnections(
     }
   }
 
+  const countedDepartures = new Set<string>()
   for (const c of promotionsInputs.cancellations) {
     const serviceDate = normalizeServiceDate(c.serviceDate)
     const key = c.line + '|' + c.direction + '|' + c.destination + '|' + serviceDate + '|' + (c.station ?? '')
@@ -156,7 +158,11 @@ export function buildTransferConnections(
     const scheduledDeparture = c.targetAt
     if (scheduledDeparture === null) continue
     if (scheduledDeparture > finalTrip.originalFinalDeparture) continue
-    finalTrip.cancellationCount++
+    const departureKey = cancellationDepartureKey(c)
+    if (!countedDepartures.has(departureKey)) {
+      finalTrip.cancellationCount++
+      countedDepartures.add(departureKey)
+    }
     finalTrip.alertIds.push(c.id)
     if (finalTrip.originalFinalDeparture === scheduledDeparture) {
       let newFinal = -Infinity
@@ -311,6 +317,7 @@ export function buildCascadingStrandEvents(
     }
   }
 
+  const countedDepartures = new Set<string>()
   for (const c of promotionsInputs.cancellations) {
     const serviceDate = normalizeServiceDate(c.serviceDate)
     const key = c.line + '|' + c.direction + '|' + c.destination + '|' + serviceDate + '|' + (c.station ?? '')
@@ -319,7 +326,11 @@ export function buildCascadingStrandEvents(
     const scheduledDeparture = c.targetAt
     if (scheduledDeparture === null) continue
     if (scheduledDeparture > finalTrip.originalFinalDeparture) continue
-    finalTrip.cancellationCount++
+    const departureKey = cancellationDepartureKey(c)
+    if (!countedDepartures.has(departureKey)) {
+      finalTrip.cancellationCount++
+      countedDepartures.add(departureKey)
+    }
     if (finalTrip.originalFinalDeparture === scheduledDeparture) {
       let newFinal = -Infinity
       for (const row of scheduled) {

@@ -94,7 +94,7 @@ export const AlertsPanel = memo(function AlertsPanel({ snapshot, unavailable, no
         {!cancellationReport && <p role="status">{cancellationError ? 'Cancellation history unavailable.'
           : cancellationsLoading ? 'Loading cancellation history…' : 'Cancellation history unavailable.'}</p>}
         {cancellationReport && mostCancelledLine
-          ? <p>{mostCancelledLine.label} · {mostCancelledLine.cancellations} confirmed cancellations in retained history.</p>
+          ? <p>{mostCancelledLine.label} · {mostCancelledLine.cancellations} affected rail departures in retained history.</p>
           : cancellationReport && <p>No confirmed rail cancellations in retained history.</p>}
         {cancellationReport && <>
           <p className="panel-note">Counts generated <time dateTime={new Date(cancellationReport.generatedAt).toISOString()}>{atlantaDate.format(cancellationReport.generatedAt)}</time>.</p>
