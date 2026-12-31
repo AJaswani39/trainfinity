@@ -1,3 +1,5 @@
+import { historyTiming } from './timing.ts'
+import type { HistoryStartupProgress } from './startup.ts'
 import { PersistentCoverageStore } from './coverageStore.ts'
 import { CoverageEventCache, rollupCoverageEvents, type CoverageEventBucket, type CoverageDaySignature, type CoverageBucketStore } from './coverageRollup.ts'
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
@@ -183,7 +185,7 @@ export class HistoryDatabase {
   private settings: Settings
   private lifecycle: AlertLifecycle
 
-  constructor(settings: Settings, readOnly = false) {
+  constructor(settings: Settings, readOnly = false, progress?: (event: HistoryStartupProgress) => void) {
     this.settings = settings
     if (!readOnly && this.settings.path !== ':memory:') mkdirSync(dirname(this.settings.path), { recursive: true })
     this.db = new DatabaseSync(this.settings.path, { readOnly })
@@ -192,7 +194,7 @@ export class HistoryDatabase {
         this.db.exec('PRAGMA busy_timeout=2000')
       } else {
         this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=2000; PRAGMA foreign_keys=ON; PRAGMA journal_size_limit=16777216')
-        migrate(this.db, this.settings.path)
+        migrate(this.db, this.settings.path, progress)
       }
       this.lifecycle = new AlertLifecycle(this.db, settings.alertRenewalWindow ?? 30 * 60_000,
         settings.alertGapAfter ?? 250_000)
@@ -1083,10 +1085,14 @@ export class HistoryDatabase {
   }
 
   railCancellationSummary(): import('../../shared/history.ts').RailCancellationSummary {
+    // The Storage grouping index also starts with kind; keep this ordered, narrow scan
+    // on its dedicated partial index. Older read-only archives may predate that index.
+    const schemaVersion = Number(this.one<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
+    const cancellationIndex = schemaVersion >= 10 ? ' INDEXED BY events_cancellation_at' : ''
     const rows = this.all<CancellationInput>(`
       SELECT e.id, e.at, e.service_date AS serviceDate, e.station, e.line, e.direction, e.destination,
         e.target_at AS targetAt, e.run_id AS runId, e.departure_id AS departureId, e.alert_data AS alertData
-      FROM events e WHERE e.kind = 'Confirmed cancellation' AND e.source <> 'Simulation'
+      FROM events e${cancellationIndex} WHERE e.kind = 'Confirmed cancellation' AND e.source <> 'Simulation'
       ORDER BY e.at ASC, e.id ASC
     `)
     const counts = new Map<string, Set<string>>()
@@ -1454,6 +1460,7 @@ export class HistoryDatabase {
 
   storageReport(fresh = false): StorageReport {
     if (!fresh && this.storageCache && Date.now() - this.storageCache.at < 60_000) return this.storageCache.report
+    const timing = historyTiming('storage')
     const pageSize = Number(this.one<{ page_size: number }>('PRAGMA page_size')?.page_size ?? 0)
     const pageCount = Number(this.one<{ page_count: number }>('PRAGMA page_count')?.page_count ?? 0)
     const freelistPages = Number(this.one<{ freelist_count: number }>('PRAGMA freelist_count')?.freelist_count ?? 0)
@@ -1464,9 +1471,11 @@ export class HistoryDatabase {
     const totalBytes = databaseBytes + walBytes + shmBytes
     const occupiedBytes = Math.max(pageCount - freelistPages, 0) * pageSize
     const budgetBytes = this.settings.storageBudgetBytes ?? defaultStorageBudgetBytes
+    timing.mark('fileAndPageStats')
     const tables: StorageTable[] = storageTables.map(([name, column]) => {
       const row = this.one<{ records: number; oldest: number | null; newest: number | null }>(
         `SELECT count(*) AS records, min(${column}) AS oldest, max(${column}) AS newest FROM ${name}`)!
+      timing.mark(`table:${name}`)
       return { name, records: Number(row.records),
         oldest: typeof row.oldest === 'number' ? row.oldest : null,
         newest: typeof row.newest === 'number' ? row.newest : null }
@@ -1474,7 +1483,12 @@ export class HistoryDatabase {
     const eventsByKind = this.all<{ kind: string; certainty: 'observed' | 'inferred'; source: string; records: number }>(
       'SELECT kind,certainty,source,count(*) AS records FROM events GROUP BY kind,certainty,source')
       .map(row => ({ ...row, records: Number(row.records) }))
-    const duplicateCount = (sql: string) => Number(this.one<{ n: number }>(sql)?.n ?? 0)
+    timing.mark('eventsByKind')
+    const duplicateCount = (phase: string, sql: string) => {
+      const count = Number(this.one<{ n: number }>(sql)?.n ?? 0)
+      timing.mark(phase)
+      return count
+    }
     const snapshots = this.all<{ at: number; total_bytes: number; records: number }>(
       'SELECT at,total_bytes,records FROM storage_snapshots ORDER BY at')
       .map(row => ({ at: Number(row.at), totalBytes: Number(row.total_bytes), records: Number(row.records) }))
@@ -1501,6 +1515,7 @@ export class HistoryDatabase {
         }
       }
     }
+    timing.mark('snapshotsAndGrowth')
     const report: StorageReport = {
       generatedAt: Date.now(), schemaVersion, databaseBytes, walBytes, shmBytes, totalBytes,
       pageSize, pageCount, freelistPages, freeBytes: freelistPages * pageSize, occupiedBytes,
@@ -1513,9 +1528,9 @@ export class HistoryDatabase {
       simulatedRecords: eventsByKind.filter(row => row.source === 'Simulation')
         .reduce((sum, row) => sum + row.records, 0),
       duplicates: {
-        positions: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM positions GROUP BY run_id,at,latitude,longitude HAVING count(*)>1)'),
-        busPositions: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM bus_positions GROUP BY vehicle_id,observed_at HAVING count(*)>1)'),
-        alertEvents: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM events WHERE alert_key IS NOT NULL GROUP BY alert_key HAVING count(*)>1)'),
+        positions: duplicateCount('duplicatePositions', 'SELECT count(*) AS n FROM (SELECT 1 FROM positions GROUP BY run_id,at,latitude,longitude HAVING count(*)>1)'),
+        busPositions: duplicateCount('duplicateBusPositions', 'SELECT count(*) AS n FROM (SELECT 1 FROM bus_positions GROUP BY vehicle_id,observed_at HAVING count(*)>1)'),
+        alertEvents: duplicateCount('duplicateAlertEvents', 'SELECT count(*) AS n FROM (SELECT 1 FROM events WHERE alert_key IS NOT NULL GROUP BY alert_key HAVING count(*)>1)'),
       },
       integrity: { status: this.meta('last_integrity_status') ?? null,
         checkedAt: this.metaNumber('last_integrity_at'), foreignKeyViolations: this.metaNumber('last_fk_violations') },
@@ -1524,6 +1539,8 @@ export class HistoryDatabase {
       growth,
     }
     this.storageCache = { at: Date.now(), report }
+    timing.mark('reportAssembly')
+    timing.finish({ fresh, totalRecords, schemaVersion })
     return report
   }
 
@@ -1557,6 +1574,7 @@ export class HistoryDatabase {
   }
 
   coverageReport(): CoverageReport {
+    const timing = historyTiming('coverage')
     const generatedAt = Date.now()
     const schemaVersion = Number(this.one<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
 
@@ -1566,6 +1584,7 @@ export class HistoryDatabase {
           FROM coverage_day_state WHERE records>0 ORDER BY service_date`)
       : this.all<CoverageDaySignature>(`SELECT service_date AS serviceDate,count(*) AS records,max(id) AS lastId,0 AS revision
           FROM events GROUP BY service_date ORDER BY service_date`)
+    timing.mark('daySignatures')
     const eventStats = rollupCoverageEvents(this.coverageEvents.load(signatures, dates =>
       this.all<CoverageEventBucket>(`
         SELECT service_date AS serviceDate, line, kind, certainty, source,
@@ -1574,6 +1593,7 @@ export class HistoryDatabase {
         FROM events ${dates ? 'WHERE service_date IN (SELECT value FROM json_each(?))' : 'NOT INDEXED'}
         GROUP BY service_date, line, kind, certainty, source, hour
       `, ...(dates ? [JSON.stringify(dates)] : [])), this.coverageBucketStore()))
+    timing.mark('eventRollupAndCache')
     const { period, eventDays, eventHourBuckets, eventsByLine, byKind } = eventStats
     const totals = this.one<CoverageTotals>(`SELECT
       ? AS events,
@@ -1582,8 +1602,10 @@ export class HistoryDatabase {
       0 AS busPositions,
       (SELECT count(*) FROM train_runs) AS runs,
       (SELECT count(*) FROM service_alerts) AS alerts`, eventStats.events)!
+    timing.mark('railTotals')
     const busArchive = this.busArchivePositionStats()
     totals.busPositions = busArchive.count
+    timing.mark('busArchiveStats')
 
     const dateCount = eventDays.length
     const dateStats = mergeDateStats(eventDays)
@@ -1597,6 +1619,7 @@ export class HistoryDatabase {
     const gaps = this.all<{ id: number; start: number; end: number | null; reason: string; scope: string }>(
       'SELECT id, start, end, reason, scope FROM gaps ORDER BY start DESC')
 
+    timing.mark('dateStatsCancellationsAndGaps')
     const runsByLine = this.all<{ line: string; runs: number; firstObserved: number; lastObserved: number }>(
       'SELECT line, count(*) AS runs, MIN(first_seen) AS firstObserved, MAX(last_seen) AS lastObserved FROM train_runs GROUP BY line')
     const positionsByLine = new Map<string, number>()
@@ -1622,12 +1645,14 @@ export class HistoryDatabase {
       }
     }
 
+    timing.mark('railLineStats')
     const routeStats = busArchive.routes.length ? busArchive.routes
       : this.all<{ routeId: string | null; positions: number; vehicles: number; firstObserved: number; lastObserved: number }>(
         'SELECT route_id AS routeId, count(*) AS positions, count(DISTINCT vehicle_id) AS vehicles, MIN(observed_at) AS firstObserved, MAX(observed_at) AS lastObserved FROM bus_positions GROUP BY route_id')
 
     const departureStates = this.all<{ state: string; n: number }>('SELECT state, count(*) AS n FROM departures GROUP BY state')
 
+    timing.mark('routesAndDepartureStates')
     const duplicateCount = (sql: string) => Number(this.one<{ n: number }>(sql)?.n ?? 0)
     const duplicates = {
       positions: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM positions GROUP BY run_id,at,latitude,longitude HAVING count(*)>1)'),
@@ -1635,6 +1660,7 @@ export class HistoryDatabase {
       alertEvents: duplicateCount('SELECT count(*) AS n FROM (SELECT 1 FROM events WHERE alert_key IS NOT NULL GROUP BY alert_key HAVING count(*)>1)'),
     }
 
+    timing.mark('duplicateChecks')
     const integrity = { status: this.meta('last_integrity_status') ?? null, fkViolations: this.metaNumber('last_fk_violations') }
 
     const simulatedRecords = byKind.reduce((count, row) => count + (row.source === 'Simulation' ? row.records : 0), 0)
@@ -1659,6 +1685,7 @@ export class HistoryDatabase {
       }
     } catch (error) { console.error(error) /* No bundled GTFS calendar available to validate attribution against. */ }
 
+    timing.mark('integrityAndCalendar')
     const monitor = this.one<{ lastSuccess: number | null; lastAttempt: number | null; healthy: number | null }>(
       'SELECT last_success AS lastSuccess, last_attempt AS lastAttempt, healthy FROM monitor_state WHERE id=1')
     const alertMonitors = this.all<{ source: string; lastSample: number | null }>('SELECT source, last_sample AS lastSample FROM alert_monitors')
@@ -1667,6 +1694,7 @@ export class HistoryDatabase {
     const positionsPerRun = this.all<{ n: number }>('SELECT count(*) AS n FROM positions GROUP BY run_id').map(row => row.n)
     const departuresPerLine = [...departuresByLine.values()]
 
+    timing.mark('monitorAndRunStats')
     const inputs: CoverageReportInputs = {
       generatedAt,
       lastCollectedAt: this.lastCollectedAt('rail'),
@@ -1689,7 +1717,10 @@ export class HistoryDatabase {
       positionsPerRun,
       departuresPerLine,
     }
-    return buildCoverageReport(inputs)
+    const report = buildCoverageReport(inputs)
+    timing.mark('reportAssembly')
+    timing.finish({ schemaVersion, serviceDays: dateCount, events: totals.events })
+    return report
   }
 
   private readTrendSchedule({ from, to, line, direction, station }: ReportDateScope): ScheduledInput[] {
@@ -1735,12 +1766,19 @@ export class HistoryDatabase {
       const date = new Date(instant).toISOString().slice(0, 10)
       const cached = this.trendDays.get(date)
       if (cached && cached.expiresAt > now) continue
+      const timing = historyTiming('warm-trend-day')
       const scope = { from: date, to: date, line: null, direction: null, station: null }
-      const facts = this.readSnapshot(() => ({
-        scheduled: this.readTrendSchedule(scope),
-        delays: this.readDelayObservations(scope),
-      }))
+      const facts = this.readSnapshot(() => {
+        timing.mark('snapshotBegin')
+        const scheduled = this.readTrendSchedule(scope)
+        timing.mark('schedule')
+        const delays = this.readDelayObservations(scope)
+        timing.mark('delayObservations')
+        return { scheduled, delays }
+      })
       this.trendDays.set(date, { ...facts, expiresAt: Date.now() + (date === today ? 60_000 : 600_000) })
+      timing.mark('snapshotEndAndCache')
+      timing.finish({ serviceDate: date, scheduled: facts.scheduled.length, delays: facts.delays.length })
       return
     }
   }

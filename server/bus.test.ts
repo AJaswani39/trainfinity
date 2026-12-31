@@ -21,6 +21,44 @@ import { multimodalPlan, stopWalks } from './multimodal.ts'
 
 const { transit_realtime: gtfs } = bindings
 const base = Date.parse('2026-12-13T04:55:00Z')
+
+test('calendar-inactive advance cancellations are explained once and remain excluded from final-service changes', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-31T16:00:00Z') })
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-bus-calendar-warning-'))
+  const path = join(directory, 'bus.sqlite')
+  const history = new BusHistory(path, 30)
+  try {
+    const timetable = new BusTimetable()
+    const update = { tripId: '12384379', routeId: '30130', serviceDate: '20270101',
+      observedAt: Date.now(), canceled: true, calls: [] }
+    const [inactive] = timetable.historyUpdates([update])
+    assert.equal(inactive.scheduledCalls.length, 0)
+    const metadata = timetable.describeHistoryTrip(inactive)
+    assert.equal(metadata.reasonCode, 'service-date-inactive')
+    assert.match(metadata.reason!, /2027-01-01/)
+    assert.equal(metadata.direction, 'Unknown')
+    const [active] = timetable.historyUpdates([{ ...update, serviceDate: '20261231' }])
+    assert.ok(active.scheduledCalls.length > 0)
+    assert.equal(timetable.describeHistoryTrip(active).basis, 'matched-timetable')
+    history.record(Date.now(), [], [inactive])
+    const archive = new BusReportArchive(path)
+    const report = archive.promotions({ latestServiceDay: true })
+    assert.equal(report.scope.from, '2027-01-01', 'latest selection still uses the newest archived service date')
+    assert.equal(report.summary.totalPromotions, 0)
+    assert.equal(report.warnings.filter(warning => warning.code === 'bus-service-date-inactive').length, 1)
+    assert.match(report.warnings.find(warning => warning.code === 'bus-service-date-inactive')!.message, /not scheduled to operate.*2027-01-01/)
+    assert.ok(report.warnings.some(warning => warning.code === 'future-bus-service-date' && warning.severity === 'info'))
+    assert.ok(!report.warnings.some(warning => ['bus-direction-unmatched', 'unverified-bus-cancellation'].includes(warning.code)))
+    const cancellations = archive.cancellations({ latestServiceDay: true })
+    assert.equal(cancellations.records.length, 1, 'feed cancellation remains available in the archive')
+    assert.equal(cancellations.records[0].direction, 'Unknown')
+    t.mock.timers.setTime(Date.parse('2027-01-01T16:00:00Z'))
+    assert.ok(!archive.cancellations({ latestServiceDay: true }).warnings.some(warning => warning.code === 'future-bus-service-date'))
+  } finally {
+    history.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 const at = (minutes: number) => base + minutes * 60_000
 const catalog: BusCatalog = { routes: { '10': ['1', 'Route One'], '20': ['2', 'Route Two'] }, stops: {} }
 const clock = (ms: number) => ms / 1000

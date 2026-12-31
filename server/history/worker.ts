@@ -9,6 +9,7 @@ import { BusHistory } from './busHistory.ts'
 import { BusReportArchive } from './busReports.ts'
 import { BusTrendArchive } from './busTrend.ts'
 import type { TrendQuery } from '../../shared/history.ts'
+import type { HistoryStartupProgress } from './startup.ts'
 
 export type HistoryCommand =
   | { kind: 'success'; at: number; data: RailData }
@@ -36,7 +37,9 @@ export type HistoryCommand =
 
 const readOnly = workerData.readOnly === true
 parentPort?.postMessage({ activeCommand: 'startup' })
-const database = new HistoryDatabase(workerData, readOnly)
+const startupProgress = (startup: HistoryStartupProgress) => parentPort?.postMessage({ startup })
+startupProgress({ phase: 'opening', state: 'started' })
+const database = new HistoryDatabase(workerData, readOnly, startupProgress)
 let busHistory: BusHistory | undefined
 let busReports: BusReportArchive | undefined
 let busTrends: BusTrendArchive | undefined
@@ -49,8 +52,13 @@ function loadCoverage() {
   return report
 }
 
+if (!readOnly) {
+  const started = Date.now()
+  startupProgress({ phase: 'monitor', state: 'started' })
+  database.start(started)
+  startupProgress({ phase: 'monitor', state: 'completed', elapsedMs: Date.now() - started })
+}
 parentPort?.postMessage({ ready: true })
-if (!readOnly) database.start(Date.now())
 parentPort?.postMessage({ activeCommand: null })
 parentPort?.on('message', ({ id, command, enqueuedAt, deadline }: {
   id?: number; command: HistoryCommand; enqueuedAt?: number; deadline?: number

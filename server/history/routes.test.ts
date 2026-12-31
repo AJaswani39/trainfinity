@@ -4,6 +4,33 @@ import express from 'express'
 import { installHistoryRoutes } from './routes.ts'
 import type { HistoryService } from './service.ts'
 
+test('history routes report initialization promptly and resume when ready', async () => {
+  let initializing = true
+  let requests = 0
+  const app = express()
+  installHistoryRoutes(app, {
+    get startupStatus() { return initializing ? { phase: 'backup', elapsedMs: 75_000 } : undefined },
+    request: async () => { requests++; return { generatedAt: 123 } },
+  } as unknown as HistoryService)
+  const server = app.listen(0, '127.0.0.1')
+  await new Promise<void>(resolve => server.once('listening', resolve))
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  try {
+    for (const path of ['/api/history/storage', '/api/history/coverage', '/api/history/trends/patterns', '/api/history/export/report?kind=delay']) {
+      const response = await fetch(base + path)
+      assert.equal(response.status, 503)
+      assert.equal(response.headers.get('retry-after'), '5')
+      assert.equal(response.headers.get('cache-control'), 'no-store')
+      assert.deepEqual(await response.json(), { message: 'History is initializing. Please retry shortly.', code: 'history-initializing' })
+    }
+    assert.equal(requests, 0, 'initializing requests never queue report work')
+    initializing = false
+    const recovered = await fetch(base + '/api/history/storage')
+    assert.equal(recovered.status, 200)
+    assert.equal(requests, 1)
+  } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) }
+})
+
 test('report exports preserve the on-screen command and validation for every report', async () => {
   const commands: unknown[] = []
   const app = express()

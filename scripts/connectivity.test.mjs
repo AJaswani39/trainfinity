@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+test('history initialization is distinct from failures in reports and exports', async t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, '__ANDROID_BUILD__')
+  Object.defineProperty(globalThis, '__ANDROID_BUILD__', { configurable: true, value: false })
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, '__ANDROID_BUILD__', original)
+    else Reflect.deleteProperty(globalThis, '__ANDROID_BUILD__')
+  })
+  let body = JSON.stringify({ code: 'history-initializing' })
+  t.mock.method(globalThis, 'fetch', async () => new Response(body, { status: 503 }))
+  const { fetchJson, downloadReport } = await import('../src/transitApi.ts')
+  await assert.rejects(fetchJson('/api/history/storage'), /History is initializing/)
+  await assert.rejects(downloadReport('coverage', 'json', {}), /History is initializing/)
+  body = JSON.stringify({ code: 'trend-unavailable' })
+  await assert.rejects(fetchJson('/api/history/trends'), /HTTP 503/)
+  body = 'not JSON'
+  await assert.rejects(fetchJson('/api/history/storage'), /HTTP 503/)
+})
+
 test('health polling backs off, recovers, and restarts after a network change', async t => {
   const network = new EventTarget()
   const navigator = { onLine: true, connection: network }

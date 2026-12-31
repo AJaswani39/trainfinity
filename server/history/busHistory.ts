@@ -1,3 +1,4 @@
+import { historyTiming } from './timing.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { dayMs } from '../../shared/atlantaTime.ts'
 import type { BusHistoryUpdate, BusVehicle } from '../../shared/bus.ts'
@@ -41,7 +42,10 @@ export class BusHistory {
   }
 
   record(at: number, vehicles: BusVehicle[], updates: BusHistoryUpdate[]) {
+    const timing = historyTiming('bus-sample')
+    let outcome = 'failed'
     this.db.exec('BEGIN IMMEDIATE')
+    timing.mark('begin')
     try {
       if (at >= this.nextPrune) {
         const cutoff = at - this.retentionDays * dayMs
@@ -49,6 +53,7 @@ export class BusHistory {
         this.db.prepare('DELETE FROM trip_updates WHERE observed_at < ?').run(cutoff)
         this.db.prepare('DELETE FROM trip_schedules WHERE observed_at < ?').run(cutoff)
       }
+      timing.mark('retentionCleanup')
       const pageCount = Number(this.db.prepare('PRAGMA page_count').get()?.page_count)
       const freePages = Number(this.db.prepare('PRAGMA freelist_count').get()?.freelist_count)
       if ((pageCount - freePages) * this.pageSize > budgetBytes * 0.8) {
@@ -60,6 +65,7 @@ export class BusHistory {
           );
         `)
       }
+      timing.mark('budgetCleanup')
       const putPosition = this.db.prepare(`
         INSERT OR IGNORE INTO positions(vehicle_id, observed_at, service_date, route_id, trip_id, latitude, longitude)
         VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -68,6 +74,7 @@ export class BusHistory {
         putPosition.run(vehicle.id, vehicle.observedAt, vehicle.serviceDate, vehicle.routeId, vehicle.tripId,
           vehicle.latitude, vehicle.longitude)
       }
+      timing.mark('positions')
       const latestUpdate = this.db.prepare(`
         SELECT observed_at, route_id, evidence FROM trip_updates WHERE trip_id=? AND service_date=?
         ORDER BY observed_at DESC LIMIT 1
@@ -91,12 +98,18 @@ export class BusHistory {
           previous.route_id === update.routeId && previous.evidence === evidence)) continue
         putUpdate.run(update.tripId, update.serviceDate, update.observedAt, update.routeId, evidence)
       }
+      timing.mark('updatesAndSchedules')
       this.db.exec('COMMIT')
+      timing.mark('commit')
+      outcome = 'stored'
       if (at >= this.nextPrune) this.nextPrune = at + 3_600_000
     } catch (error) {
       // SQLite can roll back automatically when the database reaches its page limit.
       try { this.db.exec('ROLLBACK') } catch { /* No transaction remains. */ }
       throw error
+    } finally {
+      timing.mark('finishOrRollback')
+      timing.finish({ vehicles: vehicles.length, updates: updates.length, outcome })
     }
   }
 

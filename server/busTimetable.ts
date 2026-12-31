@@ -105,10 +105,24 @@ export class BusTimetable {
 
   describeHistoryTrip(trip: Pick<BusHistoryUpdate, 'tripId' | 'serviceDate' | 'routeId' | 'scheduledCalls'>): {
     direction: string; destination: string; basis: 'matched-timetable' | 'unavailable'; reason: string | null
+    reasonCode?: 'service-date-inactive'
   } {
-    const unknown = (reason: string) => ({ direction: 'Unknown', destination: 'Unknown', basis: 'unavailable' as const, reason })
+    const unknown = (reason: string, reasonCode?: 'service-date-inactive') => ({
+      direction: 'Unknown', destination: 'Unknown', basis: 'unavailable' as const, reason,
+      ...(reasonCode ? { reasonCode } : {}),
+    })
     const pattern = this.tripMeta.get(trip.tripId)
     if (!pattern) return unknown('Trip ID is not present in the bundled timetable.')
+    const route = pattern[0]
+    if (trip.routeId && trip.routeId !== route && trip.routeId !== this.catalog.routes[route]?.[0]) {
+      return unknown('Route does not match the bundled timetable.')
+    }
+    const run = pattern[4].find(([id]) => id === trip.tripId)
+    const date = trip.serviceDate.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
+    const day = Date.parse(date + 'T00:00:00Z')
+    if (!run || !Number.isFinite(day) || !serviceOnDay(this.schedule, run[1], day)) {
+      return unknown(`Trip is not scheduled to operate on ${date} in the bundled timetable.`, 'service-date-inactive')
+    }
     const [expected] = this.historyUpdates([{ tripId: trip.tripId, serviceDate: trip.serviceDate, routeId: trip.routeId,
       observedAt: 0, canceled: false, calls: [] }])
     if (!expected.scheduledCalls.length) return unknown('Route or active service date does not match the bundled timetable.')

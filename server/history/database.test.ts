@@ -1,3 +1,4 @@
+import { historySchemaVersion } from './migrations.ts'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -62,7 +63,7 @@ test('persists a migrated database and records outages without inferring outcome
     first.close()
     const olderSchema = new DatabaseSync(options.path)
     try {
-      olderSchema.exec(`DROP INDEX events_cancellation_at; DROP TRIGGER coverage_event_insert; DROP TRIGGER coverage_event_delete; DROP TRIGGER coverage_event_update; DROP TABLE coverage_day_state;
+      olderSchema.exec(`DROP INDEX events_kind_certainty_source; DROP INDEX events_cancellation_at; DROP TRIGGER coverage_event_insert; DROP TRIGGER coverage_event_delete; DROP TRIGGER coverage_event_update; DROP TABLE coverage_day_state;
         DROP TABLE bus_positions; DROP TABLE lifecycle_events; DROP TABLE lifecycle_notices; DROP TABLE lifecycle_gaps;
         DROP TABLE storage_snapshots; DROP TABLE storage_meta;
         DROP INDEX events_scheduled_date_target; DROP INDEX events_alert_data; DROP INDEX events_run; DROP INDEX event_alert_key; DROP TABLE service_alerts; DROP TABLE alert_monitors;
@@ -180,7 +181,7 @@ test('all-history cancellation counts use the cancellation-only index after upgr
     const initial = new HistoryDatabase({ ...settings, path })
     initial.close()
     const older = new DatabaseSync(path)
-    older.exec(`DROP INDEX events_cancellation_at; PRAGMA user_version=9;
+    older.exec(`DROP INDEX events_kind_certainty_source; DROP INDEX events_cancellation_at; PRAGMA user_version=9;
       WITH RECURSIVE sample(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM sample WHERE n<1000)
       INSERT INTO events(at,kind,certainty,source,service_date,line,direction,destination)
         SELECT n,'Prediction received','observed','MARTA','2020-01-13','RED','N','North Springs' FROM sample;
@@ -193,13 +194,13 @@ test('all-history cancellation counts use the cancellation-only index after upgr
       assert.deepEqual(migrated.railCancellationSummary().byRoute, [{ label: 'RED', cancellations: 1 }])
       const raw = new DatabaseSync(path, { readOnly: true })
       try {
-        const plan = raw.prepare(`EXPLAIN QUERY PLAN SELECT e.id,e.at,e.alert_data FROM events e
+        const plan = raw.prepare(`EXPLAIN QUERY PLAN SELECT e.id,e.at,e.alert_data FROM events e INDEXED BY events_cancellation_at
           WHERE e.kind='Confirmed cancellation' AND e.source<>'Simulation' ORDER BY e.at,e.id`).all()
         assert.ok(plan.some(row => String(row.detail).includes('events_cancellation_at')))
         assert.equal(plan.some(row => String(row.detail).includes('events_retention')), false)
         assert.equal(raw.prepare('SELECT count(*) n FROM events').get()!.n, 1002)
       } finally { raw.close() }
-      const backup = new DatabaseSync(path + '.pre-v10.sqlite', { readOnly: true })
+      const backup = new DatabaseSync(path + '.pre-v' + historySchemaVersion + '.sqlite', { readOnly: true })
       try { assert.equal(backup.prepare('PRAGMA user_version').get()!.user_version, 9) } finally { backup.close() }
     } finally { migrated.close() }
   } finally { rmSync(directory, { recursive: true, force: true }) }

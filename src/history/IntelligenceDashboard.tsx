@@ -143,6 +143,6 @@ function SharedFilters({ page }: { page: IntelligencePage }) {
       appliedFilters={shared.filters} onApply={next => shared.apply({ ...next, latestServiceDay: next.from || next.to ? '' : '1' })} className="history-filters intelligence-filters" />
     <p className="panel-note">{archive
       ? 'Rail history · Rail filters apply in Rail mode. Bus mode leaves this archive unscoped.'
-      : page === 'trends' ? 'Shared scope · Inclusive Atlanta service days (03:00 boundary). Blank dates use the comparison window below.' : 'Shared scope · Inclusive Atlanta service days (03:00 boundary). Blank dates use the latest retained service day.'}</p>
+      : page === 'trends' ? 'Shared scope · Inclusive Atlanta service days (03:00 boundary). Blank dates use the comparison window below.' : `Shared scope · Inclusive Atlanta service days (03:00 boundary). Blank dates use the latest retained service day.${shared.filters.mode === 'bus' ? ' Advance feed updates can make this a future service date.' : ''}`}</p>
   </>
 }

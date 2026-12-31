@@ -162,7 +162,7 @@ test('migration backfills day state for existing history and retains its pre-upg
   try {
     const initial = new HistoryDatabase(settings)
     const raw = (initial as unknown as Probe).db
-    raw.exec(`DROP INDEX events_cancellation_at; DROP TRIGGER coverage_event_insert; DROP TRIGGER coverage_event_delete; DROP TRIGGER coverage_event_update;
+    raw.exec(`DROP INDEX events_kind_certainty_source; DROP INDEX events_cancellation_at; DROP TRIGGER coverage_event_insert; DROP TRIGGER coverage_event_delete; DROP TRIGGER coverage_event_update;
       DROP TABLE coverage_day_state; DELETE FROM storage_meta WHERE key='coverage_source_id'; PRAGMA user_version=8;
       INSERT INTO events(kind,certainty,source,at,service_date,line,direction,destination)
       VALUES('Scheduled','observed','GTFS',1,'20200113','RED','N','North Springs'),

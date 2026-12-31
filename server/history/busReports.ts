@@ -1,3 +1,5 @@
+import { historyTiming } from './timing.ts'
+import { historyServiceDate } from '../../shared/historyDate.ts'
 import { BusFinalSchedule, finalBusChanges } from './busPromotions.ts'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -394,11 +396,19 @@ export class BusReportArchive {
       })
       if (filtered.length) this.timetable ??= new BusTimetable()
       for (const trip of filtered) trip.metadata = this.timetable!.describeHistoryTrip(trip)
-      const unmatched = filtered.filter(trip => trip.metadata.basis === 'unavailable').length
+      const inactive = filtered.filter(trip => trip.metadata.reasonCode === 'service-date-inactive')
+      if (inactive.length) warnings.push({ code: 'bus-service-date-inactive', severity: 'warning',
+        message: `${inactive.length} archived trip(s) exist in the bundled timetable but are not scheduled to operate on their reported service date(s): ${[...new Set(inactive.map(trip => trip.serviceDate))].sort().join(', ')}. Feed-reported statuses remain archived; direction and destination remain Unknown, and these trips are excluded from final-service changes.` })
+      const unmatched = filtered.filter(trip => trip.metadata.basis === 'unavailable' && trip.metadata.reasonCode !== 'service-date-inactive').length
       if (unmatched) warnings.push({ code: 'bus-direction-unmatched', severity: 'warning',
         message: `${unmatched} archived trip(s) could not be verified against the bundled timetable. Their direction and destination remain Unknown; unmatched trips are not combined into directional sequences.` })
       const scoped = filtered.filter(trip => (!params.direction || trip.metadata.direction.toUpperCase() === params.direction.toUpperCase())
         && (!params.destination || trip.metadata.destination.toUpperCase() === params.destination.toUpperCase()))
+      const today = historyServiceDate(Date.now())
+      const futureDates = [...new Set([...scoped.map(trip => trip.serviceDate), params.from, params.to]
+        .filter((date): date is string => date !== null && date > today))].sort()
+      if (futureDates.length) warnings.push({ code: 'future-bus-service-date', severity: 'info',
+        message: `This report includes future service date(s): ${futureDates.join(', ')}. Feed updates can announce cancellations in advance; these are not observations of completed service. Latest service day means the newest date in the archive, which can be in the future.` })
       scoped.sort((left, right) => left.serviceDate.localeCompare(right.serviceDate)
         || left.route.localeCompare(right.route) || (firstDeparture(left) ?? 0) - (firstDeparture(right) ?? 0))
       return { trips: scoped, warnings }
@@ -524,13 +534,17 @@ export class BusReportArchive {
     direction?: string | null
     station?: string | null
   }): CancellationReport {
+    const timing = historyTiming('bus-cancellations')
     const generatedAt = Date.now()
     const { from, to } = this.resolveRange(params)
+    timing.mark('resolveRange')
     const warnings: DataQualityWarning[] = []
     const loaded = this.loadTrips({ from, to, line: params.line, station: params.station, direction: params.direction })
+    timing.mark('loadTrips')
     warnings.push(...loaded.warnings)
     const trips = loaded.trips
     const finalTripKeys = this.finalTripKeys(trips, params.station)
+    timing.mark('finalTripMatching')
     const records: CancellationRecord[] = []
     for (const trip of trips) {
       const last = lastScheduledCall(trip)
@@ -636,7 +650,8 @@ export class BusReportArchive {
     const serviceRange = this.rangeReport(from, to, trips)
     if (records.length === 0) warnings.push(...emptyWarnings('no-bus-cancellation-data',
       'No bus cancellations or skipped stops are recorded for the selected filters.'))
-    return {
+    timing.mark('recordsAndSequences')
+    const report: CancellationReport = {
       generatedAt,
       lastCollectedAt: latestBusCollectionAt(trips),
       schemaVersion: 1,
@@ -674,6 +689,9 @@ export class BusReportArchive {
         metricSupport('Consecutive cancellations', 'Groups of cancellation records on the same route, service date, terminal-bound direction, destination and boarding stop.'),
       ],
     }
+    timing.mark('reportAssembly')
+    timing.finish({ from, to, trips: trips.length, records: records.length })
+    return report
   }
 
   promotions(params: {
@@ -685,26 +703,35 @@ export class BusReportArchive {
     station?: string | null
     destination?: string | null
   }): PromotionReport {
+    const timing = historyTiming('bus-promotions')
     const generatedAt = Date.now()
     const { from, to } = this.resolveRange(params)
+    timing.mark('resolveRange')
     const warnings: DataQualityWarning[] = []
     const loaded = this.loadTrips({ from, to, line: params.line, station: params.station })
+    timing.mark('loadTrips')
     warnings.push(...loaded.warnings)
     const trips = loaded.trips
     const records: PromotionRecord[] = []
     this.timetable ??= new BusTimetable()
+    timing.mark('timetableInit')
     for (const serviceDate of new Set(trips.map(trip => trip.serviceDate))) {
       const schedule = this.timetable.promotionSchedule(serviceDate)
+      timing.mark(`schedule:${serviceDate}`)
       const published = new BusFinalSchedule(schedule)
+      timing.mark(`finalSchedule:${serviceDate}`)
       const canceled = new Map<string, BusTrip>()
       for (const trip of trips.filter(item => item.serviceDate === serviceDate && item.latest.canceled)) {
         // Refuse to reinterpret old evidence using a changed or unmatched timetable.
         const valid = trip.metadata.basis === 'matched-timetable' && published.matchedCalls(trip).length > 0
         if (valid) canceled.set(trip.tripId, trip)
-        else warnings.push({ code: 'unverified-bus-cancellation', severity: 'warning',
+        else if (trip.metadata.reasonCode !== 'service-date-inactive') warnings.push({ code: 'unverified-bus-cancellation', severity: 'warning',
           message: `Canceled trip ${trip.tripId} on ${serviceDate} could not be verified against the published timetable; excluded from promotions.` })
       }
-      for (const change of finalBusChanges(schedule, new Set(canceled.keys()))) {
+      timing.mark(`cancellationMatching:${serviceDate}`)
+      const changes = finalBusChanges(schedule, new Set(canceled.keys()))
+      timing.mark(`finalBusChanges:${serviceDate}`)
+      for (const change of changes) {
         const { original, revised, canceledTrips } = change
         if (params.line && ![original.routeId, routeName(this.catalog, original.routeId)].some(value => value.toUpperCase() === params.line!.toUpperCase())) continue
         if (params.station && ![original.stopId, stopName(this.catalog, original.stopId)].some(value => value.toUpperCase() === params.station!.toUpperCase())) continue
@@ -726,6 +753,7 @@ export class BusReportArchive {
         })
       }
     }
+    timing.mark('promotionRecords')
     const groups = (keyOf: (record: PromotionRecord) => string): PromotionGroup[] => {
       const map = new Map<string, PromotionRecord[]>()
       for (const record of records) {
@@ -756,7 +784,8 @@ export class BusReportArchive {
       'No verified final-service cancellations moved the last scheduled boarding opportunity earlier for the selected filters.'))
     else warnings.push({ code: 'scheduled-bus-promotions', severity: 'info',
       message: 'Bus promotions compare the full published service-day timetable with explicit trip cancellations. Remaining departures are scheduled service, not verified operation. Direction labels describe the scheduled terminal. Skipped stops alone do not establish a promotion or short turn.' })
-    return {
+    timing.mark('summaries')
+    const report: PromotionReport = {
       generatedAt,
       lastCollectedAt: latestBusCollectionAt(trips),
       schemaVersion: 1,
@@ -804,6 +833,9 @@ export class BusReportArchive {
         completeness: serviceRange.days > 0 ? daysWithObservations / serviceRange.days : 0,
       },
     }
+    timing.mark('reportAssembly')
+    timing.finish({ from, to, trips: trips.length, records: records.length })
+    return report
   }
 
   prediction(params: {

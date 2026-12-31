@@ -5,8 +5,45 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Worker } from 'node:worker_threads'
+import { EventEmitter } from 'node:events'
+import { HistoryInitializingError } from './startup.ts'
 import { HistoryService } from './service.ts'
 import type { CoverageReport, DelayReport, StorageReport, HistoryPage, TrendReport } from '../../shared/history.ts'
+
+test('a slow writer remains initializing after a bounded wait and can become ready later', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const worker = new EventEmitter()
+  const service = Object.assign(Object.create(HistoryService.prototype), {
+    worker, writerReady: false, writerStartedAt: Date.now(), writerStartupProgress: { phase: 'backup', state: 'started' },
+  }) as HistoryService
+  const probe = service as unknown as { waitForWriter(): Promise<void> }
+  const waiting = probe.waitForWriter()
+  assert.equal(probe.waitForWriter(), waiting, 'startup waits are shared')
+  const rejected = assert.rejects(waiting, error => error instanceof HistoryInitializingError && error.phase === 'backup')
+  t.mock.timers.tick(30_001)
+  await rejected
+  assert.equal(service.startupStatus?.phase, 'backup')
+  assert.equal(worker.listenerCount('message'), 0)
+  assert.equal(worker.listenerCount('error'), 0)
+  assert.equal(worker.listenerCount('exit'), 0)
+  const retry = probe.waitForWriter()
+  worker.emit('message', { startup: { phase: 'migration', state: 'started' } })
+  worker.emit('message', { ready: true })
+  await retry
+  assert.equal(worker.listenerCount('message'), 0)
+})
+
+test('writer startup failures and exits reject immediately and clean up wait listeners', async () => {
+  for (const event of ['error', 'exit']) {
+    const worker = new EventEmitter()
+    const service = Object.assign(Object.create(HistoryService.prototype), { worker, writerReady: false }) as HistoryService
+    const waiting = (service as unknown as { waitForWriter(): Promise<void> }).waitForWriter()
+    const rejected = assert.rejects(waiting, event === 'error' ? /migration failed/ : /exited during startup/)
+    worker.emit(event, event === 'error' ? new Error('migration failed') : 1)
+    await rejected
+    for (const name of ['message', 'error', 'exit']) assert.equal(worker.listenerCount(name), 0)
+  }
+})
 
 test('slow overview work is coalesced and cannot block reports or ingestion; shutdown closes every worker', { timeout: 15_000 }, async () => {
   const directory = mkdtempSync(join(tmpdir(), 'trainfinity-overview-worker-'))

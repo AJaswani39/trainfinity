@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
+import type { HistoryStartupProgress } from './startup.ts'
 
 const migrations = [
   `CREATE TABLE train_runs (
@@ -127,16 +128,21 @@ const migrations = [
       ON CONFLICT(service_date) DO UPDATE SET revision=revision+1, records=records+1, last_id=max(last_id,NEW.id);
   END;`,
   `CREATE INDEX events_cancellation_at ON events(at,id) WHERE kind = 'Confirmed cancellation';`,
+  // Keep Storage's grouped counts on an ordered covering index instead of sorting full event rows.
+  `CREATE INDEX events_kind_certainty_source ON events(kind,certainty,source);`,
 ]
 
 export const historySchemaVersion = migrations.length
 
-export function migrate(db: DatabaseSync, backupPath?: string) {
+export function migrate(db: DatabaseSync, backupPath?: string, progress?: (event: HistoryStartupProgress) => void) {
   const version = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)
   if (version > 0 && version < migrations.length && backupPath && backupPath !== ':memory:') {
     const destination = `${backupPath}.pre-v${migrations.length}.sqlite`
     if (!existsSync(destination)) {
+      const started = Date.now()
+      progress?.({ phase: 'backup', state: 'started', version, targetVersion: migrations.length })
       db.prepare(`VACUUM INTO '${destination.replaceAll("'", "''")}'`).run()
+      progress?.({ phase: 'backup', state: 'completed', elapsedMs: Date.now() - started })
     }
   }
   db.exec('BEGIN IMMEDIATE')
@@ -144,10 +150,16 @@ export function migrate(db: DatabaseSync, backupPath?: string) {
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
     if (version > migrations.length) throw new Error('History database uses a newer schema')
     for (let index = version; index < migrations.length; index++) {
+      const started = Date.now()
+      progress?.({ phase: 'migration', state: 'started', version: index, targetVersion: index + 1 })
       db.exec(migrations[index])
       db.exec('PRAGMA user_version = ' + (index + 1))
+      progress?.({ phase: 'migration', state: 'completed', targetVersion: index + 1, elapsedMs: Date.now() - started })
     }
+    const started = Date.now()
+    progress?.({ phase: 'commit', state: 'started' })
     db.exec('COMMIT')
+    progress?.({ phase: 'commit', state: 'completed', elapsedMs: Date.now() - started })
   } catch (error) {
     db.exec('ROLLBACK')
     throw error

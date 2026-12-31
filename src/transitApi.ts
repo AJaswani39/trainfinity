@@ -55,8 +55,18 @@ export async function fetchApi(path: string, options?: RequestInit) {
 
 export async function fetchJson<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetchApi(path, options)
-  if (!response.ok) throw new Error(`HTTP ${response.status} for ${path}`)
+  if (!response.ok) throw await responseError(response, path)
   return parseJson<T>(response)
+}
+
+async function responseError(response: Response, path: string) {
+  if (response.status === 503 && path.startsWith('/api/history/')) {
+    const body: unknown = await response.json().catch(() => undefined)
+    if (body && typeof body === 'object' && 'code' in body && body.code === 'history-initializing') {
+      return new Error('History is initializing. Please retry shortly.')
+    }
+  }
+  return new Error(`HTTP ${response.status} for ${path}`)
 }
 
 export async function parseJson<T>(response: Response): Promise<T> {
@@ -69,7 +79,7 @@ export async function downloadReport(kind: string, format: 'json' | 'csv', param
     if (value !== undefined && value !== null && value !== '') query.set(key, value)
   }
   const response = await fetchApi('/api/history/export/report?' + query)
-  if (!response.ok) throw new Error(`HTTP ${response.status} for export/report`)
+  if (!response.ok) throw await responseError(response, '/api/history/export/report')
   const blob = await response.blob()
   const filename = response.headers.get('Content-Disposition')?.match(/filename="?([^";]+)"?/)?.[1]
     ?? (format === 'csv' ? 'trainfinity-report.csv' : 'trainfinity-report.json')

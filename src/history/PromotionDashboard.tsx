@@ -60,7 +60,7 @@ export default memo(function PromotionDashboard() {
   return (
     <section className="promotion-dashboard" aria-label="Final service changes Dashboard">
       <h2>Final service changes</h2><ReportStatus label="Final service changes" error={error} generatedAt={report.generatedAt} cache={report.cache} stale={stale} />
-      {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}</p>}
+      {serviceRange.from && serviceRange.to && <p>Service dates {serviceRange.from} to {serviceRange.to}{warnings.some(warning => warning.code === 'future-bus-service-date') && ' · Includes future service dates (advance feed updates)'}</p>}
       <ExportButton kind="promotions" params={applied} />
 
       {filters}

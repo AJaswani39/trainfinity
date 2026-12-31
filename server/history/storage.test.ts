@@ -1,4 +1,4 @@
-import { historySchemaVersion } from './migrations.ts'
+import { historySchemaVersion, migrate } from './migrations.ts'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,6 +10,7 @@ import type { BusVehicle } from '../../shared/bus.ts'
 import type { RailData, Train } from '../../shared/rail.ts'
 import { HistoryDatabase } from './database.ts'
 import { HistoryService } from './service.ts'
+import type { HistoryStartupProgress } from './startup.ts'
 
 const base = Date.parse('2020-01-13T04:59:50Z')
 const settings = { path: ':memory:', retentionDays: 30, gapAfter: 90_000 }
@@ -20,6 +21,53 @@ const prediction = { id: 'p', station: 'FIVE POINTS', line: train.line, directio
   realtime: true, delaySeconds: 30 }
 const vehicle: BusVehicle = { id: 'bus-1', label: '1001', routeId: '10', tripId: 'trip-1', serviceDate: '20200112',
   observedAt: base, latitude: 33.75, longitude: -84.39, bearing: null, destination: null }
+
+test('v10 upgrade preserves grouped event counts and indexes subsequent event changes', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-storage-index-'))
+  const path = join(directory, 'history.sqlite')
+  try {
+    const initial = new HistoryDatabase({ ...settings, path })
+    initial.close()
+    const raw = new DatabaseSync(path)
+    const grouped = 'SELECT kind,certainty,source,count(*) AS records FROM events GROUP BY kind,certainty,source'
+    try {
+      raw.exec(`DROP INDEX events_kind_certainty_source; PRAGMA user_version=10;
+        INSERT INTO events(kind,certainty,source,at,service_date,line,direction,destination)
+        VALUES('Prediction received','observed','MARTA',1,'20200113','RED','N','North Springs'),
+          ('Prediction received','observed','MARTA',2,'20200113','RED','N','North Springs'),
+          ('Scheduled','inferred','GTFS',3,'20200113','RED','N','North Springs')`)
+      const before = raw.prepare(grouped).all()
+      const progress: HistoryStartupProgress[] = []
+      migrate(raw, path, event => progress.push(event))
+      assert.deepEqual(progress.map(event => [event.phase, event.state]), [
+        ['backup', 'started'], ['backup', 'completed'], ['migration', 'started'],
+        ['migration', 'completed'], ['commit', 'started'], ['commit', 'completed'],
+      ])
+      assert.ok(progress.filter(event => event.state === 'completed').every(event => Number(event.elapsedMs) >= 0))
+      assert.deepEqual(raw.prepare(grouped).all(), before)
+      assert.equal(raw.prepare('PRAGMA user_version').get()!.user_version, historySchemaVersion)
+      const plan = raw.prepare('EXPLAIN QUERY PLAN ' + grouped).all()
+      assert.ok(plan.some(row => String(row.detail).includes('COVERING INDEX events_kind_certainty_source')))
+      assert.ok(!plan.some(row => String(row.detail).includes('TEMP B-TREE')))
+      raw.exec(`UPDATE events SET source='Monitor' WHERE at=1;
+        DELETE FROM events WHERE at=2;
+        INSERT INTO events(kind,certainty,source,at,service_date,line,direction,destination)
+        VALUES('Scheduled','inferred','GTFS',4,'20200113','RED','N','North Springs')`)
+      const indexed = raw.prepare(grouped).all()
+      const scanned = raw.prepare(grouped.replace('FROM events', 'FROM events NOT INDEXED')).all()
+      assert.deepEqual(indexed, scanned)
+      assert.equal(indexed.reduce((sum, row) => sum + Number(row.records), 0), 3)
+      migrate(raw, path) // Opening an already upgraded database must remain safe.
+      assert.deepEqual(raw.prepare(grouped).all(), indexed)
+    } finally { raw.close() }
+    const backup = new DatabaseSync(path + '.pre-v' + historySchemaVersion + '.sqlite', { readOnly: true })
+    try {
+      assert.equal(backup.prepare('PRAGMA user_version').get()!.user_version, 10)
+      assert.equal(backup.prepare('SELECT count(*) n FROM events').get()!.n, 3)
+      assert.equal(backup.prepare("SELECT name FROM sqlite_master WHERE name='events_kind_certainty_source'").get(), undefined)
+    } finally { backup.close() }
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+})
 
 function cancellationAlert(): RailAlert {
   return {
@@ -200,7 +248,7 @@ test('migrations back up the previous schema before upgrading and preserve data'
     first.close()
     const older = new DatabaseSync(path)
     try {
-      older.exec(`DROP INDEX events_cancellation_at; DROP TRIGGER coverage_event_insert; DROP TRIGGER coverage_event_delete; DROP TRIGGER coverage_event_update; DROP TABLE coverage_day_state; DROP INDEX events_scheduled_date_target; DROP INDEX events_alert_data; DROP TABLE storage_snapshots; DROP TABLE storage_meta; PRAGMA user_version=6`)
+      older.exec(`DROP INDEX events_kind_certainty_source; DROP INDEX events_cancellation_at; DROP TRIGGER coverage_event_insert; DROP TRIGGER coverage_event_delete; DROP TRIGGER coverage_event_update; DROP TABLE coverage_day_state; DROP INDEX events_scheduled_date_target; DROP INDEX events_alert_data; DROP TABLE storage_snapshots; DROP TABLE storage_meta; PRAGMA user_version=6`)
     } finally { older.close() }
     const second = new HistoryDatabase({ ...settings, path })
     try {

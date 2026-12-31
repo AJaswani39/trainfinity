@@ -82,6 +82,12 @@ async function* exportEvents(history: HistoryService, query: HistoryFilter, thro
 }
 
 export function installHistoryRoutes(app: Express, history: HistoryService) {
+  app.use('/api/history', (_request, response, next) => {
+    if (!history.startupStatus) { next(); return }
+    response.set('Cache-Control', 'no-store').set('Retry-After', '5').status(503).json({
+      message: 'History is initializing. Please retry shortly.', code: 'history-initializing',
+    })
+  })
   // Exports execute the exact same validated report handler and worker command.
   const reports = new Map<string, (request: Request, response: Response) => Promise<void>>()
   function reportRoute(kind: string, handler: (request: Request, response: Response) => Promise<void>) {

@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import type { HistoryCommand } from './worker.ts'
+import { HistoryInitializingError, type HistoryStartupProgress } from './startup.ts'
 import type { CoverageReport, DelayReport, CancellationReport, PromotionReport, ReliabilityReport, TrendReport, TrendQuery } from '../../shared/history.ts'
 
 const dashboardCommands = new Set<HistoryCommand['kind']>([
@@ -30,6 +31,8 @@ export class HistoryService {
   private diagnosticsWorker: Worker | undefined
   private writerStartup: Promise<void> | undefined
   private writerReady = false
+  private writerStartedAt = 0
+  private writerStartupProgress: HistoryStartupProgress | undefined
   private activeCommands = new Map<Worker, HistoryCommand['kind'] | 'startup' | null>()
   private readonly path: string
   private readonly retentionDays: number
@@ -50,6 +53,11 @@ export class HistoryService {
   private readonly reportCacheTtl = 60_000
   private readonly reportCacheMaxAge = 300_000
   private readonly refreshRetryDelay = 30_000
+
+  get startupStatus() {
+    if (this.closed || this.unavailable || !this.worker || this.writerReady) return undefined
+    return { phase: this.writerStartupProgress?.phase ?? 'opening', elapsedMs: Date.now() - this.writerStartedAt }
+  }
 
   constructor(path: string, retentionDays: number, gapAfter: number, alertGapAfter?: number, alertRenewalWindow?: number,
     storageBudgetBytes?: number) {
@@ -75,8 +83,21 @@ export class HistoryService {
     if (diagnostics) this.diagnosticsWorker = worker
     else if (overview) this.overviewWorker = worker
     else if (readOnly) this.dashboardWorker = worker
-    else this.worker = worker
+    else {
+      this.worker = worker
+      this.writerStartedAt = Date.now()
+      this.writerStartupProgress = undefined
+    }
     const currentWorker = () => diagnostics ? this.diagnosticsWorker : overview ? this.overviewWorker : readOnly ? this.dashboardWorker : this.worker
+    const startedAt = Date.now()
+    let startupProgress: HistoryStartupProgress | undefined
+    const startupTimer = setInterval(() => {
+      console.info('[history] worker initializing', {
+        at: new Date().toISOString(), role, phase: startupProgress?.phase ?? 'opening',
+        elapsedMs: Date.now() - startedAt,
+      })
+    }, 10_000)
+    startupTimer.unref()
     let reportWatchdog: ReturnType<typeof setTimeout> | undefined
     const trendWarmTimer = overview ? setInterval(() => {
       if (this.closed || currentWorker() !== worker || this.dashboardInFlight.size > 0 ||
@@ -84,12 +105,22 @@ export class HistoryService {
       worker.postMessage({ command: { kind: 'warm-trend-day' } satisfies HistoryCommand, enqueuedAt: Date.now() })
     }, 5_000) : undefined
     trendWarmTimer?.unref()
-    worker.on('message', ({ id, failed, result, activeCommand, ready }: {
+    worker.on('message', ({ id, failed, result, activeCommand, ready, startup }: {
       id?: number; failed?: boolean; result?: unknown; activeCommand?: HistoryCommand['kind'] | 'startup' | null; ready?: boolean
+      startup?: HistoryStartupProgress
     }) => {
+      if (startup) {
+        if (currentWorker() !== worker || this.closed) return
+        startupProgress = startup
+        if (!readOnly) this.writerStartupProgress = startup
+        console.info('[history] startup progress', { at: new Date().toISOString(), role, ...startup })
+        return
+      }
       if (ready) {
+        clearInterval(startupTimer)
+        if (currentWorker() !== worker || this.closed) return
         console.info('[history] worker ready', {
-          at: new Date().toISOString(), role,
+          at: new Date().toISOString(), role, startupMs: Date.now() - startedAt,
         })
         if (!this.closed && !readOnly && this.worker === worker) {
           this.writerReady = true
@@ -126,6 +157,7 @@ export class HistoryService {
       else request?.resolve(result)
     })
     const disconnect = () => {
+      clearInterval(startupTimer)
       if (reportWatchdog) clearTimeout(reportWatchdog)
       if (trendWarmTimer) clearInterval(trendWarmTimer)
       if (currentWorker() !== worker) return
@@ -283,7 +315,8 @@ export class HistoryService {
       }
       const failed = (error: Error) => { cleanup(); reject(error) }
       const exited = () => failed(new Error('History writer exited during startup'))
-      const timer = setTimeout(() => failed(new Error('History writer startup timed out')), dashboardTimeoutMs)
+      // A bounded request wait is not a writer failure: migration may still be making progress.
+      const timer = setTimeout(() => failed(new HistoryInitializingError(this.writerStartupProgress?.phase ?? 'opening')), dashboardTimeoutMs)
       timer.unref()
       worker.on('message', ready)
       worker.once('error', failed)
