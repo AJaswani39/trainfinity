@@ -8,8 +8,9 @@ import { DatabaseSync } from 'node:sqlite'
 import type { SQLInputValue } from 'node:sqlite'
 import { dayMs } from '../../shared/atlantaTime.ts'
 const defaultStorageBudgetBytes = 128 * 1024 * 1024
-const storageTables: readonly (readonly [string, string])[] = [
-  ['train_runs', 'first_seen'], ['positions', 'at'], ['departures', 'first_seen'], ['events', 'at'],
+// Split aggregates only for the large tables whose timestamp bounds have an index.
+const storageTables: readonly (readonly [name: string, column: string, indexedBounds?: boolean])[] = [
+  ['train_runs', 'first_seen'], ['positions', 'at', true], ['departures', 'first_seen'], ['events', 'at', true],
   ['gaps', 'start'], ['service_alerts', 'first_seen'], ['alert_monitors', 'last_sample'],
   ['lifecycle_notices', 'first_seen'], ['lifecycle_events', 'at'], ['lifecycle_gaps', 'start'],
   ['bus_positions', 'observed_at'], ['monitor_state', 'last_attempt'], ['storage_snapshots', 'at'],
@@ -855,6 +856,15 @@ export class HistoryDatabase {
 
   private static readonly dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
+  private scheduledEventIndex({ from, to, line, station }: ReportDateScope) {
+    if ((from === null && to === null) || line !== null || station !== null) return ''
+    // The general kind index can otherwise scan every retained Scheduled event.
+    // Keep network-wide date windows on the existing scheduled-date index;
+    // leave selective filters and older read-only schemas to the query planner.
+    const version = Number(this.one<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
+    return version >= 8 ? ' INDEXED BY events_scheduled_date_target' : ''
+  }
+
   private readDelayObservations({ from, to, line, direction, station }: ReportDateScope): DelayObservation[] {
     const conditions: string[] = ["s.kind = 'Scheduled'", 's.source <> ?']
     const values: SQLInputValue[] = ['Simulation']
@@ -886,7 +896,7 @@ export class HistoryDatabase {
             AND o.kind = 'Arrival inferred' AND o.source <> 'Simulation'
           ORDER BY o.at DESC, o.id DESC LIMIT 1
         ) AS observedAt
-      FROM events s
+      FROM events s${this.scheduledEventIndex({ from, to, line, direction, station })}
       LEFT JOIN departures d ON d.id = s.departure_id
       WHERE ${conditions.join(' AND ')}
       ORDER BY s.service_date, s.departure_id
@@ -1472,9 +1482,15 @@ export class HistoryDatabase {
     const occupiedBytes = Math.max(pageCount - freelistPages, 0) * pageSize
     const budgetBytes = this.settings.storageBudgetBytes ?? defaultStorageBudgetBytes
     timing.mark('fileAndPageStats')
-    const tables: StorageTable[] = storageTables.map(([name, column]) => {
+    const tables: StorageTable[] = storageTables.map(([name, column, indexedBounds]) => {
+      // One SQL statement keeps the count and endpoints on the same snapshot.
+      // Separate scalar aggregates let SQLite count a compact index and seek its bounds.
       const row = this.one<{ records: number; oldest: number | null; newest: number | null }>(
-        `SELECT count(*) AS records, min(${column}) AS oldest, max(${column}) AS newest FROM ${name}`)!
+        indexedBounds
+          ? `SELECT (SELECT count(*) FROM ${name}) AS records,
+              (SELECT min(${column}) FROM ${name}) AS oldest,
+              (SELECT max(${column}) FROM ${name}) AS newest`
+          : `SELECT count(*) AS records, min(${column}) AS oldest, max(${column}) AS newest FROM ${name}`)!
       timing.mark(`table:${name}`)
       return { name, records: Number(row.records),
         oldest: typeof row.oldest === 'number' ? row.oldest : null,
@@ -1622,14 +1638,22 @@ export class HistoryDatabase {
     timing.mark('dateStatsCancellationsAndGaps')
     const runsByLine = this.all<{ line: string; runs: number; firstObserved: number; lastObserved: number }>(
       'SELECT line, count(*) AS runs, MIN(first_seen) AS firstObserved, MAX(last_seen) AS lastObserved FROM train_runs GROUP BY line')
+    // Count once per run before joining, then reuse these counts for sample sizes.
+    const positionCounts = this.all<{ runId: number; line: string | null; n: number }>(`
+      SELECT p.runId, r.line, p.n
+      FROM (SELECT run_id AS runId, count(*) AS n FROM positions GROUP BY run_id) p
+      LEFT JOIN train_runs r ON r.id = p.runId ORDER BY p.runId
+    `)
     const positionsByLine = new Map<string, number>()
-    for (const row of this.all<{ line: string; positions: number }>(
-      'SELECT r.line AS line, count(p.id) AS positions FROM positions p JOIN train_runs r ON r.id = p.run_id GROUP BY r.line')) {
-      positionsByLine.set(row.line, row.positions)
+    for (const row of positionCounts) {
+      if (row.line !== null) positionsByLine.set(row.line, (positionsByLine.get(row.line) ?? 0) + row.n)
     }
     const departuresByLine = new Map<string, number>()
-    for (const row of this.all<{ line: string; departures: number }>('SELECT line, count(*) AS departures FROM departures GROUP BY line')) {
-      departuresByLine.set(row.line, row.departures)
+    const departuresByState = new Map<string, number>()
+    for (const row of this.all<{ line: string; state: string; n: number }>(
+      'SELECT line, state, count(*) AS n FROM departures GROUP BY line, state ORDER BY line, state')) {
+      departuresByLine.set(row.line, (departuresByLine.get(row.line) ?? 0) + row.n)
+      departuresByState.set(row.state, (departuresByState.get(row.state) ?? 0) + row.n)
     }
     const lineStats: { line: string; events: number; runs: number; positions: number; departures: number; firstObserved: number | null; lastObserved: number | null }[] = []
     for (const run of runsByLine) {
@@ -1650,7 +1674,8 @@ export class HistoryDatabase {
       : this.all<{ routeId: string | null; positions: number; vehicles: number; firstObserved: number; lastObserved: number }>(
         'SELECT route_id AS routeId, count(*) AS positions, count(DISTINCT vehicle_id) AS vehicles, MIN(observed_at) AS firstObserved, MAX(observed_at) AS lastObserved FROM bus_positions GROUP BY route_id')
 
-    const departureStates = this.all<{ state: string; n: number }>('SELECT state, count(*) AS n FROM departures GROUP BY state')
+    const departureStates = [...departuresByState].map(([state, n]) => ({ state, n }))
+      .sort((a, b) => a.state < b.state ? -1 : a.state > b.state ? 1 : 0)
 
     timing.mark('routesAndDepartureStates')
     const duplicateCount = (sql: string) => Number(this.one<{ n: number }>(sql)?.n ?? 0)
@@ -1691,7 +1716,7 @@ export class HistoryDatabase {
     const alertMonitors = this.all<{ source: string; lastSample: number | null }>('SELECT source, last_sample AS lastSample FROM alert_monitors')
     const newestDeparture = this.one<{ n: number | null }>('SELECT MAX(last_seen) AS n FROM departures')?.n ?? null
 
-    const positionsPerRun = this.all<{ n: number }>('SELECT count(*) AS n FROM positions GROUP BY run_id').map(row => row.n)
+    const positionsPerRun = positionCounts.map(row => row.n)
     const departuresPerLine = [...departuresByLine.values()]
 
     timing.mark('monitorAndRunStats')
@@ -1733,7 +1758,7 @@ export class HistoryDatabase {
     return this.all<ScheduledInput>(`
       SELECT s.id, s.target_at AS targetAt, s.service_date AS serviceDate, s.station, s.line, s.direction,
         s.destination, d.run_id AS runId
-      FROM events s LEFT JOIN departures d ON d.id = s.departure_id
+      FROM events s${this.scheduledEventIndex({ from, to, line, direction, station })} LEFT JOIN departures d ON d.id = s.departure_id
       WHERE ${scheduledConditions.join(' AND ')} ORDER BY s.service_date, s.target_at, s.id
     `, ...scheduledValues)
   }

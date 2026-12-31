@@ -1,6 +1,6 @@
 import { historyTiming } from './timing.ts'
 import { historyServiceDate } from '../../shared/historyDate.ts'
-import { BusFinalSchedule, finalBusChanges } from './busPromotions.ts'
+import { BusFinalSchedule } from './busPromotions.ts'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { atlantaHour } from '../../shared/atlantaTime.ts'
@@ -251,21 +251,35 @@ export class BusReportArchive {
   private readonly path: string
   private readonly catalog = readBusCatalog()
   private timetable?: BusTimetable
+  // A timetable instance is immutable for this worker's lifetime. Cache one day only;
+  // unusually large days are computed normally without retaining their structures.
+  private publishedDay: { serviceDate: string; finals: BusFinalSchedule } | undefined
 
   constructor(path: string) {
     this.path = path
   }
 
-  private publishedFinals(serviceDate: string) {
+  private publishedFinals(serviceDate: string, timing?: ReturnType<typeof historyTiming>) {
+    if (this.publishedDay?.serviceDate === serviceDate) {
+      timing?.mark(`publishedFinalsCacheHit:${serviceDate}`)
+      return this.publishedDay.finals
+    }
+    // Release the previous day before constructing the next one.
+    this.publishedDay = undefined
     this.timetable ??= new BusTimetable()
-    return new BusFinalSchedule(this.timetable.promotionSchedule(serviceDate))
+    const schedule = this.timetable.promotionSchedule(serviceDate)
+    timing?.mark(`schedule:${serviceDate}`)
+    const finals = new BusFinalSchedule(schedule)
+    timing?.mark(`finalSchedule:${serviceDate}`)
+    if (schedule.length <= 400_000) this.publishedDay = { serviceDate, finals }
+    return finals
   }
 
   private finalTripKeys(trips: BusTrip[], station?: string | null) {
     const atStop = (stopId: string) => !station || [stopId, stopName(this.catalog, stopId)]
       .some(value => value.toUpperCase() === station.toUpperCase())
     const finals = new Set<string>()
-    // Process one timetable day at a time so a retained-range query does not retain every day's full schedule.
+    // Process one day at a time; publishedFinals retains at most the most recently used day.
     for (const date of new Set(trips.map(trip => trip.serviceDate))) {
       const published = this.publishedFinals(date)
       for (const trip of trips) {
@@ -713,23 +727,30 @@ export class BusReportArchive {
     warnings.push(...loaded.warnings)
     const trips = loaded.trips
     const records: PromotionRecord[] = []
-    this.timetable ??= new BusTimetable()
-    timing.mark('timetableInit')
     for (const serviceDate of new Set(trips.map(trip => trip.serviceDate))) {
-      const schedule = this.timetable.promotionSchedule(serviceDate)
-      timing.mark(`schedule:${serviceDate}`)
-      const published = new BusFinalSchedule(schedule)
-      timing.mark(`finalSchedule:${serviceDate}`)
-      const canceled = new Map<string, BusTrip>()
-      for (const trip of trips.filter(item => item.serviceDate === serviceDate && item.latest.canceled)) {
-        // Refuse to reinterpret old evidence using a changed or unmatched timetable.
-        const valid = trip.metadata.basis === 'matched-timetable' && published.matchedCalls(trip).length > 0
-        if (valid) canceled.set(trip.tripId, trip)
-        else if (trip.metadata.reasonCode !== 'service-date-inactive') warnings.push({ code: 'unverified-bus-cancellation', severity: 'warning',
+      const candidates: BusTrip[] = []
+      const warnUnverified = (trip: BusTrip) => {
+        if (trip.metadata.reasonCode !== 'service-date-inactive') warnings.push({ code: 'unverified-bus-cancellation', severity: 'warning',
           message: `Canceled trip ${trip.tripId} on ${serviceDate} could not be verified against the published timetable; excluded from promotions.` })
       }
+      for (const trip of trips.filter(item => item.serviceDate === serviceDate && item.latest.canceled)) {
+        if (trip.metadata.basis === 'matched-timetable') candidates.push(trip)
+        else warnUnverified(trip)
+      }
+      timing.mark(`eligibleCancellations:${serviceDate}`)
+      // No verified canceled trip can change the final boarding opportunity for this day.
+      if (candidates.length === 0) continue
+      const published = this.publishedFinals(serviceDate, timing)
+      const canceled = new Map<string, BusTrip>()
+      for (const trip of candidates) {
+        // Refuse to reinterpret old evidence using a changed or unmatched timetable.
+        const valid = published.matchedCalls(trip).length > 0
+        if (valid) canceled.set(trip.tripId, trip)
+        else warnUnverified(trip)
+      }
       timing.mark(`cancellationMatching:${serviceDate}`)
-      const changes = finalBusChanges(schedule, new Set(canceled.keys()))
+      if (canceled.size === 0) continue
+      const changes = published.changes(new Set(canceled.keys()))
       timing.mark(`finalBusChanges:${serviceDate}`)
       for (const change of changes) {
         const { original, revised, canceledTrips } = change

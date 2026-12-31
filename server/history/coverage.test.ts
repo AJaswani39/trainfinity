@@ -14,6 +14,38 @@ import type { RailAlert } from '../../shared/alerts.ts'
 const base = Date.parse('2020-01-13T04:59:50Z')
 const settings = { path: ':memory:', retentionDays: 30, gapAfter: 90_000 }
 
+test('Coverage consolidates rail counts without changing line totals, states or per-run samples', () => {
+  const db = new HistoryDatabase(settings)
+  const raw = (db as unknown as { db: DatabaseSync }).db
+  try {
+    raw.exec(`INSERT INTO train_runs(id,train_id,service_date,line,direction,destination,first_seen,last_seen)
+      VALUES(1,'R1','2020-01-13','RED','N','Terminal',100,200),
+        (2,'R2','2020-01-13','RED','N','Terminal',50,300),
+        (3,'B1','2020-01-13','BLUE','E','Terminal',25,75),
+        (4,'G1','2020-01-13','GREEN','E','Terminal',5,5);
+      INSERT INTO positions(run_id,at,latitude,longitude)
+        VALUES(1,1,33,-84),(1,2,33,-84),(1,3,33,-84),(2,1,33,-84),(3,1,33,-84),(3,2,33,-84);
+      WITH input(id,line,state) AS (VALUES(1,'RED','active'),(2,'RED','active'),(3,'RED','expired'),(4,'BLUE','scheduled'),(5,'GREEN','withdrawn'))
+      INSERT INTO departures(id,source_key,service_date,station,line,direction,destination,first_seen,last_seen,source_at,target_at,state)
+        SELECT id,'source-'||id,'2020-01-13','Station',line,'N','Terminal',0,100,0,200,state FROM input`)
+    const report = db.coverageReport()
+    assert.deepEqual(report.rail.lines, [
+      { line: 'BLUE', events: 0, runs: 1, positions: 2, departures: 1, firstObserved: 25, lastObserved: 75 },
+      { line: 'GREEN', events: 0, runs: 1, positions: 0, departures: 1, firstObserved: 5, lastObserved: 5 },
+      { line: 'RED', events: 0, runs: 2, positions: 4, departures: 3, firstObserved: 50, lastObserved: 300 },
+    ])
+    assert.equal(report.totals.positions, 6)
+    assert.equal(report.totals.departures, 5)
+    assert.equal(report.predictions.activeDepartures, 2)
+    assert.equal(report.predictions.expiredDepartures, 1)
+    assert.equal(report.predictions.withdrawnDepartures, 1)
+    assert.deepEqual(report.sampleSizes.find(row => row.label === 'Position observations per train run'),
+      { label: 'Position observations per train run', min: 1, median: 2, max: 3, count: 3 })
+    assert.deepEqual(report.sampleSizes.find(row => row.label === 'Departure records per rail line'),
+      { label: 'Departure records per rail line', min: 1, median: 1, max: 3, count: 3 })
+  } finally { db.close() }
+})
+
 function cancellationAlert(): RailAlert {
   return {
     id: 'cancel-1', source: 'GTFS trip updates', sourceId: 'cancel-1', title: 'Red Line cancellation',

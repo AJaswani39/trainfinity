@@ -20,8 +20,11 @@ export class BusFinalSchedule {
   private readonly byTrip = new Map<string, BusOpportunity[]>()
   private readonly latest = new Map<string, number>()
   private readonly matched = new WeakMap<ArchivedBusTrip, BusOpportunity[]>()
+  private readonly schedule: readonly BusOpportunity[]
+  private groups: BusOpportunity[][] | undefined
 
   constructor(schedule: BusOpportunity[]) {
+    this.schedule = schedule
     for (const call of schedule) {
       const calls = this.byTrip.get(call.tripId) ?? []
       calls.push(call)
@@ -44,10 +47,16 @@ export class BusFinalSchedule {
   isFinalTrip(trip: ArchivedBusTrip, atStop: (stopId: string) => boolean = () => true): boolean {
     return this.matchedCalls(trip).some(call => atStop(call.stopId) && call.departure === this.latest.get(opportunityKey(call)))
   }
+
+  /** Reuse published groups, but evaluate the current cancellation set on every call. */
+  changes(canceled: ReadonlySet<string>) {
+    if (canceled.size === 0) return []
+    this.groups ??= groupedOpportunities(this.schedule)
+    return changesFromGroups(this.groups, canceled)
+  }
 }
 
-/** Compare complete published schedules; missing realtime trips remain scheduled, never canceled. */
-export function finalBusChanges(schedule: BusOpportunity[], canceled: ReadonlySet<string>) {
+function groupedOpportunities(schedule: readonly BusOpportunity[]) {
   const groups = new Map<string, BusOpportunity[]>()
   for (const call of schedule) {
     const key = opportunityKey(call)
@@ -55,8 +64,11 @@ export function finalBusChanges(schedule: BusOpportunity[], canceled: ReadonlySe
     group.push(call)
     groups.set(key, group)
   }
-  return [...groups.values()].flatMap(calls => {
-    calls.sort((a, b) => b.departure - a.departure)
+  return [...groups.values()].map(calls => calls.sort((a, b) => b.departure - a.departure))
+}
+
+function changesFromGroups(groups: readonly BusOpportunity[][], canceled: ReadonlySet<string>) {
+  return groups.flatMap(calls => {
     const original = calls[0]
     // Tied departures retain the final opportunity if any bus remains scheduled.
     const revised = calls.find(call => !canceled.has(call.tripId))
@@ -64,4 +76,10 @@ export function finalBusChanges(schedule: BusOpportunity[], canceled: ReadonlySe
     const removed = calls.filter(call => call.departure > revised.departure)
     return [{ original, revised, canceledTrips: [...new Set(removed.map(call => call.tripId))] }]
   })
+}
+
+/** Compare complete published schedules; missing realtime trips remain scheduled, never canceled. */
+export function finalBusChanges(schedule: BusOpportunity[], canceled: ReadonlySet<string>) {
+  if (canceled.size === 0) return []
+  return changesFromGroups(groupedOpportunities(schedule), canceled)
 }

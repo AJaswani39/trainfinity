@@ -5,10 +5,68 @@ import type { DelayReport, HistoryEvent } from '../../shared/history.ts'
 import type { RailAlert } from '../../shared/alerts.ts'
 import type { RailArrival, Train } from '../../shared/rail.ts'
 import { HistoryDatabase } from './database.ts'
+import { DatabaseSync } from 'node:sqlite'
 
 const base = Date.parse('2026-12-14T05:00:00Z')
 const settings = { path: ':memory:', retentionDays: 30, gapAfter: 90_000 }
 const railFilter = { line: 'GOLD', direction: 'N', station: 'ARTS CENTER' }
+
+test('network-wide date queries use the scheduled index and retain latest-evidence semantics on older schemas', t => {
+  type Scope = { from: string | null; to: string | null; line: string | null; direction: string | null; station: string | null }
+  type Row = { departureId: number | null; predictedDelay: number | null; observedDelay: number | null }
+  const db = new HistoryDatabase(settings)
+  const probe = db as unknown as { db: DatabaseSync; readDelayObservations(scope: Scope): Row[]; readTrendSchedule(scope: Scope): unknown[] }
+  const raw = probe.db
+  const prepare = t.mock.method(raw, 'prepare')
+  const scope: Scope = { from: '2020-01-13', to: '2020-01-13', line: null, direction: null, station: null }
+  try {
+    raw.exec(`WITH input(id) AS (VALUES(1),(2),(3))
+      INSERT INTO departures(id,source_key,service_date,station,line,direction,destination,first_seen,last_seen,source_at,target_at,state)
+        SELECT id,'source-'||id,'2020-01-13','FIVE POINTS','RED','N','Terminal',0,1000,0,60000,'active' FROM input`)
+    const put = raw.prepare(`INSERT INTO events(departure_id,kind,certainty,source,at,target_at,delay,service_date,line,direction,destination,station)
+      VALUES(?,?,'observed',?,?,?,?,?,'RED','N','Terminal','FIVE POINTS')`)
+    const event = (departure: number | null, kind: string, at: number, target: number | null = null,
+      delay: number | null = null, source = 'MARTA', date = '2020-01-13') => put.run(departure, kind, source, at, target, delay, date)
+    for (const id of [1, 2, 3, null]) event(id, 'Scheduled', 900, 60000, null, 'GTFS')
+    event(1, 'Prediction received', 950, null, 30)
+    event(1, 'Prediction updated', 925, null, 90) // Inserted later, but observed earlier.
+    event(1, 'Delay decreased', 950, null, 20) // Same observation time; newer ID wins.
+    event(1, 'Prediction updated', 999, null, 500, 'Simulation')
+    event(1, 'Arrival inferred', 960, 90000)
+    event(1, 'Arrival inferred', 940, 180000)
+    event(2, 'Confirmed cancellation', 970, null, null, 'Simulation')
+    event(3, 'Prediction updated', 980) // Latest null delay must not fall back to an older value.
+    event(3, 'Prediction updated', 970, null, 40)
+    event(3, 'Arrival inferred', 999, 200000, null, 'Simulation')
+    event(null, 'Scheduled', 850, 60000, null, 'GTFS', '2020-01-12')
+    const rows = probe.readDelayObservations(scope)
+    assert.deepEqual(rows.map(({ departureId, predictedDelay, observedDelay }) => ({ departureId, predictedDelay, observedDelay })), [
+      { departureId: null, predictedDelay: null, observedDelay: null },
+      { departureId: 1, predictedDelay: 20, observedDelay: 30 },
+      { departureId: 3, predictedDelay: null, observedDelay: null },
+    ])
+    probe.readTrendSchedule(scope)
+    const sqls = prepare.mock.calls.map(call => String(call.arguments[0]))
+    const delaySql = sqls.find(sql => sql.includes('AS predictedDelaySeconds') && sql.includes('INDEXED BY'))!
+    const scheduleSql = sqls.find(sql => sql.includes('AS targetAt') && sql.includes('INDEXED BY'))!
+    assert.ok(delaySql)
+    assert.ok(scheduleSql)
+    for (const [sql, values] of [[delaySql, ['Simulation', scope.from, scope.to, 'Confirmed cancellation']],
+      [scheduleSql, ['Simulation', scope.from, scope.to]]] as const) {
+      const plan = raw.prepare('EXPLAIN QUERY PLAN ' + sql).all(...values)
+      assert.ok(plan.some(row => String(row.detail).includes('SEARCH s USING INDEX events_scheduled_date_target')))
+    }
+    const scopes: Scope[] = [scope, { ...scope, from: null }, { ...scope, to: null },
+      { ...scope, from: null, to: null }, { ...scope, line: 'RED' }, { ...scope, station: 'FIVE POINTS' }, { ...scope, direction: 'N' }]
+    const expected = scopes.map(value => ({ delays: probe.readDelayObservations(value), scheduled: probe.readTrendSchedule(value) }))
+    // A read-only pre-v8 archive has no scheduled-date index.
+    raw.exec('DROP INDEX events_scheduled_date_target; PRAGMA user_version=7')
+    scopes.forEach((value, index) => {
+      assert.deepEqual(probe.readDelayObservations(value), expected[index].delays)
+      assert.deepEqual(probe.readTrendSchedule(value), expected[index].scheduled)
+    })
+  } finally { db.close() }
+})
 
 function scheduledTrain(observedAt: number): Train {
   return {

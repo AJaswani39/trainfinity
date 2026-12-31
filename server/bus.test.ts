@@ -42,7 +42,10 @@ test('calendar-inactive advance cancellations are explained once and remain excl
     assert.equal(timetable.describeHistoryTrip(active).basis, 'matched-timetable')
     history.record(Date.now(), [], [inactive])
     const archive = new BusReportArchive(path)
+    const scheduleBuild = t.mock.method(BusTimetable.prototype, 'promotionSchedule')
     const report = archive.promotions({ latestServiceDay: true })
+    assert.equal(scheduleBuild.mock.callCount(), 0, 'inactive cancellations never build a full-day schedule')
+    scheduleBuild.mock.restore()
     assert.equal(report.scope.from, '2027-01-01', 'latest selection still uses the newest archived service date')
     assert.equal(report.summary.totalPromotions, 0)
     assert.equal(report.warnings.filter(warning => warning.code === 'bus-service-date-inactive').length, 1)
@@ -54,6 +57,33 @@ test('calendar-inactive advance cancellations are explained once and remain excl
     assert.equal(cancellations.records[0].direction, 'Unknown')
     t.mock.timers.setTime(Date.parse('2027-01-01T16:00:00Z'))
     assert.ok(!archive.cancellations({ latestServiceDay: true }).warnings.some(warning => warning.code === 'future-bus-service-date'))
+  } finally {
+    history.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('bus promotions skip full schedules for empty days, non-canceled trips and unmatched cancellations', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'trainfinity-bus-promotion-skip-'))
+  const path = join(directory, 'bus.sqlite')
+  const history = new BusHistory(path, 30)
+  try {
+    const timetable = new BusTimetable()
+    const [active] = timetable.historyUpdates([{ tripId: '12384379', routeId: '30130', serviceDate: '20261231',
+      observedAt: base, canceled: false, calls: [] }])
+    assert.equal(timetable.describeHistoryTrip(active).basis, 'matched-timetable')
+    const scheduleBuild = t.mock.method(BusTimetable.prototype, 'promotionSchedule')
+    const archive = new BusReportArchive(path)
+    const empty = archive.promotions({ from: '2026-12-31', to: '2026-12-31' })
+    assert.equal(empty.summary.totalPromotions, 0)
+    history.record(base, [], [active, { ...active, tripId: 'missing-trip', canceled: true, scheduledCalls: [] }])
+    const report = archive.promotions({ from: '2026-12-31', to: '2026-12-31' })
+    assert.equal(scheduleBuild.mock.callCount(), 0)
+    assert.equal(report.summary.totalPromotions, 0)
+    assert.equal(report.observationCoverage.sampleSize, 2)
+    assert.ok(report.warnings.some(warning => warning.code === 'bus-direction-unmatched'))
+    assert.ok(report.warnings.some(warning => warning.code === 'unverified-bus-cancellation' && warning.message.includes('missing-trip')))
+    assert.ok(report.warnings.some(warning => warning.code === 'no-bus-promotion-data'))
   } finally {
     history.close()
     rmSync(directory, { recursive: true, force: true })
@@ -409,7 +439,7 @@ test('final bus comparison excludes midday cancellations, isolates destinations 
   assert.equal(finalBusChanges([...schedule, call('branch', 25, 'A', 'different-stop')], new Set(['final']))[0].revised.tripId, 'early')
 })
 
-test('bus promotions use full active timetable, retain after-midnight times and exclude unmatched evidence and skipped-only trips', () => {
+test('bus reports share published finals without caching cancellation evidence or corrected archive schedules', t => {
   const directory = mkdtempSync(join(tmpdir(), 'trainfinity-final-bus-'))
   const path = join(directory, 'history.sqlite')
   const history = new BusHistory(path, 30)
@@ -431,10 +461,15 @@ test('bus promotions use full active timetable, retain after-midnight times and 
     const [matched] = timetable.historyUpdates([update])
     history.record(update.observedAt, [], [matched])
     const archive = new BusReportArchive(path)
+    const scheduleBuild = t.mock.method(BusTimetable.prototype, 'promotionSchedule')
     const report = archive.promotions({ from: serviceDate, to: serviceDate })
     assert.ok(report.records.length > 0)
     assert.ok(report.records.every(record => record.departureDeadlineChangeMs < 0 && record.destination !== 'Unknown' && record.direction.startsWith('Toward ') && !record.shortTurn))
     assert.ok(report.records.some(record => record.originalScheduledDeparture === candidate.departure))
+    archive.cancellations({ from: serviceDate, to: serviceDate })
+    archive.prediction({ from: serviceDate, to: serviceDate })
+    archive.reliability({ from: serviceDate, to: serviceDate })
+    assert.equal(scheduleBuild.mock.callCount(), 1, 'all four reports share one published service day')
     history.record(update.observedAt + 1, [], [{ ...matched, observedAt: update.observedAt + 1, canceled: false,
       calls: [{ sequence: 1, stopId: candidate.stopId, skipped: true, noData: false, arrival: null, departure: null, arrivalDelay: null, departureDelay: null }] }])
     assert.equal(archive.promotions({ from: serviceDate, to: serviceDate }).records.length, 0)
@@ -442,10 +477,46 @@ test('bus promotions use full active timetable, retain after-midnight times and 
     const unverified = archive.promotions({ from: serviceDate, to: serviceDate })
     assert.equal(unverified.records.length, 0)
     assert.ok(unverified.warnings.some(warning => warning.code === 'unverified-bus-cancellation'))
+    history.record(update.observedAt + 3, [], [{ ...matched, observedAt: update.observedAt + 3 }])
+    assert.ok(archive.promotions({ from: serviceDate, to: serviceDate }).records.length > 0, 'a new cancellation is evaluated against the cached schedule')
+    history.record(update.observedAt + 4, [], [{ ...matched, observedAt: update.observedAt + 4,
+      scheduledCalls: matched.scheduledCalls.map(call => ({ ...call, departure: call.departure === null ? null : call.departure + 1000 })) }])
+    const corrected = archive.promotions({ from: serviceDate, to: serviceDate })
+    assert.equal(corrected.records.length, 0, 'a changed archived schedule is verified again')
+    assert.ok(corrected.warnings.some(warning => warning.code === 'unverified-bus-cancellation'))
+    assert.equal(scheduleBuild.mock.callCount(), 1)
   } finally {
     history.close()
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+test('published final schedules retain one day and do not cache oversized days', t => {
+  const call = { tripId: 'trip', routeId: 'route', destination: 'Terminal', direction: 'Toward Terminal', stopId: 'stop', departure: 1 }
+  let opportunities = 1
+  const build = t.mock.method(BusTimetable.prototype, 'promotionSchedule', () => Array.from({ length: opportunities }, () => call))
+  const archive = new BusReportArchive(':memory:') as unknown as { publishedFinals(date: string): BusFinalSchedule }
+  const first = archive.publishedFinals('2026-12-12')
+  assert.equal(archive.publishedFinals('2026-12-12'), first)
+  archive.publishedFinals('2026-12-13')
+  assert.notEqual(archive.publishedFinals('2026-12-12'), first, 'switching dates evicts the previous day')
+  assert.equal(build.mock.callCount(), 3)
+  opportunities = 400_001
+  const oversized = archive.publishedFinals('2026-12-14')
+  assert.notEqual(archive.publishedFinals('2026-12-14'), oversized, 'oversized days remain usable but are not retained')
+  assert.equal(build.mock.callCount(), 5)
+})
+
+test('reused published groups recompute changes for each cancellation set without mutating the timetable', () => {
+  const call = (tripId: string, departure: number) => ({ tripId, departure, routeId: 'R', destination: 'Terminal', direction: 'Toward Terminal', stopId: 'A' })
+  const schedule = [call('morning', 10), call('early', 20), call('last', 25), call('tie', 25)]
+  const before = structuredClone(schedule)
+  const published = new BusFinalSchedule(schedule)
+  for (const ids of [['last', 'tie'], ['last'], ['early', 'last', 'tie'], [], ['last', 'tie']]) {
+    const canceled = new Set(ids)
+    assert.deepEqual(published.changes(canceled), finalBusChanges(schedule, canceled))
+  }
+  assert.deepEqual(schedule, before)
 })
 
 

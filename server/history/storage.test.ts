@@ -22,6 +22,43 @@ const prediction = { id: 'p', station: 'FIVE POINTS', line: train.line, directio
 const vehicle: BusVehicle = { id: 'bus-1', label: '1001', routeId: '10', tripId: 'trip-1', serviceDate: '20200112',
   observedAt: base, latitude: 33.75, longitude: -84.39, bearing: null, destination: null }
 
+test('indexed storage statistics retain exact bounds through inserts, updates, deletions and empty tables', t => {
+  const db = new HistoryDatabase(settings)
+  const raw = (db as unknown as { db: DatabaseSync }).db
+  const prepare = t.mock.method(raw, 'prepare')
+  const stats = () => new Map(db.storageReport(true).tables.map(table => [table.name, table]))
+  const check = (name: string, records: number, oldest: number | null, newest: number | null) => {
+    assert.deepEqual(stats().get(name), { name, records, oldest, newest })
+  }
+  try {
+    check('events', 0, null, null)
+    check('positions', 0, null, null)
+    raw.exec(`INSERT INTO train_runs(id,train_id,service_date,line,direction,destination,first_seen,last_seen)
+      VALUES(1,'401','20200113','RED','N','North Springs',0,100);
+      INSERT INTO positions(run_id,at,latitude,longitude) VALUES(1,3,33,-84),(1,1,33,-84),(1,2,33,-84);
+      INSERT INTO events(kind,certainty,source,at,service_date,line,direction,destination)
+      VALUES('Scheduled','observed','GTFS',30,'20200113','RED','N','North Springs'),
+        ('Scheduled','observed','GTFS',10,'20200113','RED','N','North Springs'),
+        ('Scheduled','observed','GTFS',20,'20200113','RED','N','North Springs'),
+        ('Scheduled','observed','GTFS',30,'20200113','RED','N','North Springs')`)
+    check('events', 4, 10, 30)
+    check('positions', 3, 1, 3)
+    raw.exec('DELETE FROM events WHERE at=10; UPDATE events SET at=40 WHERE at=20; DELETE FROM positions WHERE at=3; UPDATE positions SET at=0 WHERE at=2')
+    check('events', 3, 30, 40)
+    check('positions', 2, 0, 1)
+    for (const [name, index] of [['events', 'events_retention'], ['positions', 'position_retention']]) {
+      const sql = prepare.mock.calls.map(call => String(call.arguments[0]))
+        .find(query => query.includes(`(SELECT min(at) FROM ${name})`))
+      assert.ok(sql, 'inspect the actual Storage query for ' + name)
+      const plan = raw.prepare('EXPLAIN QUERY PLAN ' + sql).all()
+      assert.equal(plan.filter(row => String(row.detail).includes(`SEARCH ${name} USING COVERING INDEX ${index}`)).length, 2)
+    }
+    raw.exec('DELETE FROM events; DELETE FROM positions')
+    check('events', 0, null, null)
+    check('positions', 0, null, null)
+  } finally { db.close() }
+})
+
 test('v10 upgrade preserves grouped event counts and indexes subsequent event changes', () => {
   const directory = mkdtempSync(join(tmpdir(), 'trainfinity-storage-index-'))
   const path = join(directory, 'history.sqlite')
